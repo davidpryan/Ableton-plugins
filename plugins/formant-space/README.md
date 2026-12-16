@@ -15,7 +15,7 @@ Requires CMake 3.22+ and a C++17 compiler (MSVC 2022, GCC or Clang). JUCE is fet
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --target FormantSpace
+cmake --build build --config Release --target FormantSpace_VST3
 ```
 
 Output: `build/FormantSpace_artefacts/Release/VST3/Formant Space.vst3`.
