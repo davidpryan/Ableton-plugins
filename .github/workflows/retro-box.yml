@@ -1,0 +1,32 @@
+name: Retro Box
+
+on:
+  push:
+    paths: ['plugins/retro-box/**', '.github/workflows/retro-box.yml']
+  pull_request:
+    paths: ['plugins/retro-box/**', '.github/workflows/retro-box.yml']
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: plugins/retro-box
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: DSP harness (latency null test, extremes, ducking)
+        run: ./build/Release/rb_harness.exe
+      - name: Download pluginval
+        run: |
+          curl -L -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+          7z x pluginval.zip -opluginval
+      - name: pluginval (strictness 5)
+        run: ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process --skip-gui-tests "build/RetroBox_artefacts/Release/VST3/Retro Box.vst3"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RetroBox-VST3-windows
+          path: plugins/retro-box/build/RetroBox_artefacts/Release/VST3/
