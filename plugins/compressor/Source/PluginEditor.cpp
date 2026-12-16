@@ -60,6 +60,7 @@ CompressorEditor::CompressorEditor (CompressorProcessor& p)
     abBtn.setTooltip ("Switch between two settings to compare"); copyBtn.setTooltip ("Copy the current settings into the other slot");
     abBtn.onClick = [this] { proc.toggleAB(); abBtn.setButtonText (proc.isSlotB() ? "B" : "A"); copyBtn.setButtonText (proc.isSlotB() ? "B>A" : "A>B"); };
     copyBtn.onClick = [this] { proc.copyToOtherSlot(); };
+    abBtn.setButtonText (proc.isSlotB() ? "B" : "A"); copyBtn.setButtonText (proc.isSlotB() ? "B>A" : "A>B");   // editor reopened on slot B
     undoBtn.onClick = [this] { proc.undoManager.undo(); };
     redoBtn.onClick = [this] { proc.undoManager.redo(); };
 

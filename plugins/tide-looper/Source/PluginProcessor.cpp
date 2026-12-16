@@ -23,6 +23,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout TideLooperProcessor::createL
     auto pct = [] (float v, int) { return juce::String (juce::roundToInt (v * 100.f)) + " %"; };
     auto pctA = juce::AudioParameterFloatAttributes().withStringFromValueFunction (pct);
     auto dbA = juce::AudioParameterFloatAttributes().withLabel ("dB");
+    auto panA = juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+    {
+        const int p = juce::roundToInt (v * 100.f);
+        return p == 0 ? juce::String ("C") : (p < 0 ? "L " : "R ") + juce::String (std::abs (p));
+    }).withValueFromStringFunction ([] (const juce::String& t)
+    {
+        const auto u = t.trim().toUpperCase();
+        const float v = juce::jlimit (0.f, 100.f, std::abs (u.retainCharacters ("0123456789.").getFloatValue())) / 100.f;
+        return u.startsWith ("L") ? -v : u.startsWith ("R") ? v : u.getFloatValue();
+    });
     auto btn = [&] (const juce::String& id, const juce::String& name) { l.add (std::make_unique<APB> (pid (id), name, false)); };
 
     // The first parameters are what Live shows first in Configure mode and on Push.
@@ -56,7 +66,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TideLooperProcessor::createL
         btn (n + "stop", nm + "Stop");
         btn (n + "clear", nm + "Clear");
         l.add (std::make_unique<APF> (pid (n + "level"), nm + "Level", NR (-60.f, 6.f, 0.1f), 0.f, dbA));
-        l.add (std::make_unique<APF> (pid (n + "pan"), nm + "Pan", NR (-1.f, 1.f, 0.001f), 0.f));
+        l.add (std::make_unique<APF> (pid (n + "pan"), nm + "Pan", NR (-1.f, 1.f, 0.001f), 0.f, panA));
         l.add (std::make_unique<APB> (pid (n + "rev"), nm + "Reverse", false));
         l.add (std::make_unique<APC> (pid (n + "speed"), nm + "Speed", juce::StringArray { "Half", "Normal", "Double" }, 1));
         l.add (std::make_unique<APC> (pid (n + "fx"), nm + "FX", fxChoices(), 0));
@@ -97,7 +107,18 @@ bool TideLooperProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 void TideLooperProcessor::prepareToPlay (double rate, int)
 {
     sr = rate;
-    engine.prepare (rate, 20.0);
+    // Hosts call prepareToPlay again on device / buffer-size changes: keep the loops. Only a
+    // sample-rate change needs new buffers, and then the loops are carried over (resampled).
+    if (! engine.isPreparedAt (rate))
+    {
+        std::array<LoopData, kTracks> keep; bool have[kTracks] = {};
+        if (prepared)
+            for (int t = 0; t < kTracks; ++t) have[t] = engine.snapshotLoop (t, keep[(size_t) t]);
+        engine.prepare (rate, 20.0);
+        for (int t = 0; t < kTracks; ++t) if (have[t]) engine.importLoop (t, keep[(size_t) t], true);
+    }
+    prepared = true;
+    if (pendingLoops != nullptr) { applyLoops (*pendingLoops); pendingLoops.reset(); }
     inFx.prepare (rate); for (auto& f : trackFx) f.prepare (rate);
     guide.prepare (rate);
     for (int t = 0; t < kTracks; ++t)
@@ -212,8 +233,12 @@ void TideLooperProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Mid
             float l = tl[t], r = tr[t];
             trackFx[t].process (l, r, beat);
             const float lv = sLevel[t].getNextValue(), pn = sPan[t].getNextValue();
-            const float ang = (pn + 1.f) * 0.25f * juce::MathConstants<float>::pi; // equal-power
-            const float gl = std::cos (ang) * 1.4142136f * lv, gr = std::sin (ang) * 1.4142136f * lv;
+            if (pn != panLast[t])   // equal-power law, only recomputed while the pan moves
+            {
+                const float ang = (pn + 1.f) * 0.25f * juce::MathConstants<float>::pi;
+                panL[t] = std::cos (ang) * 1.4142136f; panR[t] = std::sin (ang) * 1.4142136f; panLast[t] = pn;
+            }
+            const float gl = panL[t] * lv, gr = panR[t] * lv;
             const float a = l * gl, b = r * gr;
             tpk[t] = juce::jmax (tpk[t], std::abs (a), std::abs (b));
             oL += a; oR += b;
@@ -295,12 +320,60 @@ bool TideLooperProcessor::loadUserPreset (const juce::String& name)
     currentPresetName = name; return true;
 }
 
+void TideLooperProcessor::applyLoops (std::array<LoopData, kTracks>& loops)
+{
+    engine.clearAll();
+    for (int t = 0; t < kTracks; ++t)
+        if (! loops[(size_t) t].l.empty()) engine.importLoop (t, loops[(size_t) t]);
+}
+
 void TideLooperProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto s = apvts.copyState();
     s.setProperty ("presetName", currentPresetName, nullptr);
+    for (int i = s.getNumChildren(); --i >= 0;)
+    {
+        auto c = s.getChild (i);
+        if (c.hasType ("LOOPS")) s.removeChild (i, nullptr);
+        else if (isButtonId (c.getProperty ("id").toString())) c.setProperty ("value", 0.0f, nullptr); // a held button must not fire on load
+    }
+
+    // Loop audio: 16-bit PCM, normalised per track, at most kMaxSavedLoopBytes in total.
+    juce::ValueTree loops ("LOOPS");
+    size_t bytes = 0; bool truncated = false;
+    if (prepared)
+        for (int t = 0; t < kTracks; ++t)
+        {
+            LoopData d;
+            if (! engine.snapshotLoop (t, d)) continue;
+            const size_t n = d.l.size(), need = n * 2 * sizeof (juce::int16);
+            if (bytes + need > kMaxSavedLoopBytes) { truncated = true; continue; }
+            float peak = 0.f;
+            for (size_t i = 0; i < n; ++i) peak = juce::jmax (peak, std::abs (d.l[i]), std::abs (d.r[i]));
+            if (! std::isfinite (peak)) continue;
+            const float scale = peak > 1.0e-9f ? peak : 1.f;
+            juce::MemoryBlock mb (need);
+            auto* p = static_cast<juce::int16*> (mb.getData());
+            for (size_t i = 0; i < n; ++i)
+            {
+                p[i]     = (juce::int16) juce::jlimit (-32767, 32767, juce::roundToInt (d.l[i] / scale * 32767.f));
+                p[n + i] = (juce::int16) juce::jlimit (-32767, 32767, juce::roundToInt (d.r[i] / scale * 32767.f));
+            }
+            juce::ValueTree c ("LOOP");
+            c.setProperty ("track", t, nullptr);
+            c.setProperty ("beats", d.loopBeats, nullptr);
+            c.setProperty ("rate", d.sampleRate, nullptr);
+            c.setProperty ("playing", d.playing, nullptr);
+            c.setProperty ("scale", scale, nullptr);
+            c.setProperty ("pcm", juce::var (std::move (mb)), nullptr);
+            loops.appendChild (c, nullptr);
+            bytes += need;
+        }
+    loopsSaveTruncated = truncated;
+    s.appendChild (loops, nullptr);
     if (auto xml = s.createXml()) copyXmlToBinary (*xml, dest);
 }
+
 void TideLooperProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
@@ -308,7 +381,43 @@ void TideLooperProcessor::setStateInformation (const void* data, int size)
         {
             auto s = juce::ValueTree::fromXml (*xml);
             currentPresetName = s.getProperty ("presetName", "Init").toString();
+
+            const auto loopsTree = s.getChildWithName ("LOOPS");
+            std::unique_ptr<std::array<LoopData, kTracks>> loops;
+            if (loopsTree.isValid())
+            {
+                loops = std::make_unique<std::array<LoopData, kTracks>>();
+                for (const auto& c : loopsTree)
+                {
+                    const int t = c.getProperty ("track", -1);
+                    const auto* mb = c.getProperty ("pcm").getBinaryData();
+                    if (t < 0 || t >= kTracks || mb == nullptr || mb->getSize() < 4) continue;
+                    const size_t n = mb->getSize() / (2 * sizeof (juce::int16));
+                    const float scale = (float) c.getProperty ("scale", 1.0) / 32767.f;
+                    const auto* p = static_cast<const juce::int16*> (mb->getData());
+                    auto& d = (*loops)[(size_t) t];
+                    d.l.resize (n); d.r.resize (n);
+                    for (size_t i = 0; i < n; ++i) { d.l[i] = (float) p[i] * scale; d.r[i] = (float) p[n + i] * scale; }
+                    d.loopBeats = (double) c.getProperty ("beats", 0.0);
+                    d.sampleRate = (double) c.getProperty ("rate", 0.0);
+                    d.playing = (bool) c.getProperty ("playing", false);
+                }
+                s.removeChild (loopsTree, nullptr);
+            }
+            for (const auto& c : s)   // never restore a button as pressed
+                if (isButtonId (c.getProperty ("id").toString())) juce::ValueTree (c).setProperty ("value", 0.0f, nullptr);
             apvts.replaceState (s);
+
+            if (loops != nullptr)
+            {
+                if (prepared)
+                {
+                    suspendProcessing (true);   // waits for the current audio callback to finish
+                    applyLoops (*loops);
+                    suspendProcessing (false);
+                }
+                else pendingLoops = std::move (loops);
+            }
         }
 }
 

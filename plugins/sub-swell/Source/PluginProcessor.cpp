@@ -110,10 +110,9 @@ bool SubSwellProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
     return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
-void SubSwellProcessor::prepareToPlay(double sr, int block) {
+void SubSwellProcessor::prepareToPlay(double sr, int) {
     sampleRate = sr;
     engine.prepare(sr);
-    mono.assign((size_t) std::max(block, 1), 0.f);
     tableShape = -1;
     refreshTable();
 }
@@ -198,7 +197,9 @@ void SubSwellProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     const int chans = buffer.getNumChannels();
-    if ((int) mono.size() < n) mono.resize((size_t) n);
+    if (chans <= 0 || n <= 0) return;
+    // render straight into channel 0 (no scratch that could need resizing on the audio thread)
+    float* const out = buffer.getWritePointer(0);
 
     ss::Params p;
     fillParams(p);
@@ -221,9 +222,10 @@ void SubSwellProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     const int trigNote = juce::roundToInt(raw(ids::duckMidiNote));
     int pos = 0;
     auto it = midi.begin();
-    while (pos < n) {
+    // the last pass also drains events stamped at or beyond the block end, so no note-off is ever dropped
+    while (pos < n || it != midi.end()) {
         // events at or before pos
-        while (it != midi.end() && (*it).samplePosition <= pos) {
+        while (it != midi.end() && ((*it).samplePosition <= pos || pos >= n)) {
             const auto m = (*it).getMessage();
             if (m.isNoteOn()) {
                 if (midiDuck && m.getChannel() == p.duckMidiChannel && (trigNote < 0 || m.getNoteNumber() == trigNote))
@@ -245,15 +247,16 @@ void SubSwellProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
             }
             ++it;
         }
+        if (pos >= n) break;
         int next = n;
         if (it != midi.end()) next = std::min(n, std::max(pos + 1, (*it).samplePosition));
         const int len = next - pos;
         engine.setTransport(playing, ppq + (double) pos * beatsPerSample, bpm);
-        engine.process(mono.data() + pos, len);
+        engine.process(out + pos, len);
         pos = next;
     }
 
-    for (int c = 0; c < chans; ++c) std::copy(mono.begin(), mono.begin() + n, buffer.getWritePointer(c));
+    for (int c = 1; c < chans; ++c) buffer.copyFrom(c, 0, out, n);
 }
 
 juce::AudioProcessorEditor* SubSwellProcessor::createEditor() { return new SubSwellEditor(*this); }

@@ -193,6 +193,40 @@ int main()
         CHECK (e.state (1) == TState::Playing);
         CHECK (std::fabs (l1 - 0.2f) < 1e-3f);
     }
+    {   // session state: a finished loop survives snapshot -> import (also across a sample-rate change)
+        Rig r; r.s.afterRecOverdub = false; r.e.setSettings (r.s);
+        r.e.command (0, Cmd::RecDub);
+        r.run (bar + 10, [] (int i) { return ramp (i); });
+        CHECK (r.e.state (0) == TState::Playing);
+        LoopData d;
+        CHECK (r.e.snapshotLoop (0, d));
+        CHECK ((int) d.l.size() == bar && d.playing && d.loopBeats == 4.0);
+        LoopData none; CHECK (! r.e.snapshotLoop (1, none));
+
+        LooperEngine e2; e2.prepare (44100.0, 12.0);
+        CHECK (e2.importLoop (0, d));
+        CHECK (e2.state (0) == TState::Stopped);
+        CHECK (std::abs (e2.loopLength (0) - (int) (bar * 44100.0 / SR)) <= 1);
+        EngineSettings st; st.bars = 1; e2.setSettings (st);
+        Transport tp; tp.hostPlaying = false; tp.bpm = 120; float oL[kTracks], oR[kTracks];
+        e2.beginBlock (tp); for (int i = 0; i < 64; ++i) e2.tick (0, 0, 0, 0, oL, oR); e2.endBlock();
+        CHECK (e2.state (0) == TState::Stopped);          // host stopped: waits
+        tp.hostPlaying = true; tp.ppq = 0.0;
+        float peak = 0.f;
+        e2.beginBlock (tp); for (int i = 0; i < 4410; ++i) { e2.tick (0, 0, 0, 0, oL, oR); peak = std::max (peak, std::fabs (oL[0])); } e2.endBlock();
+        CHECK (e2.state (0) == TState::Playing);          // resumes with the host transport
+        CHECK (peak > 0.3f);
+    }
+    {   // changing the FX type fades instead of jumping
+        FxUnit fx; fx.prepare (SR);
+        fx.set (FxDistortion, 1.f, 1.f, 120.0);
+        float l = 0.5f, rr = 0.5f, prev = 0.f, jump = 0.f;
+        for (int i = 0; i < 4800; ++i) { l = rr = 0.5f; fx.process (l, rr, 0.0); prev = l; }
+        fx.set (FxOff, 1.f, 1.f, 120.0);
+        for (int i = 0; i < 4800; ++i) { l = rr = 0.5f; fx.process (l, rr, 0.0); jump = std::max (jump, std::fabs (l - prev)); prev = l; }
+        CHECK (jump < 0.01f);
+        CHECK (std::fabs (l - 0.5f) < 1e-6f);
+    }
     {   // rhythm guide makes sound on the beat
         RhythmGuide g; g.prepare (SR); float peak = 0.f;
         for (int p = 0; p < RhythmGuide::numPatterns(); ++p)

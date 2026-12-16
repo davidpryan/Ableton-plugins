@@ -154,7 +154,10 @@ EchoLabEditor::Knob& EchoLabEditor::addKnob (const juce::String& id, const juce:
 void EchoLabEditor::addCombo (juce::ComboBox& c, std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>& att, const juce::String& id, const juce::String& tip)
 {
     auto* par = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (id));
-    c.addItemList (par->choices, 1);
+    // Unlabelled combos: make the two ambiguous ones self-describing ("16" -> "16 steps", "Send" -> "Gate Send").
+    for (int i = 0; i < par->choices.size(); ++i)
+        c.addItem (id == "gatelen" ? par->choices[i] + (i == 0 ? " step" : " steps")
+                 : id == "gatetarget" ? "Gate " + par->choices[i] : par->choices[i], i + 1);
     c.setTooltip (tip);
     addAndMakeVisible (c);
     att = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, id, c);
@@ -224,9 +227,10 @@ EchoLabEditor::EchoLabEditor (EchoLabProcessor& p) : AudioProcessorEditor (&p), 
     {
         auto* w = new juce::AlertWindow ("Save preset", "Preset name:", juce::MessageBoxIconType::NoIcon);
         w->addTextEditor ("n", proc.currentPresetName); w->addButton ("Save", 1); w->addButton ("Cancel", 0);
-        w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w] (int r)
+        juce::Component::SafePointer<EchoLabEditor> safe (this);   // the editor may close while the dialog is open
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int r)
         {
-            if (r == 1) { proc.saveUserPreset (w->getTextEditorContents ("n")); refreshPresetMenu(); }
+            if (r == 1 && safe != nullptr) { safe->proc.saveUserPreset (w->getTextEditorContents ("n")); safe->refreshPresetMenu(); }
             delete w;
         }));
     };
@@ -268,7 +272,8 @@ void EchoLabEditor::stepPreset (int d)
 
 void EchoLabEditor::timerCallback()
 {
-    presetBox.setText (proc.currentPresetName, juce::dontSendNotification);
+    if (presetBox.getText() != proc.currentPresetName && ! presetBox.isPopupActive())
+        presetBox.setText (proc.currentPresetName, juce::dontSendNotification);
     const int s = proc.gateStep.load();
     const bool on = gate.getToggleState();
     for (int i = 0; i < 16; ++i)
@@ -373,8 +378,8 @@ void EchoLabEditor::resized()
         auto top = d.removeFromTop (28);
         gate.setBounds (top.removeFromLeft (70)); top.removeFromLeft (8);
         gateDiv.setBounds (top.removeFromLeft (80)); top.removeFromLeft (8);
-        gateLen.setBounds (top.removeFromLeft (60)); top.removeFromLeft (8);
-        gateTarget.setBounds (top.removeFromLeft (80));
+        gateLen.setBounds (top.removeFromLeft (96)); top.removeFromLeft (8);
+        gateTarget.setBounds (top.removeFromLeft (110));
         d.removeFromTop (6);
         auto stepRow = d.removeFromTop (34);
         const int sw = stepRow.getWidth() / 16;

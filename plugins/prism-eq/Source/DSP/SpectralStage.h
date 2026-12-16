@@ -26,6 +26,8 @@ public:
     void prepare (double sampleRate)
     {
         fs = sampleRate;
+        // reserve the per-band buffers so the audio thread never allocates when a spectral band is switched on
+        for (int b = 0; b < kBands; ++b) { bandState[b].reserve (NB); bandAmt[b].reserve (NB); weight[b].reserve (NB); }
         reset();
         // spacer band edges (log, 20 Hz .. 20 kHz)
         for (int b = 0; b <= kSpacerBands; ++b) edge[b] = 20.0 * std::pow (1000.0, b / (double) kSpacerBands);

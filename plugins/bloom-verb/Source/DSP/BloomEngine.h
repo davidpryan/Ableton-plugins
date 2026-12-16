@@ -100,7 +100,7 @@ private:
     double sr = 48000; int maxBlock = 512;
     DelayLine pd[2];
     EnvFollower inEnv, duckEnv, scEnv;
-    Smoother sMix, sOut, sWidth, sDuck, sPre, sFreezeIn, sKill, sSwell, sXfade;
+    Smoother sMix, sOut, sWidth, sDuck, sPre, sFreezeIn, sKill, sKillOut, sSwell, sXfade;
     OnePole lc[2][2], hc[2][2];
     float inPeak = 0, outPeak = 0;
     int curMode = 0, prevMode = -1; float xfade = 1.0f;

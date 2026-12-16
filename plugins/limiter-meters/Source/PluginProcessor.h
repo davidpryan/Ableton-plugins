@@ -85,6 +85,9 @@ private:
     void publishColumn();
 
     lm::LimiterChain chain;
+    std::atomic<bool> chainResetRequest { false };   // set by the message thread (preset load), honoured on the audio thread
+    struct RawParams { std::atomic<float> *gain, *ceiling, *lookahead, *attack, *release, *autorelease, *style, *oversample, *truepeak,
+                       *linkt, *linkr, *midside, *limiter, *unity, *delta, *dither, *dithershape, *bypass, *source; } rp {};
     lm::LoudnessMeter loud;
     lm::StereoMeter stereo;
     lm::Spectrum spectrum;

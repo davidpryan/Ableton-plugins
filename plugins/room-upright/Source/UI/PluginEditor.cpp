@@ -49,6 +49,9 @@ Knob::Knob(RoomUprightProcessor& p, int paramIndex, const juce::String& label, c
     name.setInterceptsMouseClicks(false, false);
     addAndMakeVisible(name);
     att = std::make_unique<SliderAtt>(p.apvts, paramDefs()[(size_t) paramIndex].id, slider);
+    // double-click resets to the default, like the other OlAudio instruments
+    if (auto* prm = p.param(paramIndex))
+        slider.setDoubleClickReturnValue(true, prm->convertFrom0to1(prm->getDefaultValue()));
 }
 
 void Knob::resized()

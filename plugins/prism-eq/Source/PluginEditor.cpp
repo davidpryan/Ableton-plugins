@@ -38,17 +38,27 @@ PrismEqEditor::PrismEqEditor (PrismEqProcessor& p)
         w->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
         w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w] (int r)
         {
-            if (r == 1) { const auto n = w->getTextEditorContents ("name").trim(); if (n.isNotEmpty() && presets::saveUser (proc, n)) { currentPreset = n; currentFactory = -1; presetBtn.setButtonText (n); } }
+            if (r == 1) { const auto n = w->getTextEditorContents ("name").trim(); if (n.isNotEmpty() && presets::saveUser (proc, n)) { currentPreset = n; currentFactory = -1; presetBtn.setButtonText (n); rememberPreset(); } }
         }), true);
     };
     abA.setClickingTogglesState (false); abB.setClickingTogglesState (false);
-    abA.onClick = [this] { if (proc.abSlot != 0) proc.switchAB(); };
-    abB.onClick = [this] { if (proc.abSlot != 1) proc.switchAB(); };
+    auto refreshPresetName = [this]
+    {
+        currentPreset = proc.apvts.state.getProperty ("presetName", "Init").toString();
+        currentFactory = juce::jlimit (-1, (int) presets::factory().size() - 1, (int) proc.apvts.state.getProperty ("presetFactory", -1));
+        presetBtn.setButtonText (currentPreset);
+    };
+    abA.onClick = [this, refreshPresetName] { if (proc.abSlot != 0) { proc.switchAB(); refreshPresetName(); } };
+    abB.onClick = [this, refreshPresetName] { if (proc.abSlot != 1) { proc.switchAB(); refreshPresetName(); } };
     abCopy.onClick = [this] { proc.copyAB (proc.abSlot, 1 - proc.abSlot); abCopy.setButtonText (proc.abSlot == 0 ? "A>B" : "B>A"); };
     undoBtn.onClick = [this] { proc.undo.undo(); };
     redoBtn.onClick = [this] { proc.undo.redo(); };
     anaBtn.onClick = [this] { showAnalyzerMenu(); };
     for (int i = 0; i < 5; ++i) { tabs[i].setClickingTogglesState (false); tabs[i].onClick = [this, i] { selectTab (i); }; }
+
+    currentPreset = proc.apvts.state.getProperty ("presetName", "Init").toString();
+    currentFactory = juce::jlimit (-1, (int) presets::factory().size() - 1, (int) proc.apvts.state.getProperty ("presetFactory", -1));
+    presetBtn.setButtonText (currentPreset);
 
     graph.onSelect = [this] (int i) { bandPanel.setBand (i); if (i >= 0) selectTab (0); };
     bandPanel.setBand (-1);
@@ -134,6 +144,14 @@ void PrismEqEditor::stepPreset (int dir)
     int idx = currentFactory < 0 ? (dir > 0 ? 0 : n - 1) : (currentFactory + dir + n) % n;
     presets::applyFactory (proc, idx);
     currentFactory = idx; currentPreset = presets::factory()[(size_t) idx].name; presetBtn.setButtonText (currentPreset);
+    rememberPreset();
+}
+
+void PrismEqEditor::rememberPreset()
+{
+    // stored in the state tree so the name comes back with the Live set (and after reopening the editor)
+    proc.apvts.state.setProperty ("presetName", currentPreset, nullptr);
+    proc.apvts.state.setProperty ("presetFactory", currentFactory, nullptr);
 }
 
 void PrismEqEditor::showPresetMenu()
@@ -162,10 +180,11 @@ void PrismEqEditor::showPresetMenu()
         {
             presets::applyFactory (proc, r - 1000); currentFactory = r - 1000;
             currentPreset = presets::factory()[(size_t) currentFactory].name; presetBtn.setButtonText (currentPreset);
+            rememberPreset();
         }
         else if (r >= 5000 && r < 9000 && r - 5000 < users.size())
         {
-            if (presets::loadUser (proc, users[r - 5000])) { currentFactory = -1; currentPreset = users[r - 5000].getFileNameWithoutExtension(); presetBtn.setButtonText (currentPreset); }
+            if (presets::loadUser (proc, users[r - 5000])) { currentFactory = -1; currentPreset = users[r - 5000].getFileNameWithoutExtension(); presetBtn.setButtonText (currentPreset); rememberPreset(); }
         }
         else if (r == 9000) presets::userDir().revealToUser();
     });

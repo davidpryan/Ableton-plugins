@@ -223,6 +223,7 @@ struct GhostVoiceEngine::Impl
     std::array<float, kDispersionStages> apL {}, apR {};
     FdnReverb reverb;
     float lastRevSize = -1.0f;
+    float lastDrive = -1.0f, driveGain = 1.0f, driveMakeup = 1.0f;
     float dcL = 0.0f, dcR = 0.0f;
 
     EngineTelemetry tele;
@@ -776,8 +777,13 @@ struct GhostVoiceEngine::Impl
             const float drive = smDrive.process (p.drive);
             if (drive > 1.0e-4f)
             {
-                const float g = std::pow (10.0f, drive * 30.0f / 20.0f);
-                const float makeup = 0.5f / std::tanh (0.5f * g);
+                if (drive != lastDrive)   // pow/tanh only while the (smoothed) amount moves
+                {
+                    lastDrive = drive;
+                    driveGain = std::pow (10.0f, drive * 30.0f / 20.0f);
+                    driveMakeup = 0.5f / std::tanh (0.5f * driveGain);
+                }
+                const float g = driveGain, makeup = driveMakeup;
                 const float blend = std::min (1.0f, drive * 4.0f);
                 float sl = shL.process (wl * g) * makeup;
                 float sr2 = shR.process (wr * g) * makeup;

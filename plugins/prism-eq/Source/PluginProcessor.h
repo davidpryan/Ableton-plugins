@@ -88,7 +88,9 @@ private:
 
     std::atomic<double> fs { 44100.0 };
     prism::EngineParams ep;
-    std::vector<float> lastRaw;
+    static constexpr int kRawBands = 15;
+    static constexpr int kRawSize = prism::kBands * kRawBands + 40 + prism::kSpacerBands + prism::kSmartBands + prism::kMatchBands;
+    std::vector<float> lastRaw, raw;   // allocated in prepareToPlay, reused by processBlock
     std::array<std::atomic<float>, prism::kSmartBands> smartFit;      // fitted gains at 100 %
     std::array<std::atomic<float>, prism::kMatchBands> matchFit;
     mutable juce::SpinLock curveLock;

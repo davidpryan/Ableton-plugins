@@ -91,26 +91,29 @@ private:
     }
     void build()
     {
+        // setFactor() is called from the audio thread when Oversampling changes: keep build() allocation free
+        // (the capacity for the largest factor is reserved up front, the scratch lives on the stack)
+        if (coef.capacity() < (size_t) 31 * N) coef.reserve ((size_t) 31 * N);
         coef.assign ((size_t) std::max (0, factor - 1) * N, 0.f);
         const double beta = 8.0, i0b = bessel0 (beta), pi = 3.14159265358979323846;
         for (int p = 1; p < factor; ++p)
         {
             const double f = (double) p / factor;
             double sum = 0.0;
-            std::vector<double> tmp ((size_t) N);
+            double tmp[N];
             for (int i = 0; i < N; ++i)
             {
                 const double d = (K - 1 + f) - i;               // distance from sample i to the interpolated point
                 const double sinc = std::fabs (d) < 1e-9 ? 1.0 : std::sin (pi * d) / (pi * d);
                 const double r = d / K;                         // window argument in [-1, 1]
                 const double w = std::fabs (r) >= 1.0 ? 0.0 : bessel0 (beta * std::sqrt (1.0 - r * r)) / i0b;
-                tmp[(size_t) i] = sinc * w; sum += tmp[(size_t) i];
+                tmp[i] = sinc * w; sum += tmp[i];
             }
-            for (int i = 0; i < N; ++i) coef[(size_t) (p - 1) * N + i] = (float) (tmp[(size_t) i] / sum);   // unity DC gain
+            for (int i = 0; i < N; ++i) coef[(size_t) (p - 1) * N + i] = (float) (tmp[i] / sum);   // unity DC gain
         }
     }
     int factor = 1;
-    std::vector<float> coef;
+    std::vector<float> coef = std::vector<float> ((size_t) 31 * N);
 };
 
 // ---------------------------------------------------------------- dither
@@ -384,7 +387,7 @@ public:
     int latency() const { return lat; }
     void reset()
     {
-        main.reset(); guard.reset(); dith.reset();
+        main.reset(); guard.reset(); dith.reset(); byMix = 0.f; byPrimed = false;
         for (auto& d : dry) std::fill (d.begin(), d.end(), 0.f);
         grBlock = 0.f; grNow = 0.f;
     }
@@ -437,16 +440,24 @@ private:
             for (int c = 0; c < nCh; ++c)
                 for (int i = 0; i < n; ++i) io[c][i] = dith.process (io[c][i], p.ditherBits, p.ditherShape, c);
 
-        for (int c = 0; c < nCh; ++c)
+        // bypass: short linear crossfade to the latency-aligned dry signal (no click when toggled)
+        const float byTarget = bypass ? 1.f : 0.f;
+        const float byStep = 1.f / (float) std::max (1, (int) (0.01 * sr));
+        float bm = byPrimed ? byMix : byTarget;   // no fade right after prepare / reset
+        byPrimed = true;
+        for (int i = 0; i < n; ++i)
         {
-            float* dst = c == 0 ? dryL : dryR;
-            for (int i = 0; i < n; ++i)
+            bm = byTarget > bm ? std::min (byTarget, bm + byStep) : std::max (byTarget, bm - byStep);
+            for (int c = 0; c < nCh; ++c)
             {
                 const float v = readDry (c, i);
+                float* dst = c == 0 ? dryL : dryR;
                 if (dst) dst[i] = v;
-                if (bypass) io[c][i] = v;
+                if (bm >= 1.f) io[c][i] = v;
+                else if (bm > 0.f) io[c][i] += (v - io[c][i]) * bm;
             }
         }
+        byMix = bm;
         dpos = (dpos + n) & mask;
     }
 
@@ -455,6 +466,7 @@ private:
     LimiterStage main, guard;
     Dither dith;
     std::vector<float> dry[2];
-    float grBlock = 0.f, grNow = 0.f;
+    float grBlock = 0.f, grNow = 0.f, byMix = 0.f;
+    bool byPrimed = false;
 };
 } // namespace lm

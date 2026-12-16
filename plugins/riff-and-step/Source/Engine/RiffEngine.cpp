@@ -270,8 +270,11 @@ void generateRange(const Settings& s, const Pattern& p, double b0, double b1,
             notes.push_back(e);
         }
     }
-    std::stable_sort(notes.begin() + (long) firstNote, notes.end(),
-                     [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
+    for (size_t i = firstNote + 1; i < notes.size(); ++i) {     // stable insertion sort (no heap buffer, safe on the audio thread)
+        const NoteEvent x = notes[i]; size_t j = i;
+        while (j > firstNote && x.start < notes[j - 1].start) { notes[j] = notes[j - 1]; --j; }
+        notes[j] = x;
+    }
 
     for (int lane : { (int) CcA, (int) CcB }) {
         if (!(lane == CcA ? s.ccAOn : s.ccBOn)) continue;

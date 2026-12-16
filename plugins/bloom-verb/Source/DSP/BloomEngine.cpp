@@ -66,7 +66,7 @@ void BloomEngine::prepare (double sampleRate, int maxBlockSize)
 
     inEnv.set (3.0f, 120.0f, sr); duckEnv.set (4.0f, 180.0f, sr); scEnv.set (4.0f, 180.0f, sr);
     sMix.setTime (0.02f, sr); sOut.setTime (0.02f, sr); sWidth.setTime (0.02f, sr); sDuck.setTime (0.02f, sr);
-    sPre.setTime (0.08f, sr); sFreezeIn.setTime (0.03f, sr);
+    sPre.setTime (0.08f, sr); sFreezeIn.setTime (0.03f, sr); sKillOut.setTime (0.005f, sr);
     reset();
 }
 
@@ -270,8 +270,11 @@ void BloomEngine::tickMode (int m, float l, float r, float& oL, float& oR)
         {
             if (!curConv) { oL = oR = 0; break; }
             convGain += 0.01f * (convTarget - convGain);
-            oL = curConv->ch[0].tick (*curConv->ir, 0, l) * convGain;
-            oR = curConv->ch[1].tick (*curConv->ir, 1, r) * convGain;
+            // Kill: the convolver has no feedback gain to zero, so gate its input and output instead
+            // (otherwise Kill did nothing in this mode).
+            const float k = sKill.v;
+            oL = curConv->ch[0].tick (*curConv->ir, 0, l * k) * convGain * k;
+            oR = curConv->ch[1].tick (*curConv->ir, 1, r * k) * convGain * k;
             break;
         }
         case Reverse:
@@ -286,6 +289,7 @@ void BloomEngine::tickMode (int m, float l, float r, float& oL, float& oR)
                 float w = (1.0f - sh) + sh * u * u;
                 w *= std::min (1.0f, (float) R.idx / (0.005f * (float) sr));
                 w *= std::min (1.0f, (float) (R.playLen - R.idx) / (0.002f * (float) sr));
+                w *= sKill.v;   // Kill also silences the reversed swell, not just its reverb tail
                 pl = R.play[0][R.playLen - 1 - R.idx] * w; pr = R.play[1][R.playLen - 1 - R.idx] * w;
             }
             float uL = pl, uR = pr;
@@ -313,7 +317,7 @@ void BloomEngine::process (const float* inL, const float* inR, const float* scL,
     if (needSnap)
     {
         needSnap = false;
-        sFreezeIn.snap (p.freeze ? 0.0f : 1.0f); sKill.snap (p.kill ? 0.0f : 1.0f);
+        sFreezeIn.snap (p.freeze ? 0.0f : 1.0f); sKill.snap (p.kill ? 0.0f : 1.0f); sKillOut.snap (p.kill ? 0.0f : 1.0f);
         sMix.snap (p.mix); sOut.snap (dbToGain (p.outputDb)); sWidth.snap (p.width); sDuck.snap (p.duck);
         sPre.snap (p.predelayMs * 0.001f * (float) sr);
         curMode = p.mode;
@@ -398,6 +402,10 @@ void BloomEngine::process (const float* inL, const float* inR, const float* scL,
         // wet filters
         if (useLc) { wl = lc[0][1].hp (lc[0][0].hp (wl)); wr = lc[1][1].hp (lc[1][0].hp (wr)); }
         if (useHc) { wl = hc[0][1].lp (hc[0][0].lp (wl)); wr = hc[1][1].lp (hc[1][0].lp (wr)); }
+        // kill: the loop gains drop to zero (emptying the tank while held), and the wet output is
+        // gated with a 5 ms fade so the cut is immediate even for long delay lines (Space, Vintage).
+        const float kg = sKillOut.tick (p.kill ? 0.0f : 1.0f);
+        wl *= kg; wr *= kg;
         // ducking
         const float dk = sDuck.tick (p.duck);
         const float duckGain = 1.0f - dk * clampf ((scE - 0.01f) * 8.0f, 0.0f, 1.0f);

@@ -359,6 +359,22 @@ static void testHostSyncArp()
     CHECK (rms (l, 12500, 16000) > 0.02);          // first step starts near sample 12000
 }
 
+static void testArpHoldStopsOnTransportStop()
+{
+    Engine e; e.prepare (SR); auto s = base(); s.arpOn = true; s.arpHold = true; s.arpRate = 3; s.arpGate = 0.5f; e.setSettings (s);
+    std::vector<float> l (512), r (512);
+    double ppq = 0.0;
+    e.setTransport (120.0, ppq, true, true);
+    e.noteOn (60, 1.f);
+    for (int p = 0; p < 24000; p += 512) { e.setTransport (120.0, ppq, true, true); e.render (l.data(), r.data(), 512); ppq += 512.0 / SR * 2.0; }
+    e.noteOff (60);                                   // latched by Hold
+    for (int p = 0; p < 24000; p += 512) { e.setTransport (120.0, ppq, true, true); e.render (l.data(), r.data(), 512); ppq += 512.0 / SR * 2.0; }
+    CHECK (e.activeVoices() > 0);
+    e.setTransport (120.0, ppq, false, true);         // Stop
+    for (int p = 0; p < 48000; p += 512) { e.setTransport (120.0, ppq, false, true); e.render (l.data(), r.data(), 512); }
+    CHECK (e.activeVoices() == 0);
+}
+
 static void testPresetExtremes()
 {
     // random settings never produce NaN or runaway output
@@ -543,6 +559,7 @@ int main()
     testArp();
     testArpHoldAndRelease();
     testHostSyncArp();
+    testArpHoldStopsOnTransportStop();
     testPresetExtremes();
     testOscModels();
     testFilterModels();

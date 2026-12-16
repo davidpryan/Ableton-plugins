@@ -198,6 +198,7 @@ struct Lane
     Ring wob[2];
     float smoothV = 1.f;
     float onAmt = 0.f;
+    float depthS = 1.f;   // smoothed depth
     double phase = 0.0;
     bool oneShotDone = true;
     int lastTarget = -1;
@@ -245,7 +246,7 @@ public:
         const int big = (int) (sr * 14.0); // 2 bars at 35 bpm
         for (auto& r : htBuf) r.allocate (big);
         for (auto& r : glBuf) r.allocate ((int) (sr * 10.0));
-        tmpR.assign ((size_t) std::max (16, maxBlock), 0.f);
+        tmpR.assign ((size_t) std::max (4096, maxBlock), 0.f); // headroom: hosts may exceed the announced block size
         reset();
     }
 
@@ -265,6 +266,7 @@ public:
         glStepIdx = INT64_MIN; glCounter = 0; glStepStart = 0; glCurFx = GOff; glT = 0; glStepLen = 1;
         glTapePos = 0; glAmt = 0.f; glCrushHold[0] = glCrushHold[1] = 0.f; glCrushCount = 0;
         internalBeats = 0.0;
+        smoothInit = false;
     }
 
     // midiTriggers: sample offsets within this block of incoming note-ons (for MIDI-triggered lanes)
@@ -274,7 +276,13 @@ public:
         const bool mono = (R == nullptr);
         if (mono)
         {
-            if ((int) tmpR.size() < n) tmpR.resize ((size_t) n);
+            if (tmpR.empty()) return;   // not prepared
+            if ((int) tmpR.size() < n)
+            {   // never allocate on the audio thread: process an oversized mono block in chunks
+                for (int o = 0; o < n; o += (int) tmpR.size())
+                    process (L + o, nullptr, std::min ((int) tmpR.size(), n - o), p, nullptr, 0);
+                return;
+            }
             std::copy (L, L + n, tmpR.begin());
             R = tmpR.data();
         }
@@ -292,6 +300,14 @@ public:
         const float trigLin = dbToGain (p.trigThreshDb);
         const float outGain = dbToGain (p.outDb);
         int midiIdx = 0;
+        // level-type controls glide over ~10 ms so automation and knob moves don't zipper
+        const float tShMix = std::clamp (p.shaperMix, 0.f, 1.f), tHtMix = std::clamp (p.htMix, 0.f, 1.f), tGlMix = std::clamp (p.glMix, 0.f, 1.f);
+        if (! smoothInit)
+        {
+            sOut = outGain; sShMix = tShMix; sHtMix = tHtMix; sGlMix = tGlMix;
+            for (int k = 0; k < kLanes; ++k) lanes[k].depthS = std::clamp (p.lane[(size_t) k].depth, 0.f, 1.f);
+            smoothInit = true;
+        }
 
         for (int i = 0; i < n; ++i)
         {
@@ -319,6 +335,11 @@ public:
             while (midiTriggers && midiIdx < numMidi && midiTriggers[midiIdx] <= i) { midiTrig = true; ++midiIdx; }
 
             writePos++;
+            sOut += (outGain - sOut) * rampCoef;
+            sShMix += (tShMix - sShMix) * rampCoef;
+            sHtMix += (tHtMix - sHtMix) * rampCoef;
+            sGlMix += (tGlMix - sGlMix) * rampCoef;
+            for (int k = 0; k < kLanes; ++k) lanes[k].depthS += (std::clamp (p.lane[(size_t) k].depth, 0.f, 1.f) - lanes[k].depthS) * rampCoef;
 
             // ---- 1. glitch sequencer
             processGlitch (l, r, p, ppqNow, spb, rampCoef);
@@ -330,8 +351,8 @@ public:
             if (p.shaperOn) processShapers (l, r, p, ppqNow, beatsPerSample, smoothCoef, rampCoef, audioTrig, midiTrig);
             else for (auto& ln : lanes) ln.onAmt = 0.f;
 
-            L[i] = l * outGain;
-            R[i] = r * outGain;
+            L[i] = l * sOut;
+            R[i] = r * sOut;
             internalBeats += beatsPerSample;
         }
         if (internalBeats > 1.0e6) internalBeats = std::fmod (internalBeats, 128.0);
@@ -349,6 +370,8 @@ private:
     double internalBeats = 0.0;
     float envFast = 0.f, envSlow = 0.f;
     int holdOff = 0;
+    bool smoothInit = false;
+    float sOut = 1.f, sShMix = 1.f, sHtMix = 1.f, sGlMix = 1.f;
 
     // ---------------------------------------------------------- shapers
     void processShapers (float& l, float& r, const Params& p, double ppqNow, double beatsPerSample,
@@ -402,7 +425,7 @@ private:
             r += (y1 - r) * ln.onAmt;
         }
 
-        const float mix = std::clamp (p.shaperMix, 0.f, 1.f);
+        const float mix = sShMix;
         l = dryL + (l - dryL) * mix;
         r = dryR + (r - dryR) * mix;
     }
@@ -466,7 +489,7 @@ private:
             ln.wob[0].clear(); ln.wob[1].clear();
             ln.lastTarget = lp.target;
         }
-        const float depth = std::clamp (lp.depth, 0.f, 1.f);
+        const float depth = ln.depthS;
         const float e = depth * (1.f - std::clamp (v, 0.f, 1.f)); // 0 = no effect at the top of the curve
         const float srf = (float) sr;
         const float q = 0.6f + std::clamp (lp.res, 0.f, 1.f) * 9.f;
@@ -656,7 +679,7 @@ private:
         if (htRate < 1.f) { const float g = std::min (1.f, htRate * 4.f); wl *= g; wr *= g; } // tape loses level as it stops
         if (p.htTone < 19500.f) { wl = htTone[0].lp (wl); wr = htTone[1].lp (wr); }
 
-        const float mix = std::clamp (p.htMix, 0.f, 1.f) * htWet;
+        const float mix = sHtMix * htWet;
         const float mixTape = p.htOn ? mix : htWet; // tape stop alone is always fully wet
         l += (wl - l) * mixTape;
         r += (wr - r) * mixTape;
@@ -817,7 +840,7 @@ private:
         }
         // fade at the step edges so steps butt together without clicks
         const float edge = std::min (1.f, std::min ((float) t + 1.f, (float) (glStepLen - t)) / fadeLen);
-        const float a = glAmt * std::max (0.f, edge) * std::clamp (p.glMix, 0.f, 1.f);
+        const float a = glAmt * std::max (0.f, edge) * sGlMix;
         l += (wl - l) * a;
         r += (wr - r) * a;
     }

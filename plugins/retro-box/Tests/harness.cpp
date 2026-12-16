@@ -61,5 +61,10 @@ int main()
       for(int i=(int)(SR*1.9);i<(int)(SR*1.99);++i) before+=L[i]*L[i];
       for(int i=(int)(SR*2.06);i<(int)(SR*2.09);++i) during+=L[i]*L[i];
       std::printf("   duck before=%.5f during=%.5f\n", before/(0.09*SR), during/(0.03*SR)); CHECK(during/(0.03*SR) < 0.5*before/(0.09*SR) + 0.02, "ducker reduces noise on key hit (loose check)"); }
+    // 7. distortion tone must not leak between channels (L sine, R silent -> R stays silent)
+    { Engine e; e.prepare(SR); auto p = allOff(); p.disOn=1; p.disDrive=40; p.disTone=60; const int M2=48000; std::vector<float> L(M2), R(M2,0.f);
+      for (int i=0;i<M2;++i) L[i]=0.5f*std::sin(6.2831853f*440.f*i/(float)SR); e.process(L.data(), R.data(), nullptr, nullptr, M2, p);
+      float pk=0; for (int i=0;i<M2;++i) pk=std::max(pk,std::fabs(R[i])); std::printf("   distort tone L->R leak peak %.6f\n", pk);
+      CHECK(pk < 1e-4f, "distortion tone filters are per channel (no L/R crosstalk)"); }
     std::printf("%s\n", fails ? "FAILED" : "ALL OK"); return fails;
 }

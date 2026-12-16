@@ -217,18 +217,30 @@ void BloomVerbAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
     // Gather input (mono is duplicated), sidechain optional
     const int inCh = mainIn.getNumChannels();
-    if ((int) scratchIn[0].size() < n) for (int c = 0; c < 2; ++c) { scratchIn[c].resize ((size_t) n); scratchOut[c].resize ((size_t) n); }
-    for (int c = 0; c < 2; ++c)
-        std::copy (mainIn.getReadPointer (juce::jmin (c, inCh - 1)), mainIn.getReadPointer (juce::jmin (c, inCh - 1)) + n, scratchIn[c].begin());
+    if (inCh == 0) { mainOut.clear(); return; }
     const float *scL = nullptr, *scR = nullptr;
     if (getBusCount (true) > 1 && getBus (true, 1)->isEnabled())
     {
         auto sc = getBusBuffer (buffer, true, 1);
         if (sc.getNumChannels() > 0) { scL = sc.getReadPointer (0); scR = sc.getReadPointer (juce::jmin (1, sc.getNumChannels() - 1)); }
     }
-    engine.process (scratchIn[0].data(), scratchIn[1].data(), scL, scR, scratchOut[0].data(), scratchOut[1].data(), n, p);
-    std::copy (scratchOut[0].begin(), scratchOut[0].begin() + n, mainOut.getWritePointer (0));
-    std::copy (scratchOut[1].begin(), scratchOut[1].begin() + n, mainOut.getWritePointer (1));
+    // Process in chunks of the prepared size: a host block larger than announced must not
+    // resize the scratch buffers (heap allocation) on the audio thread.
+    const int chunk = (int) scratchIn[0].size();
+    if (chunk == 0) { mainOut.clear(); return; }   // not prepared yet
+    for (int off = 0; off < n; off += chunk)
+    {
+        const int m = juce::jmin (chunk, n - off);
+        for (int c = 0; c < 2; ++c)
+        {
+            const float* src = mainIn.getReadPointer (juce::jmin (c, inCh - 1)) + off;
+            std::copy (src, src + m, scratchIn[c].begin());
+        }
+        engine.process (scratchIn[0].data(), scratchIn[1].data(), scL ? scL + off : nullptr, scR ? scR + off : nullptr,
+                        scratchOut[0].data(), scratchOut[1].data(), m, p);
+        std::copy (scratchOut[0].begin(), scratchOut[0].begin() + m, mainOut.getWritePointer (0) + off);
+        std::copy (scratchOut[1].begin(), scratchOut[1].begin() + m, mainOut.getWritePointer (1) + off);
+    }
 
     if (auto retired = engine.takeRetired())
     {

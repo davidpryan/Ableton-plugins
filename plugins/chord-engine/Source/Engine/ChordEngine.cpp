@@ -4,6 +4,19 @@
 
 namespace ce {
 
+namespace {
+// stable insertion sort: std::stable_sort / stable_partition allocate a temporary buffer, which must not happen on the audio thread
+template <class It, class Less> void stableSortNoAlloc(It first, It last, Less less) {
+    for (It i = first; i != last; ++i) {
+        auto v = std::move(*i);
+        It j = i;
+        while (j != first && less(v, *(j - 1))) { *j = std::move(*(j - 1)); --j; }
+        *j = std::move(v);
+    }
+}
+}
+
+
 const char* sourceName(int i) { static const char* n[] = { "Manual Map", "Scale Keys", "Progression" }; return n[std::clamp(i, 0, 2)]; }
 const char* styleName(int i) { static const char* n[] = { "Block", "Strum", "Arp", "Groove" }; return n[std::clamp(i, 0, 3)]; }
 const char* arpPatternName(int i) {
@@ -241,8 +254,9 @@ void Engine::panic(std::vector<OutEvent>& out, int sample) {
 void Engine::emitDue(int64_t end, std::vector<OutEvent>& out) {
     std::vector<Pend>& p = pend_;
     // stable partition: due events first
-    auto mid = std::stable_partition(p.begin(), p.end(), [&](const Pend& e) { return e.t < end; });
-    std::stable_sort(p.begin(), mid, [](const Pend& a, const Pend& b) { return a.t != b.t ? a.t < b.t : (!a.on && b.on); });
+    stableSortNoAlloc(p.begin(), p.end(), [](const Pend& a, const Pend& b) { return a.t != b.t ? a.t < b.t : (!a.on && b.on); });
+    auto mid = p.begin();
+    while (mid != p.end() && mid->t < end) ++mid;
     const int lastSample = (int) std::max<int64_t>(0, end - now_ - 1);
     for (auto it = p.begin(); it != mid; ++it) {
         const int sample = (int) std::clamp<int64_t>(it->t - now_, 0, lastSample);
@@ -495,7 +509,7 @@ void Engine::process(const InEvent* in, int numIn, const Transport& tp, int numS
             }
         }
     }
-    std::stable_sort(items_.begin(), items_.end(), [](const Item& a, const Item& b) { return a.pos != b.pos ? a.pos < b.pos : a.kind < b.kind; });
+    stableSortNoAlloc(items_.begin(), items_.end(), [](const Item& a, const Item& b) { return a.pos != b.pos ? a.pos < b.pos : a.kind < b.kind; });
 
     size_t gi = 0;
     // grid indices were appended in order of creation == ascending beat order == ascending item order for kind 2

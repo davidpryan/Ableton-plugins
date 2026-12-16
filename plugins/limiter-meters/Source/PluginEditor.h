@@ -149,5 +149,6 @@ private:
     juce::Label styleBlurb, targetNote, msNote, ditherNote, listenNote;
     juce::TooltipWindow tips { this, 600 };
     int page = 0, lastPreset = -2;
+    juce::String lastPresetName;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LimiterMetersEditor)
 };

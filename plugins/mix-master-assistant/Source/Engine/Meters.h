@@ -117,8 +117,10 @@ public:
         for (int i = 0; i < n; ++i)
         {
             const float xl = l[i], xr = r ? r[i] : l[i];
-            const double kl = kw[0].process (xl), kr = kw[1].process (xr);
-            accL += kl * kl; accR += kr * kr;
+            // BS.1770: sum over the channels present. A mono input is one channel (counting it twice reads 3 LU hot)
+            const double kl = kw[0].process (xl);
+            accL += kl * kl;
+            if (r) { const double kr = kw[1].process (xr); accR += kr * kr; }
             peak = std::max (peak, std::max (std::fabs (xl), std::fabs (xr)));
             const float xs[2] = { xl, xr };
             for (int c = 0; c < 2; ++c)

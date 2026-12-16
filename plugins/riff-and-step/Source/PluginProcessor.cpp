@@ -365,10 +365,15 @@ void RiffStepProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     const double beatPos = restartOn ? std::max(0.0, ppq - restartOriginPpq) : std::max(0.0, ppq);
     events.clear();
     sched.process(beatPos, beatsPerSample, numSamples, active, events);
-    std::stable_sort(events.begin(), events.end(), [](const rs::ScheduledEvent& a, const rs::ScheduledEvent& b) {
-        if (a.sampleOffset != b.sampleOffset) return a.sampleOffset < b.sampleOffset;
-        return a.type == rs::ScheduledEvent::NoteOff && b.type != rs::ScheduledEvent::NoteOff;
-    });
+    for (size_t i = 1; i < events.size(); ++i) {     // stable insertion sort (std::stable_sort allocates on the audio thread)
+        const auto e = events[i]; size_t j = i;
+        auto before = [](const rs::ScheduledEvent& a, const rs::ScheduledEvent& b) {
+            if (a.sampleOffset != b.sampleOffset) return a.sampleOffset < b.sampleOffset;
+            return a.type == rs::ScheduledEvent::NoteOff && b.type != rs::ScheduledEvent::NoteOff;
+        };
+        while (j > 0 && before(e, events[j - 1])) { events[j] = events[j - 1]; --j; }
+        events[j] = e;
+    }
 
     const bool synthOnV = pSynthOn->load() > 0.5f;
     synth.setParams(juce::roundToInt(pSynthWave->load()), pSynthCutoff->load(), pSynthRes->load(), pSynthEnv->load(),

@@ -356,6 +356,7 @@ struct Voice
 class Engine
 {
 public:
+    Engine() { noteStack.reserve (128); } // mono note stack never allocates on the audio thread
     void prepare (double sampleRate)
     {
         sr = sampleRate;
@@ -376,6 +377,7 @@ public:
             if (v.active && v.gate) // legato: keep envelopes running, glide to the new pitch
             {
                 v.targetPitch = (float) note; v.note = note; v.vel = velocity;
+                v.held = false; // a key is down again: the sustain pedal must not release it
             }
             else v.start (note, velocity, !v.active, pa, sr, counter);
             return;
@@ -405,6 +407,12 @@ public:
     {
         if (mono)
         {
+            // voices started before Mono was switched on still need their note-offs
+            for (int i = 1; i < kMaxVoices; ++i)
+                if (voices[i].active && voices[i].gate && voices[i].note == note)
+                {
+                    if (sustainDown) voices[i].held = true; else voices[i].release();
+                }
             noteStack.erase (std::remove (noteStack.begin(), noteStack.end(), note), noteStack.end());
             Voice& v = voices[0];
             if (!v.active) return;

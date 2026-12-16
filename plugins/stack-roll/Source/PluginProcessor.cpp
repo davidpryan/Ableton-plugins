@@ -27,6 +27,12 @@ StackRollProcessor::StackRollProcessor()
     static const int defaultBase[] = { 60, 48, 36, 36 };   // lead, chords, bass, drums
     for (int t = 0; t < kMaxTracks; ++t) laneBase[(size_t) t].store (defaultBase[t]);
     events.reserve (1024);
+    pTracks = apvts.getRawParameterValue ("tracks"); pPreview = apvts.getRawParameterValue ("preview"); pBpm = apvts.getRawParameterValue ("bpm");
+    for (int t = 0; t < kMaxTracks; ++t)
+    {
+        pSolo[(size_t) t] = apvts.getRawParameterValue ("solo" + juce::String (t + 1));
+        pMute[(size_t) t] = apvts.getRawParameterValue ("mute" + juce::String (t + 1));
+    }
     pattern.bars = barsFromChoice (1);
     apvts.addParameterListener ("bars", this);
 }
@@ -43,9 +49,6 @@ void StackRollProcessor::prepareToPlay (double sampleRate, int)
     for (auto& v : voices) v = {};
     internalPpq = 0.0;
 }
-
-static const char* const trackSolo[] = { "solo1", "solo2", "solo3", "solo4" };
-static const char* const trackMute[] = { "mute1", "mute2", "mute3", "mute4" };
 
 void StackRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
@@ -64,20 +67,20 @@ void StackRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
     if (! playing && wrapperType == wrapperType_Standalone && internalPlay.load())
     {
-        bpm = *apvts.getRawParameterValue ("bpm");
+        bpm = pBpm->load();
         playing = true; ppq = internalPpq;
         internalPpq += n * bpm / 60.0 / sr;
     }
     else if (! internalPlay.load()) internalPpq = 0.0;
 
     // ---- which tracks sound ----
-    const int visible = *apvts.getRawParameterValue ("tracks") > 0.5f ? 4 : 3;
+    const int visible = pTracks->load() > 0.5f ? 4 : 3;
     bool anySolo = false;
-    for (int t = 0; t < visible; ++t) anySolo |= *apvts.getRawParameterValue (trackSolo[t]) > 0.5f;
+    for (int t = 0; t < visible; ++t) anySolo |= pSolo[(size_t) t]->load() > 0.5f;
     unsigned mask = 0;
     for (int t = 0; t < visible; ++t)
     {
-        const bool solo = *apvts.getRawParameterValue (trackSolo[t]) > 0.5f, mute = *apvts.getRawParameterValue (trackMute[t]) > 0.5f;
+        const bool solo = pSolo[(size_t) t]->load() > 0.5f, mute = pMute[(size_t) t]->load() > 0.5f;
         if (anySolo ? solo : ! mute) mask |= 1u << t;
     }
 
@@ -109,7 +112,7 @@ void StackRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         if (auditionOffCountdown < 0) midi.addEvent (juce::MidiMessage::noteOff (auditionChannel, auditionNote_), n - 1);
     }
 
-    if (*apvts.getRawParameterValue ("preview") > 0.5f) renderPreview (buffer, midi);
+    if (pPreview->load() > 0.5f) renderPreview (buffer, midi);
 }
 
 void StackRollProcessor::renderPreview (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi)

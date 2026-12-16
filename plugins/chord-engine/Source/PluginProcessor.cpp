@@ -152,7 +152,7 @@ ChordEngineProcessor::ChordEngineProcessor()
         p.pLock[(size_t) i] = R(idn("pLock", i).toRawUTF8());
     }
     apvts.state.getOrCreateChildWithName("ChordMap", nullptr);
-    inEvents.reserve(512); outEvents.reserve(2048);
+    inEvents.reserve(1024); outEvents.reserve(4096);
     sentOn.fill(0);
     refreshMapFromState();
     startTimerHz(30);
@@ -381,7 +381,11 @@ void ChordEngineProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
         for (int i = 0; i < n2; ++i) { auto e = auditionBuf[(size_t) (s2 + i)]; inEvents.push_back({ 0, e.first, e.second ? 100 : 0, e.second }); }
         auditionFifo.finishedRead(n1 + n2);
     }
-    std::stable_sort(inEvents.begin(), inEvents.end(), [](const ce::InEvent& a, const ce::InEvent& b) { return a.sample < b.sample; });
+    for (size_t i = 1; i < inEvents.size(); ++i) {   // stable insertion sort (std::stable_sort allocates)
+        const auto e = inEvents[i]; size_t j = i;
+        while (j > 0 && inEvents[j - 1].sample > e.sample) { inEvents[j] = inEvents[j - 1]; --j; }
+        inEvents[j] = e;
+    }
     if (panic) engine.panic(outEvents, panicAt);
 
     // ---- transport ----
@@ -396,8 +400,11 @@ void ChordEngineProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     hostPlaying.store(tp.playing);
 
     engine.process(inEvents.data(), (int) inEvents.size(), tp, numSamples, outEvents);
-    std::stable_sort(outEvents.begin(), outEvents.end(), [](const ce::OutEvent& a, const ce::OutEvent& b) {
-        return a.sample != b.sample ? a.sample < b.sample : (!a.on && b.on); });
+    for (size_t i = 1; i < outEvents.size(); ++i) {
+        const auto e = outEvents[i]; size_t j = i;
+        while (j > 0 && (outEvents[j - 1].sample != e.sample ? outEvents[j - 1].sample > e.sample : (!e.on && outEvents[j - 1].on))) { outEvents[j] = outEvents[j - 1]; --j; }
+        outEvents[j] = e;
+    }
 
     // ---- render ----
     const bool synthOn = p.synthOn->load() > 0.5f;

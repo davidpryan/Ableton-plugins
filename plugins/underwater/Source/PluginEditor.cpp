@@ -28,13 +28,15 @@ void UnderwaterEditor::addKnob (Knob& k, const juce::String& id, const juce::Str
     k.s.setTooltip (tip);
     auto* par = proc.apvts.getParameter (id);
     k.s.setDoubleClickReturnValue (true, par->convertFrom0to1 (par->getDefaultValue()));
-    k.s.onValueChange = [&k, par] { k.value.setText (par->getCurrentValueAsText(), juce::dontSendNotification); };
+    // getCurrentValueAsText() leaves out the unit label (Hz, dB): append it.
+    auto text = [par] { auto txt = par->getCurrentValueAsText(); return par->getLabel().isNotEmpty() ? txt + " " + par->getLabel() : txt; };
+    k.s.onValueChange = [&k, text] { k.value.setText (text(), juce::dontSendNotification); };
     k.name.setText (title, juce::dontSendNotification); k.name.setJustificationType (juce::Justification::centred);
     k.name.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.8f));
     k.value.setJustificationType (juce::Justification::centred); k.value.setColour (juce::Label::textColourId, aqua);
     addAndMakeVisible (k.s); addAndMakeVisible (k.name); addAndMakeVisible (k.value);
     k.att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, k.s);
-    k.value.setText (par->getCurrentValueAsText(), juce::dontSendNotification);
+    k.value.setText (text(), juce::dontSendNotification);
 }
 
 UnderwaterEditor::UnderwaterEditor (UnderwaterProcessor& p) : AudioProcessorEditor (&p), proc (p)
@@ -64,9 +66,10 @@ UnderwaterEditor::UnderwaterEditor (UnderwaterProcessor& p) : AudioProcessorEdit
     {
         auto* w = new juce::AlertWindow ("Save preset", "Preset name:", juce::MessageBoxIconType::NoIcon);
         w->addTextEditor ("n", proc.currentPresetName); w->addButton ("Save", 1); w->addButton ("Cancel", 0);
-        w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w] (int r)
+        juce::Component::SafePointer<UnderwaterEditor> safe (this);
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int r)
         {
-            if (r == 1 && proc.saveUserPreset (w->getTextEditorContents ("n"))) refreshPresetMenu();
+            if (r == 1 && safe != nullptr && safe->proc.saveUserPreset (w->getTextEditorContents ("n"))) safe->refreshPresetMenu();
             delete w;
         }));
     };
@@ -79,6 +82,17 @@ UnderwaterEditor::UnderwaterEditor (UnderwaterProcessor& p) : AudioProcessorEdit
     getConstrainer()->setFixedAspectRatio (1.5);
     setSize (720, 480);
     startTimerHz (30);
+}
+
+void UnderwaterEditor::timerCallback()
+{
+    t += 1.f / 30.f;
+    repaint (display); // only the animated display changes
+    if (proc.currentPresetName != shownPresetName && ! presetBox.isPopupActive())
+    {   // keep the preset box in sync when the host restores state or changes program
+        shownPresetName = proc.currentPresetName;
+        presetBox.setText (shownPresetName, juce::dontSendNotification);
+    }
 }
 
 void UnderwaterEditor::refreshPresetMenu()
@@ -141,7 +155,7 @@ void UnderwaterEditor::paint (juce::Graphics& g)
     }
     g.setColour (aqua); g.strokePath (resp, juce::PathStrokeType (2.f));
     g.setColour (foam.withAlpha (0.5f)); g.setFont (juce::FontOptions (11.f * s));
-    g.drawText (juce::String (smoothFc, 0) + " Hz", display.reduced (8).removeFromTop (16), juce::Justification::topRight);
+    g.drawText (smoothFc >= 1000.f ? juce::String (smoothFc / 1000.f, 2) + " kHz" : juce::String (smoothFc, 0) + " Hz", display.reduced (8).removeFromTop (16), juce::Justification::topRight);
     // bubbles
     for (int i = 0; i < 7; ++i)
     {

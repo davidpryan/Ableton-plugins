@@ -44,6 +44,9 @@ public:
     std::atomic<float> trackLevel[tide::kTracks];
     std::atomic<double> uiBpm { 120.0 }, uiBeatsPerBar { 4.0 };
     std::atomic<bool> uiHostPlaying { false };
+    // loop audio saved with the session: false if the last save had to leave a loop out (size cap)
+    std::atomic<bool> loopsSaveTruncated { false };
+    static constexpr size_t kMaxSavedLoopBytes = 24u * 1024u * 1024u; // 16-bit PCM, before base64
 
     juce::AudioProcessorValueTreeState apvts;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -64,6 +67,10 @@ private:
     tide::RhythmGuide guide;
     juce::SmoothedValue<float> sLevel[tide::kTracks], sPan[tide::kTracks], sIn, sMaster;
     double sr = 44100.0, lastBpm = 120.0;
+    float panL[tide::kTracks] = {}, panR[tide::kTracks] = {}, panLast[tide::kTracks] = { 9.f, 9.f, 9.f, 9.f, 9.f };
+    bool prepared = false;
+    std::unique_ptr<std::array<tide::LoopData, tide::kTracks>> pendingLoops; // restored state waiting for prepareToPlay
+    void applyLoops (std::array<tide::LoopData, tide::kTracks>& loops);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TideLooperProcessor)
 };

@@ -349,6 +349,7 @@ void MmaProcessor::getStateInformation(juce::MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     state.setProperty("presetName", presetName, nullptr);
+    state.setProperty("factoryIndex", currentFactory, nullptr);   // so < / > continue from the loaded preset after reopening the set
     state.setProperty("assistantText", assistantText, nullptr);
     state.setProperty("referenceName", referenceName, nullptr);
     state.setProperty("reference", statsToString(reference), nullptr);
@@ -363,6 +364,7 @@ void MmaProcessor::setStateInformation(const void* data, int size)
         {
             auto tree = juce::ValueTree::fromXml(*xml);
             presetName = tree.getProperty("presetName", "Init").toString();
+            currentFactory = juce::jlimit(0, juce::jmax(0, (int) factoryPresets().size() - 1), (int) tree.getProperty("factoryIndex", 0));
             assistantText = tree.getProperty("assistantText", "").toString();
             referenceName = tree.getProperty("referenceName", "").toString();
             reference = statsFromString(tree.getProperty("reference", "").toString());

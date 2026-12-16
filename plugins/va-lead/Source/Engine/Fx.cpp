@@ -104,15 +104,21 @@ void FxChain::phaser(float* L, float* R, int n, const float* p)
     const float rate = p[X_PH_RATE], depth = p[X_PH_DEPTH], fb = p[X_PH_FB], mix = p[X_PH_MIX];
     const float inc = kTwoPi * rate / sr;
     float* ch[2] = { L, R };
+    float coef[2] = { 0.f, 0.f };
     for (int i = 0; i < n; ++i)
     {
         phLfo += inc; if (phLfo > kTwoPi) phLfo -= kTwoPi;
+        if ((i & 7) == 0)   // all-pass coefficient at control rate (sin/pow/tan per sample was a CPU hotspot)
+            for (int c = 0; c < 2; ++c)
+            {
+                const float lfo = 0.5f + 0.5f * std::sin(phLfo + (c ? kPi * 0.5f : 0.f));
+                const float fc = 250.f * std::exp2(4.f * (lfo * depth + (1.f - depth) * 0.3f));  // ~250..4000 Hz
+                const float tn = std::tan(kPi * clampf(fc, 20.f, sr * 0.4f) / sr);
+                coef[c] = (tn - 1.f) / (tn + 1.f);
+            }
         for (int c = 0; c < 2; ++c)
         {
-            const float lfo = 0.5f + 0.5f * std::sin(phLfo + (c ? kPi * 0.5f : 0.f));
-            const float fc = 250.f * std::pow(16.f, lfo * depth + (1.f - depth) * 0.3f);  // ~250..4000 Hz
-            const float tn = std::tan(kPi * clampf(fc, 20.f, sr * 0.4f) / sr);
-            const float a = (tn - 1.f) / (tn + 1.f);
+            const float a = coef[c];
             const float in = ch[c][i];
             float v = in + phFb[c] * fb;
             for (int s = 0; s < stages; ++s)

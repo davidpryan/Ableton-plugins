@@ -30,7 +30,7 @@ public:
 
     // drawn shapes (message thread); setShape also updates the audio thread's lookup table
     const motion::Shape& getShape (int lane) const { return shapes[(size_t) juce::jlimit (0, motion::kLanes - 1, lane)]; }
-    void setShape (int lane, const motion::Shape&);
+    void setShape (int lane, const motion::Shape&, bool notifyHost = true);
     std::atomic<int> shapeVersion { 0 };
 
     // user presets: XML files in Documents/Motion FX/Presets
@@ -55,6 +55,16 @@ public:
 
 private:
     motion::Params readParams();
+    void cacheParamPointers();
+    struct LanePtrs { std::atomic<float> *on, *target, *band, *trigger, *sync, *rate, *hz, *depth, *phase, *res; };
+    struct ParamPtrs
+    {
+        std::atomic<float> *shOn, *shMix, *smooth, *xlo, *xhi, *trig;
+        std::array<LanePtrs, motion::kLanes> lane;
+        std::atomic<float> *htOn, *htMix, *tapeStop, *htSpeed, *htCycle, *htMode, *htSmooth, *htTone, *tapeTime;
+        std::atomic<float> *glOn, *glMix, *glDiv, *glLen, *glRepeat, *glCrush, *glRes, *glChance, *glVar, *output;
+        std::array<std::atomic<float>*, motion::kSteps> steps;
+    } pp {};
     void writeShapesToState (juce::ValueTree&) const;
     void readShapesFromState (const juce::ValueTree&);
 

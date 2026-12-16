@@ -151,6 +151,23 @@ int main()
         }
         CHECK (ok, "no NaN / runaway under random automation, mode changes, freeze, kill");
     }
+    std::printf ("== Kill silences the tail in every mode ==\n");
+    for (int m = 0; m < 6; ++m)
+    {
+        BloomEngine e; e.prepare (sr, 512);
+        if (m == Convolution) e.setConvolution (pack);
+        EngineParams p; p.mode = m; p.mix = 1.0f; p.decay = 8.0f; p.predelayMs = 0; p.shim1 = 0; p.swellMs = 300;
+        std::mt19937 g (3); std::normal_distribution<float> nd (0, 0.2f);
+        const size_t L = (size_t) (sr * 1.5);
+        std::vector<float> in (L, 0.f); for (size_t i = 0; i < (size_t) (sr * 0.5); ++i) in[i] = nd (g);
+        auto a = render (e, p, in, in);                       // 0.5 s of noise, then 1 s of tail
+        const float tail = rms (a.l, (size_t) (sr * 1.0), L);
+        p.kill = true;
+        std::vector<float> z ((size_t) (sr * 0.5), 0.f);
+        auto k = render (e, p, z, z);                         // hold Kill for 0.5 s of silence
+        const float killed = rms (k.l, (size_t) (sr * 0.25), z.size());
+        CHECK (killed < tail * 0.05f + 1e-6f, "%s: kill drops tail %.5f -> %.6f", names[m], tail, killed);
+    }
     std::printf ("\n%s (%d failures)\n", failures ? "FAILED" : "ALL PASSED", failures);
     return failures ? 1 : 0;
 }

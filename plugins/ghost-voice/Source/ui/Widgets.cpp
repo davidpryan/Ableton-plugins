@@ -54,6 +54,8 @@ Knob::Knob (APVTS& apvts, const char* id, const juce::String& cap, juce::Colour 
     slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
     slider.setColour (juce::Slider::rotarySliderFillColourId, accent);
     slider.setMouseDragSensitivity (220);
+    if (auto* prm = apvts.getParameter (id))   // the footer promises double-click to reset
+        slider.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
     slider.setTooltip (GhostVoiceProcessor::getHelpText (id));
     slider.addListener (this);
     slider.addMouseListener (this, false);

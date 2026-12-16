@@ -91,5 +91,9 @@ private:
     double arpBeat = 0.0; long long arpStep = 0; int arpSeqPos = 0; int arpDir = 1;
     int arpPlaying[16]; int arpNumPlaying = 0; double arpOffBeat = -1.0; bool arpHeldRelease = false;
     int arpLastHeldCount = 0;
+    bool prevHostPlaying = false;
+    // scratch for the arp, reserved up front so arp steps never allocate on the audio thread
+    std::vector<HeldNote> arpBase, arpUp, arpToPlay;
+    std::vector<int> arpPrevNotes, arpNewNotes;
 };
 } // namespace va

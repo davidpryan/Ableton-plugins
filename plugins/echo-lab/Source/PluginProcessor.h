@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "EchoEngine.h"
 #include "Presets.h"
+#include <array>
 
 class EchoLabProcessor : public juce::AudioProcessor
 {
@@ -49,6 +50,16 @@ public:
 private:
     echo::Params readParams();
 
+    // Raw parameter pointers cached in the constructor: readParams() runs on the audio thread and
+    // must not do string lookups or build juce::Strings (heap allocation) every block.
+    static constexpr const char* kRawIds[] = { "age", "drive", "duck", "duckrel", "feedback", "freeze", "gate", "gateatk", "gatedepth", "gatediv", "gatelen", "gaterel", "gatetarget", "glitch", "highcut", "lowcut", "mix", "moddepth", "mode", "modrate", "note", "output", "pattern", "pitch", "random", "ratio", "reverse", "style", "sync", "time", "width" };
+    static constexpr int kNumRaw = (int) (sizeof (kRawIds) / sizeof (kRawIds[0]));
+    static constexpr bool sameId (const char* a, const char* b) { while (*a != 0 && *a == *b) { ++a; ++b; } return *a == *b; }
+    static constexpr int rawIndex (const char* id) { for (int i = 0; i < kNumRaw; ++i) if (sameId (kRawIds[i], id)) return i; return -1; }
+    template <int I> static constexpr size_t checkedIndex() { static_assert (I >= 0, "unknown parameter id"); return (size_t) I; }
+    std::array<std::atomic<float>*, kNumRaw> raw {};
+    std::array<std::atomic<float>*, 16> gateStepParams {};
+    std::atomic<bool> resetRequested { false };
     echo::Engine engine;
     std::vector<float> scratchL, scratchR;
     double sr = 44100.0;
