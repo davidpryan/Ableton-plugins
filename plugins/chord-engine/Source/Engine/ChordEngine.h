@@ -92,6 +92,7 @@ public:
     const Settings& settings() const { return s_; }
     void process(const InEvent* in, int numIn, const Transport&, int numSamples, std::vector<OutEvent>& out);
     void releaseAll(std::vector<OutEvent>& out, int sample);
+    void panic(std::vector<OutEvent>& out, int sample);       // all notes off + forget held keys / latched chords
 
     // chord the given trigger key would produce with the current settings (no state change)
     ResolvedChord previewChord(int key) const;
@@ -102,6 +103,7 @@ public:
     std::atomic<int> activeSlot { -1 };
     std::atomic<int> keyswitchStyle { -1 }, keyswitchRhythm { -1 };
     std::atomic<float> hist[12];
+    std::atomic<int> uiArpStep { -1 }, uiGrooveStep { -1 };
     std::atomic<int> uiChordRoot { -1 }, uiChordType { -1 };
 
 private:

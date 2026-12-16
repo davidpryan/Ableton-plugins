@@ -232,6 +232,12 @@ void Engine::releaseAll(std::vector<OutEvent>& out, int sample) {
     updateMasks();
 }
 
+void Engine::panic(std::vector<OutEvent>& out, int sample) {
+    releaseAll(out, sample);
+    trigs_.clear(); physicalHeld_ = 0; heldIn_.fill(false); passOut_.fill(-1); virtId_ = -1; prevVoiced_.clear();
+    updateMasks();
+}
+
 void Engine::emitDue(int64_t end, std::vector<OutEvent>& out) {
     std::vector<Pend>& p = pend_;
     // stable partition: due events first
@@ -360,6 +366,7 @@ void Engine::arpStep(const Trig& t, int64_t at, double stepSamples) {
     const int len = std::clamp(s_.arpLen, 1, kSteps);
     const int s = arpCounter_ % len;
     const int counter = arpCounter_++;
+    uiArpStep.store(s);
     if (!s_.aOn[(size_t) s] || t.n == 0) return;
     std::vector<int> ext;
     for (int o = 0; o < std::clamp(s_.arpOctaves, 1, 4); ++o)
@@ -386,6 +393,7 @@ void Engine::arpStep(const Trig& t, int64_t at, double stepSamples) {
 void Engine::grooveStep(const Trig& t, int64_t at, long long stepIndex, double stepSamples) {
     const int len = std::clamp(s_.gvLen, 1, kSteps);
     const int p = (int) (((stepIndex % len) + len) % len);
+    uiGrooveStep.store(p);
     if (!s_.gOn[(size_t) p] || t.n == 0) return;
     const int lenSteps = std::clamp(s_.gLen[(size_t) p], 1, 8);
     const int base = (int) std::lround((float) baseVel(t) * (0.2f + 0.8f * std::clamp(s_.gVel[(size_t) p], 0.f, 1.f)));

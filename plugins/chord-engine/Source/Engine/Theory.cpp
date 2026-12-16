@@ -404,6 +404,15 @@ std::vector<std::string> split(const std::string& s) {
 }
 } // namespace
 
+int genreProgressionCount(int genre, bool minor) {
+    const auto& g = genres()[(size_t) std::clamp(genre, 0, (int) genres().size() - 1)];
+    return (int) (minor ? g.minor.size() : g.major.size());
+}
+const char* genreProgressionString(int genre, bool minor, int idx) {
+    const auto& g = genres()[(size_t) std::clamp(genre, 0, (int) genres().size() - 1)];
+    const auto& l = minor ? g.minor : g.major;
+    return l.empty() ? "" : l[(size_t) std::clamp(idx, 0, (int) l.size() - 1)];
+}
 int numGenres() { return (int) genres().size(); }
 const char* genreName(int i) { return genres()[(size_t) std::clamp(i, 0, numGenres() - 1)].name; }
 
@@ -465,6 +474,19 @@ void generateProgression(const GenParams& gp, std::array<ProgSlot, kMaxProgSlots
 }
 
 // ---------------------------------------------------------------------------------------------
+std::vector<std::string> suggestNext(int off, int type, bool minor) {
+    const auto& table = minor ? transMinor() : transMajor();
+    // reduce the chord to a token the tables know ("I", "ii", "V" ...)
+    std::string tok = romanNumeral(off, type, 0);
+    // strip extensions so "ii7" matches "ii"
+    std::string base;
+    for (char c : tok) { if (std::strchr("IViv", c) || c == 'b' || c == '#') base += c; else break; }
+    std::vector<std::string> out;
+    for (auto& t : table) if (base == t.from) for (auto& p : t.to) out.push_back(p.first);
+    if (out.empty()) out = minor ? std::vector<std::string>{ "i", "iv", "VI", "VII" } : std::vector<std::string>{ "I", "IV", "V", "vi" };
+    return out;
+}
+
 int numChordSets() { return 13; }
 const char* chordSetName(int i) {
     static const char* n[] = { "Chromatic Major", "Chromatic Minor", "Chromatic Dominant 7th", "Chromatic Major 7th", "Chromatic Minor 7th",
