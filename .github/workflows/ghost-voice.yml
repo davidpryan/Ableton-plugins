@@ -39,9 +39,10 @@ jobs:
         uses: actions/checkout@v4
 
       # JUCE 8 is fetched by CMake (FetchContent) because GV_JUCE_DIR is not set.
-      - name: Configure (Visual Studio 2022, x64)
+      # No -G: use the runner's newest Visual Studio generator (the image moves between VS versions).
+      - name: Configure (Visual Studio, x64)
         shell: pwsh
-        run: cmake -S "$env:PLUGIN_DIR" -B "$env:BUILD_DIR" -G "Visual Studio 17 2022" -A x64
+        run: cmake -S "$env:PLUGIN_DIR" -B "$env:BUILD_DIR" -A x64
 
       - name: Build Release (VST3, Standalone, tests)
         shell: pwsh

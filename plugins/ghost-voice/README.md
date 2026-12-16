@@ -33,7 +33,7 @@ The first 8 parameters (Pitch, Formant, Mix, Mode, Drive, Octave Down, Octave Up
 
 ## Building
 
-Requirements: Visual Studio 2022 (Desktop C++ workload) and CMake 3.22+. JUCE 8 is downloaded by CMake.
+Requirements: Visual Studio 2022 or newer (Desktop C++ workload) and CMake 3.22+. JUCE 8 is downloaded by CMake.
 
 ```powershell
 cd plugins\ghost-voice

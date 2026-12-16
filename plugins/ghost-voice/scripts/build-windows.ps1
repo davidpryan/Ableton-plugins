@@ -4,9 +4,9 @@
 
 .DESCRIPTION
     Steps:
-      1. Checks for Visual Studio 2022 (located with vswhere) and CMake
+      1. Checks for Visual Studio 2022 or later (located with vswhere) and CMake
          (PATH first, then the copy bundled with Visual Studio).
-      2. Configures the CMake project with the "Visual Studio 17 2022" generator, -A x64.
+      2. Configures the CMake project with the newest Visual Studio generator, -A x64.
       3. Builds Release of GhostVoice_VST3, GhostVoice_Standalone and GhostVoiceTests.
       4. Runs the tests through ctest.
       5. Prints the path of the built .vst3 bundle.
@@ -51,7 +51,7 @@ Set-StrictMode -Version Latest
 # ---------------------------------------------------------------- constants
 $PluginRoot  = Split-Path -Parent $PSScriptRoot                 # ...\plugins\ghost-voice
 $BuildDir    = Join-Path $PluginRoot 'build'
-$Generator   = 'Visual Studio 17 2022'
+$Generator   = 'newest Visual Studio'
 $BundleName  = 'Ghost Voice.vst3'
 $BundlePath  = Join-Path $BuildDir "GhostVoice_artefacts\Release\VST3\$BundleName"
 $StandalonePath = Join-Path $BuildDir 'GhostVoice_artefacts\Release\Standalone\Ghost Voice.exe'
@@ -93,10 +93,10 @@ function Find-VisualStudio2022 {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path -LiteralPath $vswhere)) { return $null }
 
-    # Newest VS 2022 (version range [17.0,18.0)) that has the x64 C++ toolchain.
+    # Newest Visual Studio 2022 or later (version 17+) that has the x64 C++ toolchain.
     # -products * also matches Build Tools 2022, not only the full IDE.
     $path = & $vswhere -latest -products '*' `
-        -version '[17.0,18.0)' `
+        -version '[17.0,)' `
         -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
         -property installationPath
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($path)) { return $null }
@@ -169,12 +169,12 @@ Open PowerShell with "Run as administrator" and run this script again with -Inst
 $vsPath = Find-VisualStudio2022
 if (-not $vsPath) {
     Fail @"
-Visual Studio 2022 with the C++ toolchain was not found (checked with vswhere).
+Visual Studio 2022 or later with the C++ toolchain was not found (checked with vswhere).
 Install Visual Studio 2022 or Build Tools for Visual Studio 2022, with the
 'Desktop development with C++' workload: https://visualstudio.microsoft.com/downloads/
 "@
 }
-Write-Host "Visual Studio 2022: $vsPath"
+Write-Host "Visual Studio: $vsPath"
 
 $cmake = Find-CMake -VsPath $vsPath
 if (-not $cmake) {
@@ -186,7 +186,8 @@ Write-Host "CMake: $cmake"
 $ctest = Join-Path (Split-Path -Parent $cmake) 'ctest.exe'
 if (-not (Test-Path -LiteralPath $ctest)) { $ctest = 'ctest' }
 
-$cmakeConfigureArgs = @('-S', $PluginRoot, '-B', $BuildDir, '-G', $Generator, '-A', 'x64')
+# No -G: CMake picks the newest installed Visual Studio generator (2022, 2026, ...)
+$cmakeConfigureArgs = @('-S', $PluginRoot, '-B', $BuildDir, '-A', 'x64')
 if ($JuceDir) {
     if (-not (Test-Path -LiteralPath $JuceDir)) { Fail "JuceDir does not exist: $JuceDir" }
     $cmakeConfigureArgs += "-DGV_JUCE_DIR=$((Resolve-Path -LiteralPath $JuceDir).Path)"
