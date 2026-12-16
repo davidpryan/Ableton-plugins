@@ -8,6 +8,7 @@
 //                       each grain is time-warped (formant + alpha), optionally doubled at
 //                       half a period (harmonics) and panned into a stereo overlap-add bus
 //                 --> Bend dispersion --> Drive (ADAA tanh) --> Low/High cut --> Reverb
+//   [wave 2] Hyper chain (crush / shine / smash) sits after Drive; Riser sweeps pitch + swell on a trigger
 //   wet/dry mix (dry delayed by the engine latency) --> output gain
 //
 // Latency is fixed per sample rate (getLatencySamples) so Live's delay compensation lines up.
@@ -20,7 +21,7 @@ namespace gv::dsp
 {
 struct EngineParams
 {
-    int   mode = 0;              // 0 Transpose, 1 Quantize, 2 Robot, 3 MIDI
+    int   mode = 0;              // 0 Transpose, 1 Quantize, 2 Robot, 3 MIDI, 4 Harmonizer
     float pitchSemis = 0.0f;     // -24..24 (already snapped if Pitch Snap is on)
     float formantSemis = 0.0f;   // -12..12
     bool  link = false;          // formant follows the applied pitch ratio
@@ -49,6 +50,20 @@ struct EngineParams
     float reverb = 0.0f, reverbSize = 0.5f;
     float mix = 1.0f;            // 0..1
     float outputDb = 0.0f;
+
+    // --- wave 2: Harmonizer mode (mode 4)
+    bool  harmLeadSnap = true;   // lead voice snaps to Key/Scale (Retune speed) like Quantize
+    float harmFormantSemis = 0.0f; // formant offset applied to the two harmony voices only (-12..12)
+
+    // --- wave 2: Hyper chain (all 0..1; 'hyper' is the master amount that scales the three stages)
+    float hyper = 0.0f, hyperCrush = 0.5f, hyperShine = 0.5f, hyperSmash = 0.5f;
+
+    // --- wave 2: Pitch riser. While riserOn is true the swell ramps 0 -> 1 over riserBeats.
+    bool  riserOn = false;
+    float riserBeats = 4.0f;     // length of the ramp in quarter notes
+    float riserDepth = 12.0f;    // semitones reached at the top of the ramp (-24..24)
+    float riserCurve = 0.0f;     // -1 (fast start) .. +1 (slow start, late jump)
+    float riserSwell = 0.5f;     // 0..1 how far reverb, drive, hyper and harmonies open up at the top
 };
 
 struct EngineTelemetry
@@ -58,6 +73,7 @@ struct EngineTelemetry
     bool  voiced = false;
     int   midiNote = -1;
     bool  frozen = false;
+    float riserPhase = 0.0f;   // 0..1 shaped riser position (for the UI)
 };
 
 class GhostVoiceEngine

@@ -59,7 +59,7 @@ void HeroSection::paint (juce::Graphics&) {}
 
 void HeroSection::refreshEnabled (Mode m, bool harmonyUsed)
 {
-    const bool quant = m == Mode::Quantize, midi = m == Mode::Midi, rob = m == Mode::Robot;
+    const bool quant = m == Mode::Quantize || m == Mode::Harmonizer, midi = m == Mode::Midi, rob = m == Mode::Robot;
     retune.setActive (quant || midi);
     glide.setActive (rob || midi);
     robot.setActive (rob);
@@ -163,6 +163,123 @@ void OutputPanel::resized()
     Knob* ks[] = { &drive, &lowCut, &highCut, &reverb, &reverbSize, &mix, &output };
     for (int i = 0; i < 7; ++i)
         ks[i]->setBounds (r.getX() + cell * i + 6, r.getY(), cell - 12, r.getHeight());
+}
+
+// ------------------------------------------------------------------ Hyper (wave 2)
+HyperPanel::HyperPanel (GhostVoiceProcessor& p)
+    : hyper (p.apvts, pid::hyper, "Hyper", col::pink), crush (p.apvts, pid::hyperCrush, "Crush", col::violet),
+      shine (p.apvts, pid::hyperShine, "Shine", col::cyan), smash (p.apvts, pid::hyperSmash, "Smash", col::pink),
+      snap (p.apvts, pid::hyperSnap, "Hard Tune", col::pink)
+{
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &hyper, &crush, &shine, &smash, &snap })
+        addAndMakeVisible (c);
+    snap.setTooltip (GhostVoiceProcessor::getHelpText (pid::hyperSnap));
+    setHelpId (snap, pid::hyperSnap);
+}
+
+void HyperPanel::resized()
+{
+    auto r = getLocalBounds();
+    const int cell = 130;
+    hyper.setBounds (10, 4, cell, r.getHeight() - 8);
+    crush.setBounds (10 + (cell + 10) + 20, 4, cell, r.getHeight() - 8);
+    shine.setBounds (10 + 2 * (cell + 10) + 20, 4, cell, r.getHeight() - 8);
+    smash.setBounds (10 + 3 * (cell + 10) + 20, 4, cell, r.getHeight() - 8);
+    snap.setBounds (10 + 4 * (cell + 10) + 40, 14, 120, 30);
+}
+
+void HyperPanel::paint (juce::Graphics& g)
+{
+    const int x = 10 + 140 + 10;
+    g.setColour (col::cardEdge);
+    g.drawLine ((float) x, 6.0f, (float) x, (float) getHeight() - 8.0f, 1.0f);
+    const int tx = 10 + 4 * 140 + 40;
+    g.setColour (col::dim.brighter (0.2f));
+    g.setFont (font (12.5f));
+    g.drawFittedText ("The hyperpop finish: crushed rate and bits, a saturated sheen on the top, then a hard smash. "
+                      "Hyper is the master amount (0 = off). Hard Tune snaps the lead with zero retune time in Quantize and Harmonizer modes.",
+                      tx, 54, getWidth() - tx - 10, 90, juce::Justification::topLeft, 6);
+}
+
+// ------------------------------------------------------------------ Riser (wave 2)
+RiserPanel::RiserPanel (GhostVoiceProcessor& p)
+    : rise (p.apvts, pid::riser, "RISE", col::pink),
+      len (p.apvts, p.undoManager, pid::riserLen, col::cyan, 12.5f),
+      depth (p.apvts, pid::riserDepth, "Depth", col::pink), curve (p.apvts, pid::riserCurve, "Curve", col::violet),
+      swell (p.apvts, pid::riserSwell, "Swell", col::cyan)
+{
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &rise, &len, &depth, &curve, &swell })
+        addAndMakeVisible (c);
+    rise.setTooltip (GhostVoiceProcessor::getHelpText (pid::riser));
+    setHelpId (rise, pid::riser);
+}
+
+void RiserPanel::resized()
+{
+    auto r = getLocalBounds();
+    rise.setBounds (14, 14, 150, 56);
+    len.setBounds (14, 106, 400, 32);
+    const int cell = 130;
+    depth.setBounds (444, 4, cell, r.getHeight() - 8);
+    curve.setBounds (444 + cell + 10, 4, cell, r.getHeight() - 8);
+    swell.setBounds (444 + 2 * (cell + 10), 4, cell, r.getHeight() - 8);
+}
+
+void RiserPanel::paint (juce::Graphics& g)
+{
+    g.setColour (col::dim);
+    g.setFont (font (11.0f, true));
+    g.drawText ("RAMP LENGTH  (HOST TEMPO)", 14, 86, 300, 16, juce::Justification::centredLeft);
+    // progress bar
+    auto bar = juce::Rectangle<float> (180.0f, 30.0f, 234.0f, 14.0f);
+    g.setColour (juce::Colour (0xff0a0f24));
+    g.fillRoundedRectangle (bar, 7.0f);
+    g.setColour (col::pink.withAlpha (0.85f));
+    g.fillRoundedRectangle (bar.withWidth (juce::jmax (0.0f, bar.getWidth() * shownPhase)), 7.0f);
+    g.setColour (col::cardEdge);
+    g.drawRoundedRectangle (bar, 7.0f, 1.0f);
+    g.setColour (col::dim.brighter (0.2f));
+    g.setFont (font (12.0f));
+    g.drawFittedText ("Switch RISE on to sweep the pitch up (or down) over the ramp, swelling reverb, drive, hyper and harmonies. Switch it off to drop back.",
+                      180, 50, 240, 50, juce::Justification::topLeft, 4);
+    g.setColour (col::cardEdge);
+    g.drawLine (430.0f, 6.0f, 430.0f, (float) getHeight() - 8.0f, 1.0f);
+}
+
+// ------------------------------------------------------------------ Harmonizer (wave 2)
+HarmonizerPanel::HarmonizerPanel (GhostVoiceProcessor& p)
+    : chord (p.apvts, pid::harmChord, "Chord"), leadSnap (p.apvts, pid::harmLeadSnap, "Snap Lead", col::cyan),
+      h1l (p.apvts, pid::harm1Level, "Voice 1", col::violet), h2l (p.apvts, pid::harm2Level, "Voice 2", col::violet),
+      harmFormant (p.apvts, pid::harmFormant, "Formant"), width (p.apvts, pid::width, "Width")
+{
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &chord, &leadSnap, &h1l, &h2l, &harmFormant, &width })
+        addAndMakeVisible (c);
+    leadSnap.setTooltip (GhostVoiceProcessor::getHelpText (pid::harmLeadSnap));
+    setHelpId (leadSnap, pid::harmLeadSnap);
+}
+
+void HarmonizerPanel::resized()
+{
+    auto r = getLocalBounds();
+    chord.setBounds (14, 14, 200, 44);
+    leadSnap.setBounds (14, 76, 130, 30);
+    const int cell = 130;
+    h1l.setBounds (260, 4, cell, r.getHeight() - 8);
+    h2l.setBounds (260 + cell + 10, 4, cell, r.getHeight() - 8);
+    harmFormant.setBounds (260 + 2 * (cell + 10) + 20, 4, cell, r.getHeight() - 8);
+    width.setBounds (260 + 3 * (cell + 10) + 20, 4, cell, r.getHeight() - 8);
+}
+
+void HarmonizerPanel::paint (juce::Graphics& g)
+{
+    g.setColour (col::cardEdge);
+    g.drawLine (240.0f, 6.0f, 240.0f, (float) getHeight() - 8.0f, 1.0f);
+    g.setColour (col::dim.brighter (0.2f));
+    g.setFont (font (12.0f));
+    g.drawFittedText ("Pick Harmonizer in the mode bar. The chord sets both harmony intervals from your Key and Scale.",
+                      14, 112, 216, 40, juce::Justification::topLeft, 3);
+    g.setColour (col::cardEdge);
+    g.drawLine (260.0f + 2.0f * 140.0f + 10.0f, 6.0f, 260.0f + 2.0f * 140.0f + 10.0f, (float) getHeight() - 8.0f, 1.0f);
 }
 
 // ------------------------------------------------------------------ Morph

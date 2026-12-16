@@ -110,6 +110,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     add (new APF (PID { pid::morph, kVersion }, "Morph", NR (0.0f, 100.0f, 0.1f), 0.0f, pct()));
     add (new APB (PID { pid::morphOn, kVersion }, "Morph Enable", false));
 
+    // ---- Wave 2 (appended: never reorder, existing sessions keep their automation) ----
+    add (new APC (PID { pid::harmChord, kVersion }, "Harmonizer Chord", harmChordNames(), 0));
+    add (new APB (PID { pid::harmLeadSnap, kVersion }, "Harmonizer Lead Snap", true));
+    add (new APF (PID { pid::harmFormant, kVersion }, "Harmony Formant", NR (-12.0f, 12.0f, 0.01f), 0.0f, semis()));
+
+    add (new APF (PID { pid::hyper, kVersion }, "Hyper", NR (0.0f, 100.0f, 0.1f), 0.0f, pct()));
+    add (new APF (PID { pid::hyperCrush, kVersion }, "Hyper Crush", NR (0.0f, 100.0f, 0.1f), 50.0f, pct()));
+    add (new APF (PID { pid::hyperShine, kVersion }, "Hyper Shine", NR (0.0f, 100.0f, 0.1f), 50.0f, pct()));
+    add (new APF (PID { pid::hyperSmash, kVersion }, "Hyper Smash", NR (0.0f, 100.0f, 0.1f), 50.0f, pct()));
+    add (new APB (PID { pid::hyperSnap, kVersion }, "Hyper Hard Tune", false));
+
+    add (new APB (PID { pid::riser, kVersion }, "Riser", false));
+    add (new APC (PID { pid::riserLen, kVersion }, "Riser Length", riserLenNames(), 2));
+    add (new APF (PID { pid::riserDepth, kVersion }, "Riser Depth", NR (-24.0f, 24.0f, 0.1f), 12.0f, semis()));
+    add (new APF (PID { pid::riserCurve, kVersion }, "Riser Curve", NR (-100.0f, 100.0f, 0.1f), 0.0f, pct()));
+    add (new APF (PID { pid::riserSwell, kVersion }, "Riser Swell", NR (0.0f, 100.0f, 0.1f), 50.0f, pct()));
+
     return { p.begin(), p.end() };
 }
 
@@ -118,7 +135,8 @@ const juce::StringArray& morphableParamIDs()
     static const juce::StringArray ids { pid::pitch, pid::formant, pid::mix, pid::drive, pid::octDown, pid::octUp,
                                          pid::retune, pid::glide, pid::harm1Level, pid::harm2Level, pid::humanize,
                                          pid::width, pid::alpha, pid::bend, pid::harmonics, pid::lowCut, pid::highCut,
-                                         pid::reverb, pid::reverbSize, pid::output };
+                                         pid::reverb, pid::reverbSize, pid::output,
+                                         pid::harmFormant, pid::hyper, pid::hyperCrush, pid::hyperShine, pid::hyperSmash };
     return ids;
 }
 } // namespace gv

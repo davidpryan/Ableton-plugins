@@ -564,6 +564,126 @@ static void testPhrase (double sr)
     if (sr == 48000.0) { writeWav ("phrase_in", x, x, sr); writeWav ("phrase_plus7", r.L, r.R, sr); }
 }
 
+
+// ------------------------------------------------------------------ wave 2
+static double crest (const std::vector<float>& x, size_t start, size_t len)
+{
+    double pk = 0;
+    len = std::min (len, x.size() - start);
+    for (size_t i = 0; i < len; ++i) pk = std::max (pk, (double) std::abs (x[start + i]));
+    return pk / (rms (x, start, len) + 1e-12);
+}
+
+static void testHyper (double sr)
+{
+    std::printf ("Hyper chain @ %.0f Hz\n", sr);
+    auto vowel = makeVowel (sr, 2.0, [] (double) { return 196.0; });
+    const size_t st = (size_t) (1.0 * sr) + (size_t) GhostVoiceEngine::latencySamplesFor (sr), len = (size_t) (0.5 * sr);
+
+    EngineParams base;
+    auto r0 = runEngine (vowel, sr, base);
+
+    EngineParams off = base; off.hyperCrush = off.hyperShine = off.hyperSmash = 1.0f; off.hyper = 0.0f;
+    auto rOff = runEngine (vowel, sr, off);
+    bool same = rOff.L.size() == r0.L.size();
+    for (size_t i = 0; same && i < r0.L.size(); ++i) same = rOff.L[i] == r0.L[i];
+    CHECK (same, "Hyper = 0 is a bit-exact bypass even with every stage up");
+
+    EngineParams cr = base; cr.hyper = 1.0f; cr.hyperCrush = 1.0f; cr.hyperShine = 0.0f; cr.hyperSmash = 0.0f;
+    auto rc = runEngine (vowel, sr, cr);
+    std::vector<float> vals;
+    for (size_t i = st; i < st + len; ++i) vals.push_back (rc.L[i]);
+    std::sort (vals.begin(), vals.end());
+    vals.erase (std::unique (vals.begin(), vals.end()), vals.end());
+    CHECK (vals.size() <= 20 && allFinite (rc.L), "Crush quantises to a handful of levels (%zu distinct values)", vals.size());
+
+    EngineParams sh = base; sh.hyper = 1.0f; sh.hyperCrush = 0.0f; sh.hyperShine = 1.0f; sh.hyperSmash = 0.0f;
+    auto rs = runEngine (vowel, sr, sh);
+    double c0 = centroid (r0.L, st, len, sr), c1 = centroid (rs.L, st, len, sr);
+    CHECK (c1 > c0 * 1.05 && allFinite (rs.L), "Shine brightens the voice (centroid %.0f Hz -> %.0f Hz)", c0, c1);
+
+    EngineParams sm = base; sm.hyper = 1.0f; sm.hyperCrush = 0.0f; sm.hyperShine = 0.0f; sm.hyperSmash = 1.0f;
+    auto rm = runEngine (vowel, sr, sm);
+    double k0 = crest (r0.L, st, len), k1 = crest (rm.L, st, len);
+    CHECK (k1 < k0 * 0.9 && allFinite (rm.L), "Smash flattens the waveform (crest %.2f -> %.2f)", k0, k1);
+
+    EngineParams all = base; all.hyper = 1.0f; all.hyperCrush = all.hyperShine = all.hyperSmash = 1.0f; all.drive = 1.0f;
+    auto ra = runEngine (makeNoise (sr, 1.0, 0.5), sr, all);
+    double pk = 0; for (float v : ra.L) pk = std::max (pk, (double) std::abs (v));
+    CHECK (allFinite (ra.L) && pk < 8.0, "full chain on loud noise stays finite and bounded (peak %.2f)", pk);
+}
+
+static void testRiser (double sr)
+{
+    std::printf ("Pitch riser @ %.0f Hz\n", sr);
+    const double f0 = 196.0;
+    auto vowel = makeVowel (sr, 4.0, [&] (double) { return f0; });
+    EngineParams p; p.riserOn = true; p.riserBeats = 4.0f; p.riserDepth = 12.0f; p.riserSwell = 0.0f;
+    // 4 beats at the engine's default 120 bpm = 2 s ramp
+    auto r = runEngine (vowel, sr, p);
+    for (double t : { 0.6, 1.0, 1.4 })
+    {
+        const double expect = f0 * std::exp2 (12.0 * (t / 2.0) / 12.0);
+        size_t stt = (size_t) ((t - 0.03) * sr) + (size_t) r.latency;
+        double f = measureF0 (r.L, stt, (size_t) (0.06 * sr), sr);
+        CHECK (f > 0 && std::abs (cents (f, expect)) < 70.0, "t=%.1fs riser pitch %.1f Hz (want %.1f), %.0f cents off", t, f, expect, f > 0 ? cents (f, expect) : 9999.0);
+    }
+    double fTop = measureF0 (r.L, (size_t) (2.6 * sr) + (size_t) r.latency, (size_t) (0.06 * sr), sr);
+    CHECK (std::abs (cents (fTop, f0 * 2.0)) < 40.0, "ramp holds one octave up at the top (%.1f Hz)", fTop);
+
+    // Release: switch off at 2.5 s, pitch is back home well before 3.5 s
+    {
+        GhostVoiceEngine e; e.prepare (sr, 2048); e.setParams (p); e.reset();
+        std::vector<float> L = vowel, R = vowel;
+        size_t pos = 0;
+        while (pos < L.size())
+        {
+            EngineParams q = p; q.riserOn = (double) pos / sr < 2.5;
+            e.setParams (q);
+            int num = (int) std::min<size_t> (256, L.size() - pos);
+            e.process (L.data() + pos, R.data() + pos, num);
+            pos += (size_t) num;
+        }
+        double f = measureF0 (L, (size_t) (3.5 * sr) + (size_t) e.getLatencySamples(), (size_t) (0.06 * sr), sr);
+        CHECK (std::abs (cents (f, f0)) < 30.0, "releasing the riser returns to the original pitch (%.1f Hz)", f);
+    }
+
+    // Swell opens reverb and harmonies: louder tail energy than with swell 0
+    EngineParams s1 = p; s1.riserSwell = 1.0f; s1.riserDepth = 0.0f;
+    EngineParams s0 = s1; s0.riserSwell = 0.0f;
+    auto a = runEngine (vowel, sr, s1), b = runEngine (vowel, sr, s0);
+    size_t at = (size_t) (2.2 * sr);
+    CHECK (allFinite (a.L) && rms (a.L, at, (size_t) (0.5 * sr)) > 1.05 * rms (b.L, at, (size_t) (0.5 * sr)),
+           "Swell adds level at the top of the ramp (%.4f vs %.4f)", rms (a.L, at, (size_t) (0.5 * sr)), rms (b.L, at, (size_t) (0.5 * sr)));
+}
+
+static void testHarmonizer (double sr)
+{
+    std::printf ("Harmonizer mode @ %.0f Hz\n", sr);
+    const double f0 = 220.0;
+    auto vowel = makeVowel (sr, 2.0, [&] (double) { return f0; });
+    EngineParams p0; p0.mode = 4; p0.key = 9; p0.scale = 1; p0.humanize = 0.0f;
+    auto r0 = runEngine (vowel, sr, p0);
+    double lead = 0;
+    double err = worstPitchError (r0, sr, f0, 0.5, 1.9, &lead);
+    CHECK (err < 15.0, "lead stays on the sung scale note (%.2f Hz, worst %.1f cents)", lead, err);
+
+    EngineParams h = p0; h.harm1Level = 1.0f; h.harm1 = 4; h.width = 1.0f;
+    auto rh = runEngine (vowel, sr, h);
+    size_t st = (size_t) (1.0 * sr) + (size_t) rh.latency, len = (size_t) (0.2 * sr);
+    double e5 = magAt (rh.L, st, len, sr, 329.63), b5 = magAt (r0.L, st, len, sr, 329.63);
+    CHECK (e5 > 3.0 * b5, "Harmonizer adds the fifth above (%.4f vs %.4f)", e5, b5);
+
+    EngineParams ns = p0; ns.harmLeadSnap = false; ns.pitchSemis = 3.0f;
+    auto rn = runEngine (vowel, sr, ns);
+    double m = 0; double e2 = worstPitchError (rn, sr, f0 * std::exp2 (3.0 / 12.0), 0.5, 1.9, &m);
+    CHECK (e2 < 15.0, "Lead Snap off transposes freely (%.2f Hz, worst %.1f cents)", m, e2);
+
+    EngineParams hf = h; hf.harmFormantSemis = 6.0f;
+    auto rf = runEngine (vowel, sr, hf);
+    CHECK (allFinite (rf.L) && rms (rf.L, st, len) > 0.01, "harmony formant offset renders cleanly");
+}
+
 static void testCpu()
 {
     std::printf ("CPU\n");
@@ -596,6 +716,9 @@ int main (int argc, char** argv)
         testFreeze (sr);
         testCharacter (sr);
         testPhrase (sr);
+        testHyper (sr);
+        testRiser (sr);
+        testHarmonizer (sr);
     }
     testBlockSizeIndependence (48000.0);
     testCpu();

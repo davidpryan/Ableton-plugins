@@ -104,6 +104,37 @@ void GhostVoiceProcessor::updateEngineParams()
     p.highCutHz = val (pid::highCut);
     p.reverb = val (pid::reverb) * 0.01f;
     p.reverbSize = val (pid::reverbSize) * 0.01f;
+    // wave 2: Harmonizer chords override the two harmony intervals
+    if (p.mode == (int) Mode::Harmonizer)
+    {
+        const int chord = (int) getValue (pid::harmChord);
+        if (chord > 0)
+        {
+            int a = 2, b = 4;
+            harmChordSteps (chord, a, b);
+            if (p.scale == 0)   // Chromatic: steps are semitones, so convert scale steps to semitones
+            {
+                a = juce::roundToInt ((float) a * 12.0f / 7.0f);
+                b = juce::roundToInt ((float) b * 12.0f / 7.0f);
+            }
+            p.harm1 = a; p.harm2 = b;
+        }
+    }
+    p.harmLeadSnap = getValue (pid::harmLeadSnap) > 0.5f;
+    p.harmFormantSemis = val (pid::harmFormant);
+
+    p.hyper = val (pid::hyper) * 0.01f;
+    p.hyperCrush = val (pid::hyperCrush) * 0.01f;
+    p.hyperShine = val (pid::hyperShine) * 0.01f;
+    p.hyperSmash = val (pid::hyperSmash) * 0.01f;
+    if (getValue (pid::hyperSnap) > 0.5f) p.retuneMs = 0.0f;   // hard-tune
+
+    p.riserOn = getValue (pid::riser) > 0.5f;
+    p.riserBeats = riserLenBeats ((int) getValue (pid::riserLen));
+    p.riserDepth = getValue (pid::riserDepth);
+    p.riserCurve = getValue (pid::riserCurve) * 0.01f;
+    p.riserSwell = getValue (pid::riserSwell) * 0.01f;
+
     p.mix = val (pid::mix) * 0.01f;
     p.outputDb = val (pid::output);
     engine.setParams (p);
@@ -165,6 +196,7 @@ void GhostVoiceProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     telemetry.voiced.store (t.voiced);
     telemetry.midiNote.store (t.midiNote);
     telemetry.frozen.store (t.frozen);
+    telemetry.riserPhase.store (t.riserPhase);
 }
 
 juce::AudioProcessorEditor* GhostVoiceProcessor::createEditor() { return new GhostVoiceEditor (*this); }
@@ -203,7 +235,7 @@ void GhostVoiceProcessor::recallSnapshot (int slot)
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
         {
             const auto id = rp->getParameterID();
-            if (id == pid::morph || id == pid::morphOn || id == pid::freeze || ! t.hasProperty (id)) continue;
+            if (id == pid::morph || id == pid::morphOn || id == pid::freeze || id == pid::riser || ! t.hasProperty (id)) continue;
             const float v = rp->convertTo0to1 ((float) t.getProperty (id));
             rp->beginChangeGesture();
             rp->setValueNotifyingHost (v);

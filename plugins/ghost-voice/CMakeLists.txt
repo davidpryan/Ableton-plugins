@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(GhostVoice VERSION 1.0.0 LANGUAGES C CXX)
+project(GhostVoice VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -38,14 +38,22 @@ if(GV_BUILD_PLUGIN)
         FetchContent_MakeAvailable(JUCE)
     endif()
 
+    # AU only exists on macOS; JUCE skips formats a platform can't build.
+    set(GV_FORMATS VST3 Standalone)
+    if(APPLE)
+        list(APPEND GV_FORMATS AU)
+    endif()
+
     juce_add_plugin(GhostVoice
         COMPANY_NAME "OlAudio"
         COMPANY_WEBSITE "https://github.com/davidpryan/Ableton-plugins"
         BUNDLE_ID com.olaudio.ghostvoice
         PLUGIN_MANUFACTURER_CODE Olau
         PLUGIN_CODE Ghvo
-        FORMATS VST3 Standalone
+        FORMATS ${GV_FORMATS}
+        AU_MAIN_TYPE kAudioUnitType_Effect
         PRODUCT_NAME "Ghost Voice"
+        VERSION ${PROJECT_VERSION}
         IS_SYNTH FALSE
         NEEDS_MIDI_INPUT TRUE
         NEEDS_MIDI_OUTPUT FALSE

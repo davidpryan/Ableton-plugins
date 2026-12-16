@@ -1,6 +1,6 @@
 # Ghost Voice
 
-A real-time vocal pitch, formant and robot transformer for Ableton Live (VST3, Windows x64).
+A real-time vocal pitch, formant and robot transformer for Ableton Live (VST3 on Windows x64; unsigned universal VST3 + AU on macOS).
 It covers the ground of Little AlterBoy-style voice shifting, VT-4-style robot and harmony, and
 Manipulator-style character warping and A/B morphing, with its own engine, look and presets.
 
@@ -17,7 +17,10 @@ Manipulator-style character warping and A/B morphing, with its own engine, look 
 | Character | **Alpha** (non-linear vocal-tract warp), **Bend** (inharmonic metallic dispersion), **Harmonics** (odd/hollow to even/bright) |
 | Freeze | Captures and loops the last 1/32 to 1 bar of voice (host-tempo synced), from smooth drones to stutter chops |
 | Output | Drive (anti-aliased saturation), Low Cut, High Cut, Reverb with Size, Mix, Output |
-| Workflow | 70 factory presets in 9 banks, user presets as files, A/B compare, Morph between A and B, undo/redo, resizable UI (70–200%), help text on every control |
+| Harmonizer (wave 2) | **Harmonizer** mode: the lead snaps to Key + Scale and the two harmony voices follow a **Chord** (Triad Up/Down, Open Triad, Fifths, Sixths, Octaves, Sixth Stack), with **Harmony Formant** for a mixed choir |
+| Hyper chain (wave 2) | The hyperpop finish: **Crush** (sample-rate and bit reduction), **Shine** (saturated top-end exciter), **Smash** (hard clip), a **Hyper** master amount (0 = bit-exact bypass) and **Hard Tune** (zero retune time) |
+| Riser (wave 2) | **RISE** sweeps pitch by Depth over 1 beat to 8 bars (host tempo) with a Curve, while **Swell** opens reverb, drive, hyper and the harmonies; switching off drops back in 80 ms |
+| Workflow | 96 factory presets in 12 banks (new: Hyperpop, Risers, Harmonizer), user presets as files, A/B compare, Morph between A and B, undo/redo, resizable UI (70–200%), help text on every control |
 | Tracking | Range (Low / Mid / High / Wide) and Sensitivity; breaths and consonants pass through unshifted so they stay natural |
 
 Latency is fixed at 44 ms at every sample rate and reported to Live, so delay compensation keeps it in time.

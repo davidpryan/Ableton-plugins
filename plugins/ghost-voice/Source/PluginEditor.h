@@ -36,7 +36,10 @@ private:
     std::unique_ptr<ui::CharacterPanel> character;
     std::unique_ptr<ui::OutputPanel> output;
     std::unique_ptr<ui::MorphPanel> morph;
-    juce::TextButton tabButtons[4];
+    std::unique_ptr<ui::HyperPanel> hyperPanel;
+    std::unique_ptr<ui::RiserPanel> riserPanel;
+    std::unique_ptr<ui::HarmonizerPanel> harmonizerPanel;
+    juce::TextButton tabButtons[7];
 
     std::atomic<float>* modeRaw = nullptr;
     std::atomic<float>* harm1Raw = nullptr;

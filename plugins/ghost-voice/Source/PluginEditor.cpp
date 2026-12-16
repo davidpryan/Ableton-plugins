@@ -97,26 +97,34 @@ GhostVoiceEditor::GhostVoiceEditor (GhostVoiceProcessor& p) : juce::AudioProcess
     character = std::make_unique<CharacterPanel> (proc);
     output = std::make_unique<OutputPanel> (proc);
     morph = std::make_unique<MorphPanel> (proc);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { topBar.get(), hero.get(), layers.get(), character.get(), output.get(), morph.get() })
+    hyperPanel = std::make_unique<HyperPanel> (proc);
+    riserPanel = std::make_unique<RiserPanel> (proc);
+    harmonizerPanel = std::make_unique<HarmonizerPanel> (proc);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { topBar.get(), hero.get(), layers.get(), character.get(), output.get(), morph.get(),
+                                                                       hyperPanel.get(), riserPanel.get(), harmonizerPanel.get() })
         content->addAndMakeVisible (c);
     topBar->setBounds (0, 0, baseW, 56);
     hero->setBounds (16, 64, 888, 260);
-    for (auto* c : std::initializer_list<juce::Component*> { layers.get(), character.get(), output.get(), morph.get() })
+    for (auto* c : std::initializer_list<juce::Component*> { layers.get(), character.get(), output.get(), morph.get(),
+                                                            hyperPanel.get(), riserPanel.get(), harmonizerPanel.get() })
         c->setBounds (24, 372, 872, 150);
 
-    const char* names[] = { "Layers", "Character", "Output", "Morph" };
+    const char* names[] = { "Layers", "Character", "Output", "Morph", "Hyper", "Riser", "Harmonizer" };
     const char* tips[] = { "Octave voices, harmonies, humanize and stereo width.",
                            "Alpha, Bend, Harmonics and the Freeze looper.",
                            "Drive, filters, reverb, mix, output level and meters.",
-                           "Morph between two stored sounds, A and B." };
-    for (int i = 0; i < 4; ++i)
+                           "Morph between two stored sounds, A and B.",
+                           "Hyperpop chain: crush, shine and smash.",
+                           "Pitch-riser swells: sweep the pitch and open up reverb and layers.",
+                           "Harmonizer mode: chord shapes, lead snap and harmony formant." };
+    for (int i = 0; i < 7; ++i)
     {
         auto& b = tabButtons[i];
         b.setButtonText (names[i]);
         b.setTooltip (tips[i]);
         b.setClickingTogglesState (true);
         b.setRadioGroupId (77);
-        b.getProperties().set ("accent", (int) (i == 3 ? col::violet : col::cyan).getARGB());
+        b.getProperties().set ("accent", (int) (i == 3 ? col::violet : (i >= 4 ? col::pink : col::cyan)).getARGB());
         b.setBounds (16 + i * 112, 332, 106, 26);
         b.onClick = [this, i] { showTab (i); };
         content->addAndMakeVisible (b);
@@ -171,6 +179,9 @@ void GhostVoiceEditor::showTab (int i)
     character->setVisible (i == 1);
     output->setVisible (i == 2);
     morph->setVisible (i == 3);
+    hyperPanel->setVisible (i == 4);
+    riserPanel->setVisible (i == 5);
+    harmonizerPanel->setVisible (i == 6);
 }
 
 void GhostVoiceEditor::setFooter (const juce::String& name, const juce::String& body)
@@ -202,7 +213,7 @@ void GhostVoiceEditor::mouseExit (const juce::MouseEvent&)
 
 void GhostVoiceEditor::timerCallback()
 {
-    const int mode = juce::jlimit (0, 3, juce::roundToInt (modeRaw->load()));
+    const int mode = juce::jlimit (0, 4, juce::roundToInt (modeRaw->load()));
     const bool harm = harm1Raw->load() > 0.5f || harm2Raw->load() > 0.5f;
     if (mode != lastMode || harm != lastHarm)
     {
@@ -215,6 +226,7 @@ void GhostVoiceEditor::timerCallback()
     freezePhase += 1.0f / 40.0f;
     if (freezePhase > 1.0f) freezePhase -= 1.0f;
     character->tick (freezePhase);
+    riserPanel->tick (proc.telemetry.riserPhase.load());
 
     if ((tickCount++ % 3) == 0)
     {

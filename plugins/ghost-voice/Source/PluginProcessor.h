@@ -21,6 +21,7 @@ struct UiTelemetry
     std::atomic<bool>  voiced { false };
     std::atomic<int>   midiNote { -1 };        // lead MIDI note held in MIDI mode, -1 if none
     std::atomic<bool>  frozen { false };
+    std::atomic<float> riserPhase { 0.0f };    // 0..1 shaped position of the pitch riser
 };
 
 class GhostVoiceProcessor : public juce::AudioProcessor
