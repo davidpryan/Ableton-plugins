@@ -444,7 +444,7 @@ BloomVerbAudioProcessorEditor::BloomVerbAudioProcessorEditor (BloomVerbAudioProc
 
     // ---- mode buttons
     auto* modeParam = dynamic_cast<juce::RangedAudioParameter*> (proc.apvts.getParameter (bloom::ids::mode));
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < bloom::numModes; ++i)
     {
         auto b = std::make_unique<juce::TextButton> (bloom::modeNames[i]);
         b->getProperties().set ("mode", i);
@@ -482,7 +482,7 @@ BloomVerbAudioProcessorEditor::BloomVerbAudioProcessorEditor (BloomVerbAudioProc
     addAndMakeVisible (outMeter);
 
     // ---- mode panels
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < bloom::numModes; ++i)
     {
         panels[i] = new Panel (juce::String (bloom::modeNames[i]) + " controls", col::modeColour (i));
         owned.emplace_back (panels[i]);
@@ -519,6 +519,34 @@ BloomVerbAudioProcessorEditor::BloomVerbAudioProcessorEditor (BloomVerbAudioProc
     panels[5]->add (addToggle (*panels[5], I::swellSync, "Sync to tempo"), 150);
     panels[5]->add (addCombo (*panels[5], I::swellDiv, "Division"), 130);
     panels[5]->add (addKnob (*panels[5], I::swellShape, "Shape"), 110);
+    // ---- wave 2 classics
+    // Plate
+    panels[6]->add (addKnob (*panels[6], I::character, "Brightness"), 110);
+    // Room
+    panels[7]->add (addKnob (*panels[7], I::character, "Walls"), 110);
+    panels[7]->add (addKnob (*panels[7], I::erLevel, "Early Refl."), 110);
+    // Chamber
+    panels[8]->add (addKnob (*panels[8], I::character, "Colour"), 110);
+    panels[8]->add (addKnob (*panels[8], I::erLevel, "Early Refl."), 110);
+    // Spring
+    panels[9]->add (addCombo (*panels[9], I::springs, "Springs"), 150);
+    panels[9]->add (addKnob (*panels[9], I::springTension, "Tension"), 110);
+    panels[9]->add (addKnob (*panels[9], I::springDrip, "Drip"), 110);
+    // Gated
+    panels[10]->add (addCombo (*panels[10], I::gateShape, "Shape"), 150);
+    panels[10]->add (addKnob (*panels[10], I::gateTime, "Gate Time"), 110);
+    panels[10]->add (addKnob (*panels[10], I::gateThresh, "Threshold"), 110);
+    // 80s Digital
+    panels[11]->add (addCombo (*panels[11], I::digiType, "Program"), 170);
+    panels[11]->add (addKnob (*panels[11], I::age, "Bits"), 110);
+    // Huge Space
+    panels[12]->add (addKnob (*panels[12], I::character, "Spread"), 110);
+    panels[12]->add (addKnob (*panels[12], I::gravity, "Gravity"), 110);
+    panels[12]->add (addToggle (*panels[12], I::kill, "Kill (cut input)"), 170);
+    // Auto-Swell
+    panels[13]->add (addKnob (*panels[13], I::autoRise, "Rise"), 110);
+    panels[13]->add (addKnob (*panels[13], I::autoSens, "Sensitivity"), 110);
+    panels[13]->add (addKnob (*panels[13], I::autoDry, "Dry Swell"), 110);
 
     addMouseListener (this, true);
 
@@ -618,9 +646,9 @@ void BloomVerbAudioProcessorEditor::mouseExit (const juce::MouseEvent& e)
 //==============================================================================
 void BloomVerbAudioProcessorEditor::setMode (int m)
 {
-    currentMode = juce::jlimit (0, 5, m);
+    currentMode = juce::jlimit (0, bloom::numModes - 1, m);
     laf.accent = col::modeColour (currentMode);
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < bloom::numModes; ++i)
     {
         modeBtns[(size_t) i]->setToggleState (i == currentMode, juce::dontSendNotification);
         panels[i]->setVisible (i == currentMode);
@@ -809,9 +837,13 @@ void BloomVerbAudioProcessorEditor::resized()
     redoBtn->setBounds (sc (784, 13, 58, 28));
     helpBtn->setBounds (sc (858, 13, 82, 28));
 
-    const float mw = (920.0f - 5.0f * 8.0f) / 6.0f;
-    for (int i = 0; i < 6; ++i)
-        modeBtns[(size_t) i]->setBounds (sc (20.0f + (float) i * (mw + 8.0f), 62, mw, 42));
+    // two rows: the six original engines, then the eight wave 2 classics
+    const float mw1 = (920.0f - 5.0f * 8.0f) / 6.0f, mw2 = (920.0f - 7.0f * 6.0f) / 8.0f;
+    for (int i = 0; i < bloom::numModes; ++i)
+    {
+        if (i < 6) modeBtns[(size_t) i]->setBounds (sc (20.0f + (float) i * (mw1 + 8.0f), 60, mw1, 21));
+        else       modeBtns[(size_t) i]->setBounds (sc (20.0f + (float) (i - 6) * (mw2 + 6.0f), 84, mw2, 21));
+    }
 
     for (size_t i = 0; i < leftKnobs.size(); ++i)
         leftKnobs[i]->setBounds (sc (20.0f + (float) (i % 3) * 90.0f, 114.0f + (float) (i / 3) * 90.0f, 90, 90));
@@ -856,8 +888,8 @@ void BloomVerbAudioProcessorEditor::paint (juce::Graphics& g)
         g.fillEllipse (cx - 3.0f * s, cy - 3.0f * s, 6.0f * s, 6.0f * s);
     }
     g.setColour (col::text);
-    g.setFont (juce::Font (juce::FontOptions (24.0f * s, juce::Font::bold)).withExtraKerningFactor (0.12f));
-    g.drawText ("BLOOM VERB", sc (58, 8, 170, 38), juce::Justification::centredLeft);
+    g.setFont (juce::Font (juce::FontOptions (22.0f * s, juce::Font::bold)).withExtraKerningFactor (0.06f));
+    g.drawFittedText ("BLOOM VERB", sc (58, 8, 170, 38), juce::Justification::centredLeft, 1, 0.8f);
 
     // status / help strip
     const auto strip = statusArea().toFloat();

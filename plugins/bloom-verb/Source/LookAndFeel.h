@@ -22,15 +22,23 @@ namespace col
 
     inline juce::Colour modeColour (int i)
     {
-        static const std::array<juce::Colour, 6> c {
+        static const std::array<juce::Colour, 14> c {
             juce::Colour (0xff8fc8ff),   // Shimmer
             juce::Colour (0xffe8a24a),   // Vintage
             juce::Colour (0xff7bd88f),   // Natural
             juce::Colour (0xffa98bff),   // Space
             juce::Colour (0xffff7aa0),   // Convolution
-            juce::Colour (0xff3fe0cc)    // Reverse
+            juce::Colour (0xff3fe0cc),   // Reverse
+            juce::Colour (0xffd9dde6),   // Plate
+            juce::Colour (0xffc9a27a),   // Room
+            juce::Colour (0xffb8c77a),   // Chamber
+            juce::Colour (0xfff2d24b),   // Spring
+            juce::Colour (0xffff6b5a),   // Gated
+            juce::Colour (0xffff5fd2),   // 80s Digital
+            juce::Colour (0xff6f8cff),   // Huge Space
+            juce::Colour (0xff9be15d)    // Auto-Swell
         };
-        return c[(size_t) juce::jlimit (0, 5, i)];
+        return c[(size_t) juce::jlimit (0, (int) c.size() - 1, i)];
     }
 }
 
@@ -187,7 +195,7 @@ public:
         if (isMode && b.getToggleState()) tc = col::bg0;
         if (! b.isEnabled()) tc = tc.withAlpha (0.4f);
         g.setColour (tc);
-        g.setFont (juce::Font (juce::FontOptions ((float) b.getHeight() * (isMode ? 0.4f : 0.42f), juce::Font::bold)));
+        g.setFont (juce::Font (juce::FontOptions ((float) b.getHeight() * (isMode ? 0.58f : 0.42f), juce::Font::bold)));
         g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (2), juce::Justification::centred, 1);
     }
 

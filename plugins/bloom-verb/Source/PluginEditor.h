@@ -62,7 +62,7 @@ private:
     std::vector<Knob*> leftKnobs, rightKnobs;
     Toggle* freezeToggle = nullptr;
     Knob *decayKnob = nullptr, *sizeKnob = nullptr, *swellTimeKnob = nullptr;
-    Panel* panels[6] {};
+    Panel* panels[bloom::numModes] {};
     BloomView* bloomView = nullptr;
     Meter *inMeter = nullptr, *outMeter = nullptr;
     IrBox* irBox = nullptr;

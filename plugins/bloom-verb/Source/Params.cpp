@@ -83,6 +83,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     B (ids::swellSync, "Swell Sync", false);
     C (ids::swellDiv, "Swell Division", swellDivNames, 3);
     F (ids::swellShape, "Swell Shape", { 0.0f, 1.0f }, 0.5f, pct);
+    // wave 2 classic modes (appended so existing sessions and presets load unchanged)
+    F (ids::character, "Character", { 0.0f, 1.0f }, 0.5f, pct);
+    C (ids::springs, "Springs", springNames, 1);
+    F (ids::springTension, "Spring Tension", { 0.0f, 1.0f }, 0.5f, pct);
+    F (ids::springDrip, "Spring Drip", { 0.0f, 1.0f }, 0.5f, pct);
+    C (ids::gateShape, "Gate Shape", gateShapeNames, 0);
+    F (ids::gateTime, "Gate Time", skewed (50.0f, 1500.0f, 300.0f), 350.0f, msTxt);
+    F (ids::gateThresh, "Gate Threshold", { -60.0f, 0.0f }, -30.0f, db);
+    C (ids::digiType, "Digital Type", digiTypeNames, 0);
+    F (ids::autoRise, "Swell Rise", skewed (20.0f, 4000.0f, 600.0f), 600.0f, msTxt);
+    F (ids::autoSens, "Swell Sensitivity", { -60.0f, -6.0f }, -40.0f, db);
+    F (ids::autoDry, "Dry Swell", { 0.0f, 1.0f }, 1.0f, pct);
     return l;
 }
 
@@ -90,7 +102,7 @@ String getParamHelp (const String& id)
 {
     struct H { const char* id; const char* text; };
     static const H table[] = {
-        { ids::mode,      "Reverb engine: Shimmer (pitch-shifted tails), Vintage (digital plate and hall), Natural (rooms and halls), Space (huge, evolving), Convolution (impulse responses), Reverse (swells that build into the beat)." },
+        { ids::mode,      "Reverb engine. Top row: Shimmer, Vintage, Natural, Space, Convolution, Reverse. Bottom row, the classics: Plate, Room, Chamber, Spring, Gated, 80s Digital, Huge Space and Auto-Swell." },
         { ids::mix,       "Balance between your dry signal and the reverb. Use 100% on a send or return track." },
         { ids::decay,     "How long the tail lasts (time to fade 60 dB). Turn Freeze on for an endless tail." },
         { ids::size,      "Scales the delay lengths inside the reverb. Small is tight and fast, large is wide and slow. Moving it while audio plays glides like a tape machine." },
@@ -114,10 +126,10 @@ String getParamHelp (const String& id)
         { ids::shim2,     "Amount of the second shimmer voice." },
         { ids::shimTone,  "Low-pass for the shimmer voices. Lower values keep the shifted layers soft and warm." },
         { ids::vintType,  "Plate: bright and dense. Chamber: warm and boxy. Hall 70s: slow and dark. Hall 80s: huge and glossy." },
-        { ids::age,       "Adds the grit of old digital hardware: lower sample rate, fewer bits and soft saturation." },
+        { ids::age,       "Adds the grit of old digital hardware. In Vintage: lower sample rate, fewer bits and soft saturation. In 80s Digital: fewer converter bits (16 down to 9), for grainier tails." },
         { ids::roomType,  "Room, Studio, Hall or Church. Sets the pattern and scale of early reflections and the late tail." },
         { ids::erLevel,   "Level of the early reflections, the first echoes that tell your ear how big the space is." },
-        { ids::gravity,   "Positive: the tail collapses faster the longer it rings. Negative: the reverb blooms in after each sound." },
+        { ids::gravity,   "Space and Huge Space. Positive: the tail collapses faster the longer it rings. Negative: the reverb blooms in after each sound." },
         { ids::irSelect,  "Chooses a built-in impulse response, or your own audio file via Load IR." },
         { ids::irStretch, "Makes a built-in impulse response longer or shorter in time." },
         { ids::irLength,  "Truncates the impulse response with a smooth fade. Saves CPU and tightens the tail." },
@@ -125,6 +137,17 @@ String getParamHelp (const String& id)
         { ids::swellSync, "Locks the swell length to Live's tempo and transport position." },
         { ids::swellDiv,  "Swell length as a musical value when Sync is on." },
         { ids::swellShape,"0%: even level for the whole swell. 100%: starts silent and rushes up to the end." },
+        { ids::character, "One knob per classic mode. Plate: dark steel to bright modern plate. Room: soft, absorbent walls to hard, reflective ones. Chamber: the colour of the tiled walls. Huge Space: how far the second, slower tail spreads behind the first." },
+        { ids::springs,   "How many springs are in the tank. One is narrow and twangy, three is denser and wider." },
+        { ids::springTension, "Tighter springs are shorter and brighter; slack springs give long, wobbly boings." },
+        { ids::springDrip, "The classic surf drip: more makes transients splash and chirp through the springs." },
+        { ids::gateShape, "Gate: the tail plays while you play and cuts after Gate Time. Nonlinear: a fixed, flat burst after each hit. Reverse: the burst rises and then cuts." },
+        { ids::gateTime,  "How long the gate stays open after each hit. 200 to 400 ms is the classic 80s drum sound." },
+        { ids::gateThresh,"Input level that opens the gate. Lower catches quieter hits." },
+        { ids::digiType,  "Program of the 80s digital unit: Hall, Plate, Room, or Chorus Space with deep, random modulation." },
+        { ids::autoRise,  "Auto-Swell: how long each new note takes to fade in, like a volume pedal." },
+        { ids::autoSens,  "Auto-Swell: input level that counts as a new note. Lower is more sensitive." },
+        { ids::autoDry,   "Auto-Swell: how much the dry signal swells too. 100% removes the attack completely, 0% swells only the reverb." },
     };
     for (const auto& h : table) if (id == h.id) return h.text;
     return {};
