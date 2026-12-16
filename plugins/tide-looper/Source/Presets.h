@@ -93,6 +93,12 @@ inline const std::vector<Preset>& factoryPresets()
         { Preset s { "Live Guitar", {} }; g (s, "bars", kBars4); g (s, "guide", kGuideAlways); g (s, "gpattern", 1); g (s, "gvol", 0.45f); g (s, "quant", kQBar);
           trk (s, 1, 4, 0.3f, 0.5f); trk (s, 2, 5, 0.3f, 0.2f, kNormal, 0.3f); trk (s, 3, 8, 0.4f, 0.8f, kNormal, -0.3f); p.push_back (s); }
 
+        { Preset s { "Octave Choir", {} }; g (s, "bars", kBars4); g (s, "infx", 8); g (s, "infxamt", 0.25f);
+          trk (s, 1, 16, 0.6f, 0.0f, kNormal, -0.6f, false, -3.f); trk (s, 2, 16, 0.6f, 1.0f, kNormal, 0.6f, false, -3.f); trk (s, 3, 12, 0.5f, 0.4f, kNormal, 0.f, false, -4.f); p.push_back (s); }
+
+        { Preset s { "Resample Machine", {} }; g (s, "bars", kBars2); g (s, "afterrec", 1);
+          trk (s, 1, 15, 0.6f, 0.3f); trk (s, 2, 12, 0.5f, 0.4f, kNormal, 0.4f); trk (s, 5, 11, 0.5f, 0.5f, kNormal, 0.f, false, -2.f); s.values.push_back ({ "t5_src", 4.f }); p.push_back (s); }
+
         { Preset s { "Pure Loops (input muted)", {} }; g (s, "monitor", 0); g (s, "bars", kBars2); p.push_back (s); }
         return p;
     }();

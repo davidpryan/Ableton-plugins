@@ -9,10 +9,10 @@ namespace tide
 {
 constexpr float kPi = 3.14159265358979f;
 
-enum FxType { FxOff = 0, FxLowpass, FxHighpass, FxLoFi, FxDelay, FxPhaser, FxTremolo, FxVowel, FxReverb, FxRoll, FxCount };
+enum FxType { FxOff = 0, FxLowpass, FxHighpass, FxLoFi, FxDelay, FxPhaser, FxTremolo, FxVowel, FxReverb, FxRoll, FxBandpass, FxFlanger, FxChorus, FxDistortion, FxRingMod, FxAutoPan, FxOctave, FxCount };
 inline const char* const* fxNames()
 {
-    static const char* n[] = { "Off", "Low-pass", "High-pass", "Lo-Fi", "Delay", "Phaser", "Tremolo", "Vowel", "Reverb", "Roll" };
+    static const char* n[] = { "Off", "Low-pass", "High-pass", "Lo-Fi", "Delay", "Phaser", "Tremolo", "Vowel", "Reverb", "Roll", "Band-pass", "Flanger", "Chorus", "Distortion", "Ring Mod", "Auto-Pan", "Pitch" };
     return n;
 }
 
@@ -75,6 +75,13 @@ public:
             case FxVowel:    vowel (l, r, a); break;
             case FxReverb:   reverb (l, r, a); break;
             case FxRoll:     rollFx (l, r, a, beat); break;
+            case FxBandpass: bandpass (l, r, a); break;
+            case FxFlanger:  modDelay (l, r, a, true); break;
+            case FxChorus:   modDelay (l, r, a, false); break;
+            case FxDistortion: distortion (l, r, a); break;
+            case FxRingMod:  ringmod (l, r, a); break;
+            case FxAutoPan:  autopan (l, r, a, beat); break;
+            case FxOctave:   pitch (l, r, a); break;
             default: break;
         }
         if (! std::isfinite (l)) l = 0.f;
@@ -88,7 +95,7 @@ private:
     Svf sv[2];
     float crushHold[2] = {}, crushCnt = 0.f;
     std::vector<float> dly[2], roll[2];
-    float apState[2][4] = {}, lfoPh = 0.f, phFb[2] = {};
+    float apState[2][4] = {}, lfoPh = 0.f, pitchPh = 0.f, phFb[2] = {};
     Svf vf[2][3];
     std::vector<float> comb[2][4], ap[2][2];
     int combIdx[2][4] = {}, apIdx[2][2] = {};
@@ -111,7 +118,7 @@ private:
             for (int i = 0; i < 4; ++i) { std::fill (comb[c][i].begin(), comb[c][i].end(), 0.f); combLp[c][i] = 0.f; }
             for (int i = 0; i < 2; ++i) std::fill (ap[c][i].begin(), ap[c][i].end(), 0.f);
         }
-        wr = 0; crushCnt = 0.f; lfoPh = 0.f; rollHold = false; rollLastSlice = -1.0; rollWrite = 0; rollRead = 0;
+        wr = 0; crushCnt = 0.f; lfoPh = 0.f; pitchPh = 0.f; rollHold = false; rollLastSlice = -1.0; rollWrite = 0; rollRead = 0;
     }
 
     // amount sweeps the cutoff, rate = resonance
@@ -238,6 +245,97 @@ private:
             }
             *io[c] = *io[c] * (1.f - 0.4f * a) + acc * a * 1.2f;
         }
+    }
+
+    // band-pass sweep: amount = centre frequency, rate = resonance
+    void bandpass (float& l, float& r, float a)
+    {
+        const float fc = 150.f * std::pow (40.f, a);
+        const float g = std::tan (kPi * std::min (0.45f, fc / (float) sr));
+        const float k = 2.f - 1.85f * rate;
+        float lp, bp, hp, lp2, bp2, hp2;
+        sv[0].run (l, g, k, lp, bp, hp); sv[1].run (r, g, k, lp2, bp2, hp2);
+        l = bp * k; r = bp2 * k;
+    }
+
+    float readDly (int c, float delaySamples)
+    {
+        float rp = (float) wr - delaySamples; while (rp < 0.f) rp += (float) delayLen;
+        const int i0 = (int) rp; const float f = rp - (float) i0; const int i1 = i0 + 1 >= delayLen ? 0 : i0 + 1;
+        return dly[c][(size_t) i0] + f * (dly[c][(size_t) i1] - dly[c][(size_t) i0]);
+    }
+
+    // flanger (short, with feedback) and chorus (longer, two-voice); amount = depth/mix, rate = LFO speed
+    void modDelay (float& l, float& r, float a, bool flange)
+    {
+        const float hz = flange ? 0.05f + rate * rate * 3.f : 0.1f + rate * rate * 2.5f;
+        lfoPh += hz / (float) sr; if (lfoPh >= 1.f) lfoPh -= 1.f;
+        const float baseMs = flange ? 2.5f : 14.f, depthMs = (flange ? 2.2f : 5.f) * (0.3f + a);
+        float in[2] = { l, r }, out[2];
+        for (int c = 0; c < 2; ++c)
+        {
+            const float ph = lfoPh + (c ? 0.25f : 0.f);
+            const float lfo = 0.5f + 0.5f * std::sin (2.f * kPi * ph);
+            const float d = (baseMs + depthMs * lfo) * 0.001f * (float) sr;
+            const float w = readDly (c, d);
+            dly[c][(size_t) wr] = in[c] + (flange ? w * 0.55f * a : 0.f);
+            out[c] = in[c] * (flange ? 0.7f : 0.75f) + w * (flange ? 0.7f : 0.8f) * (0.3f + 0.7f * a);
+        }
+        if (++wr >= delayLen) wr = 0;
+        l = out[0]; r = out[1];
+    }
+
+    // soft-clip drive, rate = tone (low-pass)
+    void distortion (float& l, float& r, float a)
+    {
+        const float drive = 1.f + a * 24.f, comp = 1.f / std::sqrt (drive);
+        const float cut = 0.08f + 0.9f * rate;
+        float* io[2] = { &l, &r };
+        for (int c = 0; c < 2; ++c)
+        {
+            const float y = std::tanh (*io[c] * drive) * (0.55f + 0.45f * comp);
+            dlLp[c] += cut * (y - dlLp[c]);
+            *io[c] = dlLp[c];
+        }
+    }
+
+    // ring modulator: rate = carrier 30 Hz..2 kHz, amount = mix
+    void ringmod (float& l, float& r, float a)
+    {
+        const float hz = 30.f * std::pow (66.f, rate);
+        lfoPh += hz / (float) sr; if (lfoPh >= 1.f) lfoPh -= 1.f;
+        const float m = std::sin (2.f * kPi * lfoPh);
+        l += (l * m - l) * a; r += (r * m - r) * a;
+    }
+
+    // beat-synced auto-pan: rate = 1/2 note .. 1/16, amount = width
+    void autopan (float& l, float& r, float a, double beat)
+    {
+        static const double perBeat[5] = { 0.5, 1.0, 2.0, 4.0, 0.25 };
+        const double f = perBeat[std::min (4, (int) (rate * 4.999f))];
+        const float s = std::sin ((float) (2.0 * kPi * (beat * f - std::floor (beat * f))));
+        const float pan = 0.5f + 0.5f * a * s;
+        const float m = 0.5f * (l + r);
+        l += (m * std::cos (pan * kPi * 0.5f) * 1.414f - l) * a; r += (m * std::sin (pan * kPi * 0.5f) * 1.414f - r) * a;
+    }
+
+    // two-tap granular pitch shifter: rate -12..+12 semitones, amount = mix
+    void pitch (float& l, float& r, float a)
+    {
+        const float semis = (rate - 0.5f) * 24.f;
+        const float ratio = std::pow (2.f, semis / 12.f);
+        const float win = 0.06f * (float) sr;
+        pitchPh += (1.f - ratio) / win; pitchPh -= std::floor (pitchPh);
+        float in[2] = { l, r }, out[2];
+        const float p1 = pitchPh, p2 = pitchPh + 0.5f - std::floor (pitchPh + 0.5f);
+        const float g1 = 0.5f - 0.5f * std::cos (2.f * kPi * p1), g2 = 0.5f - 0.5f * std::cos (2.f * kPi * p2);
+        for (int c = 0; c < 2; ++c)
+        {
+            dly[c][(size_t) wr] = in[c];
+            out[c] = readDly (c, p1 * win + 2.f) * g1 + readDly (c, p2 * win + 2.f) * g2;
+        }
+        if (++wr >= delayLen) wr = 0;
+        l = in[0] + (out[0] - in[0]) * a; r = in[1] + (out[1] - in[1]) * a;
     }
 
     // beat repeat: grabs a slice once per beat and repeats it. rate = slice size 1/4..1/32

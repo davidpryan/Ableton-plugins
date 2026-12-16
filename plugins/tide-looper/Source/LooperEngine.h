@@ -37,6 +37,7 @@ struct EngineSettings
     float feedback = 1.0f;      // how much existing material is kept while overdubbing
     int speedIndex[kTracks] = { 1, 1, 1, 1, 1 }; // 0 = half, 1 = normal, 2 = double
     bool reverse[kTracks] = { false, false, false, false, false };
+    int source[kTracks] = { 0, 0, 0, 0, 0 }; // 0 stereo, 1 left, 2 right, 3 mono sum, 4 resample (other tracks)
 };
 
 class LooperEngine
@@ -109,8 +110,21 @@ public:
             if (tr.pending != Pending::None && beat >= tr.startBeat - 1e-9)
                 fireStart (t);
 
-            const float inpL = tr.useInputFx ? inL : rawL;
-            const float inpR = tr.useInputFx ? inR : rawR;
+            float inpL = tr.useInputFx ? inL : rawL;
+            float inpR = tr.useInputFx ? inR : rawR;
+            switch (set.source[t])
+            {
+                case 1: inpR = inpL; break;
+                case 2: inpL = inpR; break;
+                case 3: inpL = inpR = 0.5f * (inpL + inpR); break;
+                case 4:
+                {
+                    float sl = 0.f, sr2 = 0.f;
+                    for (int o = 0; o < kTracks; ++o) if (o != t) { sl += lastOutL[o]; sr2 += lastOutR[o]; }
+                    inpL = sl; inpR = sr2; break;
+                }
+                default: break;
+            }
 
             if (tr.state == TState::Recording)
             {
@@ -145,6 +159,7 @@ public:
             if (tr.state == TState::Overdubbing)
                 overdubWrite (tr, i0, inpL, inpR);
         }
+        for (int t = 0; t < kTracks; ++t) { lastOutL[t] = outL[t]; lastOutR[t] = outR[t]; }
         beat += beatInc;
     }
 
@@ -422,6 +437,7 @@ private:
     }
 
     Track tracks[kTracks];
+    float lastOutL[kTracks] = {}, lastOutR[kTracks] = {};
     EngineSettings set;
     double sr = 44100.0, beat = 0.0, bpm = 120.0, bpb = 4.0, beatInc = 0.0, clickBeat = -1.0;
     float rampStep = 0.01f;

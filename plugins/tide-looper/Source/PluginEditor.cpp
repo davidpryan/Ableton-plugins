@@ -104,6 +104,8 @@ public:
         rev.setButtonText ("REV"); addAndMakeVisible (rev); revA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (a, n + "rev", rev);
         inFx.setButtonText ("IN FX"); inFx.setTooltip ("Record this track through the input FX"); addAndMakeVisible (inFx);
         inFxA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (a, n + "infx", inFx);
+        src.addItemList ({ "In: stereo", "In: left", "In: right", "In: mono", "In: resample" }, 1); addAndMakeVisible (src);
+        srcA = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (a, n + "src", src);
         speed.addItemList ({ "Half speed", "Normal", "Double speed" }, 1); addAndMakeVisible (speed);
         speedA = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (a, n + "speed", speed);
         for (int i = 0; i < tide::FxCount; ++i) fx.addItem (i == 0 ? "FX: off" : juce::String ("FX: ") + tide::fxNames()[i], i + 1);
@@ -132,6 +134,7 @@ public:
         auto row = r.removeFromTop (24); const int w3 = (row.getWidth() - 8) / 3;
         stopB->setBounds (row.removeFromLeft (w3)); row.removeFromLeft (4); clearB->setBounds (row.removeFromLeft (w3)); row.removeFromLeft (4); rev.setBounds (row);
         r.removeFromTop (8);
+        src.setBounds (r.removeFromTop (24)); r.removeFromTop (6);
         speed.setBounds (r.removeFromTop (24)); r.removeFromTop (6);
         fx.setBounds (r.removeFromTop (24)); r.removeFromTop (6);
         inFx.setBounds (r.removeFromTop (22)); r.removeFromTop (6);
@@ -220,10 +223,10 @@ private:
     juce::Rectangle<int> wave, meter, meterLeft;
     std::unique_ptr<TriggerButton> recB, stopB, clearB;
     juce::ToggleButton rev, inFx;
-    juce::ComboBox speed, fx;
+    juce::ComboBox speed, fx, src;
     juce::Slider amt, rate, pan, level; juce::Label amtL, rateL, panL;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> revA, inFxA;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> speedA, fxA;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> speedA, fxA, srcA;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> amtA, rateA, panA, levelA;
 };
 

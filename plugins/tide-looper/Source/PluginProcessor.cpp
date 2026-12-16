@@ -63,6 +63,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TideLooperProcessor::createL
         l.add (std::make_unique<APF> (pid (n + "fxamt"), nm + "FX Amount", NR (0.f, 1.f, 0.001f), 0.5f, pctA));
         l.add (std::make_unique<APF> (pid (n + "fxrate"), nm + "FX Rate", NR (0.f, 1.f, 0.001f), 0.5f, pctA));
         l.add (std::make_unique<APB> (pid (n + "infx"), nm + "Records Input FX", true));
+        l.add (std::make_unique<APC> (pid (n + "src"), nm + "Input Source", juce::StringArray { "Stereo", "Left", "Right", "Mono", "Resample" }, 0));
     }
     return l;
 }
@@ -83,7 +84,7 @@ TideLooperProcessor::TideLooperProcessor()
         const juce::String n = "t" + juce::String (t + 1) + "_";
         recBtn[t].p = P (n + "rec"); stopBtn[t].p = P (n + "stop"); clearBtn[t].p = P (n + "clear");
         pLevel[t] = P (n + "level"); pPan[t] = P (n + "pan"); pRev[t] = P (n + "rev"); pSpeed[t] = P (n + "speed");
-        pFx[t] = P (n + "fx"); pFxAmt[t] = P (n + "fxamt"); pFxRate[t] = P (n + "fxrate"); pTrkIn[t] = P (n + "infx");
+        pFx[t] = P (n + "fx"); pFxAmt[t] = P (n + "fxamt"); pFxRate[t] = P (n + "fxrate"); pTrkIn[t] = P (n + "infx"); pSrc[t] = P (n + "src");
         trackLevel[t] = 0.f;
     }
 }
@@ -143,6 +144,7 @@ void TideLooperProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Mid
     {
         s.speedIndex[t] = juce::jlimit (0, 2, (int) *pSpeed[t]);
         s.reverse[t] = *pRev[t] > 0.5f;
+        s.source[t] = juce::jlimit (0, 4, (int) *pSrc[t]);
         engine.setUseInputFx (t, *pTrkIn[t] > 0.5f);
     }
     engine.setSettings (s);
