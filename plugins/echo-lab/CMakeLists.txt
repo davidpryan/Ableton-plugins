@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(EchoLab VERSION 1.0.0 LANGUAGES C CXX)
+project(EchoLab VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,15 +28,23 @@ else()
     set(ECHO_COPY FALSE)
 endif()
 
+# AU only exists on macOS; JUCE skips formats a platform can't build.
+set(ECHO_FORMATS VST3 Standalone)
+if(APPLE)
+    list(APPEND ECHO_FORMATS AU)
+endif()
+
 juce_add_plugin(EchoLab
     COMPANY_NAME "OlAudio"
+    BUNDLE_ID "com.olaudio.echolab"
     PLUGIN_MANUFACTURER_CODE Olau
     PLUGIN_CODE Echl
-    FORMATS VST3 Standalone
+    FORMATS ${ECHO_FORMATS}
     PRODUCT_NAME "Echo Lab"
     IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
     VERSION ${PROJECT_VERSION}
+    AU_MAIN_TYPE kAudioUnitType_Effect
     VST3_CATEGORIES Fx Delay)
 
 target_sources(EchoLab PRIVATE

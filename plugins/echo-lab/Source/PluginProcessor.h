@@ -52,7 +52,7 @@ private:
 
     // Raw parameter pointers cached in the constructor: readParams() runs on the audio thread and
     // must not do string lookups or build juce::Strings (heap allocation) every block.
-    static constexpr const char* kRawIds[] = { "age", "drive", "duck", "duckrel", "feedback", "freeze", "gate", "gateatk", "gatedepth", "gatediv", "gatelen", "gaterel", "gatetarget", "glitch", "highcut", "lowcut", "mix", "moddepth", "mode", "modrate", "note", "output", "pattern", "pitch", "random", "ratio", "reverse", "style", "sync", "time", "width" };
+    static constexpr const char* kRawIds[] = { "age", "drive", "dubfreq", "dubres", "duck", "duckrel", "feedback", "freeze", "gate", "gateatk", "gatedepth", "gatediv", "gatelen", "gaterel", "gatetarget", "glitch", "head1", "head2", "head3", "highcut", "lowcut", "mix", "moddepth", "mode", "modrate", "note", "output", "pattern", "pitch", "random", "ratio", "reverse", "shift", "spaceverb", "style", "sync", "taps", "tapspread", "taptilt", "throw", "throwfb", "throwlen", "throwlevel", "throwonly", "time", "width" };
     static constexpr int kNumRaw = (int) (sizeof (kRawIds) / sizeof (kRawIds[0]));
     static constexpr bool sameId (const char* a, const char* b) { while (*a != 0 && *a == *b) { ++a; ++b; } return *a == *b; }
     static constexpr int rawIndex (const char* id) { for (int i = 0; i < kNumRaw; ++i) if (sameId (kRawIds[i], id)) return i; return -1; }

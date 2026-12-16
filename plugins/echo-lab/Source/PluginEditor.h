@@ -25,7 +25,7 @@ class EchoLabEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit EchoLabEditor (EchoLabProcessor&);
-    ~EchoLabEditor() override { setLookAndFeel (nullptr); }
+    ~EchoLabEditor() override;
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -54,12 +54,16 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> styleA, modeA, patternA, noteA, gateDivA, gateLenA, gateTargetA;
     juce::ToggleButton sync { "Sync" }, freeze { "Freeze" }, reverse { "Reverse" }, gate { "Gate" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> syncA, freezeA, reverseA, gateA;
+    juce::ToggleButton head1 { "Head 1" }, head2 { "Head 2" }, head3 { "Head 3" }, throwOnly { "Throw Only" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> head1A, head2A, head3A, throwOnlyA;
+    juce::TextButton throwBtn { "THROW" };
+    juce::uint32 throwOffAt = 0;
     juce::ToggleButton steps[16];
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> stepA[16];
 
     juce::ComboBox presetBox; juce::TextButton prev { "<" }, next { ">" }, save { "Save" };
     juce::TooltipWindow tips { this, 600 };
-    juce::Rectangle<int> pDelay, pTone, pMotion, pDuck, pPitch, pGate, pTrain;
+    juce::Rectangle<int> pDelay, pTone, pMotion, pDuck, pPitch, pGate, pTrain, pTaps, pShift, pThrow;
     int litStep = -1;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EchoLabEditor)
 };

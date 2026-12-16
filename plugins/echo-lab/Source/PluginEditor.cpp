@@ -82,7 +82,10 @@ void EchoTrainView::paint (juce::Graphics& g)
     const int md = (int) v ("mode");
     const float mix = v ("mix");
     const auto& rp = echo::rhythmPatterns()[(size_t) juce::jlimit (0, 7, (int) v ("pattern"))];
-    const double span = juce::jlimit (0.6, 6.0, T * (md == 3 ? 7.0 : 6.5));
+    const int nTaps = juce::jlimit (2, 8, juce::roundToInt (v ("taps")));
+    const float spread = 1.f + 0.35f * v ("tapspread"), tilt = v ("taptilt");
+    const int heads = (v ("head1") > 0.5f ? 1 : 0) | (v ("head2") > 0.5f ? 2 : 0) | (v ("head3") > 0.5f ? 4 : 0);
+    const double span = juce::jlimit (0.6, 6.0, T * (md == 3 ? 7.0 : md == 4 ? std::pow ((double) nTaps, (double) spread) * 1.6 : md == 5 ? 9.0 : 6.5));
 
     auto area = r.reduced (10.f, 14.f); area.removeFromBottom (10.f);
     g.setColour (juce::Colours::white.withAlpha (0.08f));
@@ -96,7 +99,25 @@ void EchoTrainView::paint (juce::Graphics& g)
     };
     bar (0.0, 1.f, juce::Colours::white);   // the dry hit
     const float wet = std::sin (mix * 0.5f * juce::MathConstants<float>::pi);
-    if (md == 3)
+    if (md == 4)
+    {
+        float cyc = 1.f;
+        const double cycLen = std::pow ((double) nTaps, (double) spread) * T;
+        for (int c = 0; c < 4; ++c, cyc *= fb)
+            for (int k = 1; k <= nTaps; ++k)
+                bar (c * cycLen + std::pow ((double) k, (double) spread) * T, std::exp (-0.45f * tilt * (float) (k - 1)) * cyc * wet, k % 2 ? accent : accent2);
+    }
+    else if (md == 5)
+    {
+        const int mask = heads == 0 ? 1 : heads;
+        static const float hg[3] = { 1.f, 0.9f, 0.8f };
+        float cyc = 1.f; double cycLen = T;
+        for (int h = 0; h < 3; ++h) if (mask & (1 << h)) cycLen = T * (h + 1);
+        for (int c = 0; c < 6; ++c, cyc *= fb)
+            for (int h = 0; h < 3; ++h)
+                if (mask & (1 << h)) bar (c * cycLen + T * (h + 1), hg[h] * cyc * wet * 0.8f, h == 0 ? accent : h == 1 ? juce::Colours::white : accent2);
+    }
+    else if (md == 3)
     {
         float cyc = 1.f; double base = 0.0;
         for (int c = 0; c < 6 && base < span; ++c, cyc *= fb, base += rp.t[(size_t) (rp.taps - 1)].mult * T)
@@ -196,7 +217,32 @@ EchoLabEditor::EchoLabEditor (EchoLabProcessor& p) : AudioProcessorEditor (&p), 
     addKnob ("gaterel", "RELEASE", "How fast the gate closes.");
 
     addCombo (style, styleA, "style", "Digital: clean. Tape: wow, flutter, saturation. BBD: dark and chorused. Analog: warm and smooth.");
-    addCombo (mode, modeA, "mode", "Stereo: both channels the same. Ping-Pong: echoes bounce left and right. Dual: right channel uses its own ratio. Rhythm: multi-tap patterns.");
+    addCombo (mode, modeA, "mode", "Stereo: both channels the same. Ping-Pong: echoes bounce left and right. Dual: right channel uses its own ratio. Rhythm: tap patterns. Multi-Tap: up to 8 taps you shape yourself. Space Echo: three tape heads and a spring. Dub: a resonant filter in the feedback loop.");
+    addKnob ("taps", "TAPS", "Multi-Tap mode: how many taps (2 to 8). The last tap feeds back.");
+    addKnob ("tapspread", "SPREAD", "Multi-Tap mode: 0 spaces the taps evenly; more stretches the later taps further out.");
+    addKnob ("taptilt", "TILT", "Multi-Tap mode: negative makes later taps louder, positive makes them quieter.");
+    addKnob ("spaceverb", "SPRING", "Space Echo mode: amount of spring-style reverb on the echoes.");
+    addKnob ("shift", "FREQ SHIFT", "Moves every repeat by this many Hz (not semitones), so the echoes turn metallic and inharmonic. Works in every mode; 0 is off.");
+    addKnob ("dubfreq", "DUB FILTER", "Dub mode: cutoff of the resonant low-pass in the feedback loop. Automate it for classic dub sweeps.");
+    addKnob ("dubres", "RESONANCE", "Dub mode: resonance of the loop filter. High values with high feedback howl.");
+    addKnob ("throwlen", "LENGTH", "How long a throw keeps the send open after you press Throw.");
+    addKnob ("throwlevel", "BOOST", "Extra send level during a throw.");
+    addKnob ("throwfb", "FEEDBACK", "Feedback is raised to at least this during a throw, so the thrown word repeats.");
+    addToggle (head1, head1A, "head1", "Space Echo: play head 1 (1x the delay time).");
+    addToggle (head2, head2A, "head2", "Space Echo: play head 2 (2x the delay time).");
+    addToggle (head3, head3A, "head3", "Space Echo: play head 3 (3x the delay time).");
+    addToggle (throwOnly, throwOnlyA, "throwonly", "Keep the echo send closed except during a throw, so only the words you throw are echoed.");
+    throwBtn.setTooltip ("Throw the current word into the echo. Automate the Throw parameter in Live to place throws on the beat.");
+    addAndMakeVisible (throwBtn);
+    throwBtn.onClick = [this]
+    {
+        if (auto* q = proc.apvts.getParameter ("throw"))
+        {
+            q->beginChangeGesture(); q->setValueNotifyingHost (0.f); q->setValueNotifyingHost (1.f); q->endChangeGesture();
+            throwOffAt = juce::Time::getMillisecondCounter() + (juce::uint32) juce::jmax (60.f, proc.apvts.getRawParameterValue ("throwlen")->load());
+            if (throwOffAt == 0) throwOffAt = 1;
+        }
+    };
     addCombo (pattern, patternA, "pattern", "Rhythm mode: the tap pattern.");
     addCombo (note, noteA, "note", "Delay time when Sync is on.");
     addCombo (gateDiv, gateDivA, "gatediv", "Length of each gate step.");
@@ -235,8 +281,15 @@ EchoLabEditor::EchoLabEditor (EchoLabProcessor& p) : AudioProcessorEditor (&p), 
         }));
     };
 
-    setSize (980, 640);
+    setSize (980, 830);
     startTimerHz (20);
+}
+
+EchoLabEditor::~EchoLabEditor()
+{
+    if (throwOffAt != 0)
+        if (auto* q = proc.apvts.getParameter ("throw")) q->setValueNotifyingHost (0.f);
+    setLookAndFeel (nullptr);
 }
 
 void EchoLabEditor::refreshPresetMenu()
@@ -281,7 +334,17 @@ void EchoLabEditor::timerCallback()
         const bool lit = on && i == s;
         if ((bool) steps[i].getProperties().getWithDefault ("lit", false) != lit) { steps[i].getProperties().set ("lit", lit); steps[i].repaint(); }
     }
-    const bool rhythm = mode.getSelectedItemIndex() == 3, dual = mode.getSelectedItemIndex() == 2;
+    const int mi = mode.getSelectedItemIndex();
+    const bool rhythm = mi == 3, dual = mi == 2;
+    for (auto* id : { "taps", "tapspread", "taptilt" }) if (auto* k = find (id)) k->s.setEnabled (mi == 4);
+    for (auto* b : { &head1, &head2, &head3 }) b->setEnabled (mi == 5);
+    if (auto* k = find ("spaceverb")) k->s.setEnabled (mi == 5);
+    for (auto* id : { "dubfreq", "dubres" }) if (auto* k = find (id)) k->s.setEnabled (mi == 6);
+    if (throwOffAt != 0 && (juce::int32) (juce::Time::getMillisecondCounter() - throwOffAt) >= 0)
+    {
+        throwOffAt = 0;
+        if (auto* q = proc.apvts.getParameter ("throw")) { q->beginChangeGesture(); q->setValueNotifyingHost (0.f); q->endChangeGesture(); }
+    }
     pattern.setEnabled (rhythm); if (auto* k = find ("ratio")) k->s.setEnabled (dual);
     note.setEnabled (sync.getToggleState());
     if (auto* k = find ("time")) k->s.setEnabled (! sync.getToggleState());
@@ -303,6 +366,7 @@ void EchoLabEditor::paint (juce::Graphics& g)
     };
     panelBox (pDelay, "DELAY"); panelBox (pTone, "TONE"); panelBox (pMotion, "MOTION");
     panelBox (pDuck, "DUCKING"); panelBox (pPitch, "PITCH AND GLITCH"); panelBox (pGate, "STEP GATE");
+    panelBox (pTaps, "MULTI-TAP AND SPACE ECHO"); panelBox (pShift, "FREQUENCY SHIFT AND DUB"); panelBox (pThrow, "VOCAL THROW");
 }
 
 void EchoLabEditor::layoutKnobs (std::initializer_list<const char*> ids, juce::Rectangle<int> area)
@@ -364,7 +428,8 @@ void EchoLabEditor::resized()
     r.removeFromTop (10);
 
     // row 3: pitch and gate
-    auto row3 = r;
+    auto row3 = r.removeFromTop (202);
+    r.removeFromTop (10);
     pPitch = row3.removeFromLeft (330); row3.removeFromLeft (10);
     pGate = row3;
     {
@@ -386,5 +451,25 @@ void EchoLabEditor::resized()
         for (int i = 0; i < 16; ++i) steps[i].setBounds (stepRow.getX() + i * sw, stepRow.getY(), sw, stepRow.getHeight());
         d.removeFromTop (4);
         layoutKnobs ({ "gatedepth", "gateatk", "gaterel" }, d.withWidth (240));
+    }
+
+    // row 4: multi-tap / space echo, frequency shift / dub, vocal throw
+    auto row4 = r;
+    pTaps = row4.removeFromLeft (400); row4.removeFromLeft (10);
+    pShift = row4.removeFromLeft (290); row4.removeFromLeft (10);
+    pThrow = row4;
+    {
+        auto d = pTaps.reduced (8, 22);
+        auto tog = d.removeFromBottom (28);
+        layoutKnobs ({ "taps", "tapspread", "taptilt", "spaceverb" }, d);
+        head1.setBounds (tog.removeFromLeft (90)); head2.setBounds (tog.removeFromLeft (90)); head3.setBounds (tog.removeFromLeft (90));
+    }
+    layoutKnobs ({ "shift", "dubfreq", "dubres" }, pShift.reduced (8, 22));
+    {
+        auto d = pThrow.reduced (8, 22);
+        auto tog = d.removeFromBottom (28);
+        layoutKnobs ({ "throwlen", "throwlevel", "throwfb" }, d);
+        throwBtn.setBounds (tog.removeFromLeft (110).reduced (0, 1)); tog.removeFromLeft (8);
+        throwOnly.setBounds (tog.removeFromLeft (120));
     }
 }

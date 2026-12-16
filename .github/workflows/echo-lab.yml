@@ -51,23 +51,6 @@ jobs:
           echo "Found: $P"
           test -n "$P"
 
-      - name: Build installer (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          choco install innosetup -y --no-progress
-          $vst = Join-Path $env:GITHUB_WORKSPACE ($env:VST3_PATH -replace '/', '\')
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVstSource=$vst" "plugins\echo-lab\installer\EchoLab.iss"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Upload installer
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: EchoLab-installer
-          path: plugins/echo-lab/installer/Output/*.exe
-          if-no-files-found: error
-
       - name: Download pluginval (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -91,9 +74,101 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a ./pluginval/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 "$VST3_PATH"
 
+      - name: Build installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: plugins/echo-lab
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          $v = Join-Path $env:GITHUB_WORKSPACE $env:VST3_PATH
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVstSource=$v" installer\EchoLab.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: EchoLab-Windows-installer
+          path: plugins/echo-lab/installer/Output/*.exe
+          if-no-files-found: error
+
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
           name: EchoLab-${{ runner.os }}-vst3
           path: ${{ env.VST3_PATH }}
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    env:
+      VST3: "build-mac/EchoLab_artefacts/Release/VST3/Echo Lab.vst3"
+      AU: "build-mac/EchoLab_artefacts/Release/AU/Echo Lab.component"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Engine tests (no JUCE)
+        run: |
+          cmake -S plugins/echo-lab -B build-tests -DECHO_BUILD_TESTS=ON -DECHO_TESTS_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-tests --config Release
+          ctest --test-dir build-tests -C Release --output-on-failure
+
+      - name: Configure (universal arm64 + x86_64)
+        run: |
+          cmake -S plugins/echo-lab -B build-mac -G Xcode \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build VST3 and AU
+        run: cmake --build build-mac --config Release --target EchoLab_VST3 EchoLab_AU -- -quiet
+
+      - name: Check universal binaries and ad-hoc sign
+        run: |
+          lipo -info "$VST3/Contents/MacOS/Echo Lab"
+          lipo -info "$AU/Contents/MacOS/Echo Lab"
+          lipo "$VST3/Contents/MacOS/Echo Lab" -verify_arch arm64 x86_64
+          lipo "$AU/Contents/MacOS/Echo Lab" -verify_arch arm64 x86_64
+          codesign --force --deep --sign - "$VST3"
+          codesign --force --deep --sign - "$AU"
+
+      - name: Download pluginval
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip -o pluginval.zip
+          unzip -q pluginval.zip -d pluginval
+
+      - name: pluginval (VST3)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 "$VST3"
+
+      - name: Install AU and run auval
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$AU" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i olau || true
+          auval -strict -v aufx Echl Olau
+
+      - name: pluginval (AU)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 ~/Library/Audio/Plug-Ins/Components/"Echo Lab.component"
+
+      - name: Build macOS installer (.pkg)
+        run: |
+          ROOT=$(mktemp -d)
+          mkdir -p "$ROOT/vst3" "$ROOT/au"
+          cp -R "$VST3" "$ROOT/vst3/"
+          cp -R "$AU" "$ROOT/au/"
+          pkgbuild --root "$ROOT/vst3" --identifier com.olaudio.echolab.vst3 --version 1.1.0 \
+            --install-location /Library/Audio/Plug-Ins/VST3 EchoLab-VST3.pkg
+          pkgbuild --root "$ROOT/au" --identifier com.olaudio.echolab.au --version 1.1.0 \
+            --install-location /Library/Audio/Plug-Ins/Components EchoLab-AU.pkg
+          productbuild --package EchoLab-VST3.pkg --package EchoLab-AU.pkg EchoLab-1.1.0-macOS.pkg
+          mkdir -p mac-out
+          mv EchoLab-1.1.0-macOS.pkg mac-out/
+          (cd build-mac/EchoLab_artefacts/Release && zip -qry "$GITHUB_WORKSPACE/mac-out/EchoLab-macOS-VST3-AU.zip" "VST3/Echo Lab.vst3" "AU/Echo Lab.component")
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@v4
+        with:
+          name: EchoLab-macOS-universal
+          path: mac-out/*
           if-no-files-found: error

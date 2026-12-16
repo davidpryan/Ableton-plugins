@@ -17,7 +17,8 @@ namespace echo
 constexpr float kPi = 3.14159265358979f;
 
 enum Style { Digital = 0, Tape, BBD, Analog, NumStyles };
-enum Mode { Stereo = 0, PingPong, Dual, Rhythm, NumModes };
+enum Mode { Stereo = 0, PingPong, Dual, Rhythm, MultiTap, SpaceEcho, Dub, NumModes };
+constexpr int kMaxTaps = 8;
 
 // Sync divisions, in quarter-note beats.
 struct Division { const char* name; float beats; };
@@ -80,6 +81,18 @@ struct Params
     int gateLen = 16;
     float gateBeats = 0.25f, gateDepth = 1.f, gateAtkMs = 2.f, gateRelMs = 15.f;
     int gateTarget = 0;           // 0 = delay send, 1 = wet output
+    // multi-tap mode: N taps at k^(1+0.35*spread) times the base time, level slope by tilt (-1 rising .. +1 falling)
+    int taps = 4; float tapSpread = 0.f, tapTilt = 0.f;
+    // space-echo mode: three heads at 1x, 2x, 3x (bit mask, 1 = head 1), plus a small spring-style reverb
+    int heads = 0b011; float spaceVerb = 0.25f;
+    // frequency shifter in the loop: every repeat moves by this many Hz (0 = off)
+    float shiftHz = 0.f;
+    // dub mode: resonant low-pass in the feedback loop
+    float dubFreq = 1200.f, dubRes = 0.35f;
+    // vocal throw: while held (or for throwMs after the rising edge) the send opens, feedback is raised to
+    // at least throwFb and the wet gets +3 dB. throwOnly keeps the send closed the rest of the time.
+    bool throwHeld = false, throwOnly = false;
+    float throwMs = 1000.f, throwDb = 0.f, throwFb = 0.6f;
     double bpm = 120.0, ppq = -1.0;
     bool hostPlaying = false;
 };
@@ -203,6 +216,90 @@ private:
     float win = 3600.f, ph = 0.f;
 };
 
+// Frequency shifter (Bode): Hilbert transformer from two all-pass chains, then a quadrature rotation.
+class FreqShifter
+{
+public:
+    void reset() { for (auto& c : st) for (auto& z : c) z = {}; prevB = 0.f; ph = 0.0; }
+    // shift in Hz, positive moves every partial up.
+    float process (float x, float hz, double sr)
+    {
+        static const float ca[4] = { 0.6923878f, 0.9360654322959f, 0.9882295226860f, 0.9987488452737f };
+        static const float cb[4] = { 0.4021921162426f, 0.8561710882420f, 0.9722909545651f, 0.9952884791278f };
+        float a = x, b = x;
+        for (int i = 0; i < 4; ++i) { a = ap (st[0][(size_t) i], ca[i], a); b = ap (st[1][(size_t) i], cb[i], b); }
+        const float bd = prevB; prevB = b;          // second path is delayed by one sample
+        ph += 2.0 * 3.14159265358979 * (double) hz / sr;
+        if (ph > 3.14159265358979) ph -= 2.0 * 3.14159265358979;
+        if (ph < -3.14159265358979) ph += 2.0 * 3.14159265358979;
+        return a * (float) std::cos (ph) + bd * (float) std::sin (ph);
+    }
+private:
+    struct Z { float x1 = 0.f, x2 = 0.f, y1 = 0.f, y2 = 0.f; };
+    static float ap (Z& z, float c, float x)
+    {
+        const float c2 = c * c, y = c2 * (x + z.y2) - z.x2;
+        z.x2 = z.x1; z.x1 = x; z.y2 = z.y1; z.y1 = y;
+        return y;
+    }
+    std::array<std::array<Z, 4>, 2> st {};
+    float prevB = 0.f; double ph = 0.0;
+};
+
+// Zavalishin state-variable low-pass for the dub loop. res 0..1.
+class DubFilter
+{
+public:
+    void reset() { s1 = s2 = 0.f; }
+    float process (float x, float fc, float res, double sr)
+    {
+        fc = std::min (std::max (fc, 40.f), (float) sr * 0.45f);
+        const float g = std::tan (kPi * fc / (float) sr), k = 2.f - 1.6f * std::min (1.f, std::max (0.f, res));
+        const float a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+        const float v3 = x - s2, v1 = a1 * s1 + a2 * v3, v2 = s2 + a2 * s1 + a3 * v3;
+        s1 = 2.f * v1 - s1; s2 = 2.f * v2 - s2;
+        return v2;
+    }
+private:
+    float s1 = 0.f, s2 = 0.f;
+};
+
+// Small spring/plate-style diffuser for the space-echo mode: 4 combs and 2 all-passes.
+class SmallVerb
+{
+public:
+    void prepare (double sr, int seed)
+    {
+        static const int combLen[4] = { 1116, 1277, 1422, 1557 }, apLen[2] = { 556, 441 };
+        const double k = sr / 44100.0;
+        for (int i = 0; i < 4; ++i) { comb[i].assign ((size_t) ((combLen[i] + seed * 23) * k) + 1, 0.f); ci[i] = 0; cz[i] = 0.f; }
+        for (int i = 0; i < 2; ++i) { ap[i].assign ((size_t) (apLen[i] * k) + 1, 0.f); ai[i] = 0; }
+    }
+    void reset() { for (auto& c : comb) std::fill (c.begin(), c.end(), 0.f); for (auto& a : ap) std::fill (a.begin(), a.end(), 0.f); for (auto& z : cz) z = 0.f; }
+    float process (float x)
+    {
+        float y = 0.f;
+        for (int i = 0; i < 4; ++i)
+        {
+            auto& b = comb[i]; float& o = b[(size_t) ci[i]];
+            cz[i] += 0.35f * (o - cz[i]);            // damping
+            o = x * 0.15f + cz[i] * 0.82f;
+            y += o;
+            if (++ci[i] >= (int) b.size()) ci[i] = 0;
+        }
+        for (int i = 0; i < 2; ++i)
+        {
+            auto& b = ap[i]; float& o = b[(size_t) ai[i]];
+            const float d = o; o = y + d * 0.5f; y = d - y * 0.5f;
+            if (++ai[i] >= (int) b.size()) ai[i] = 0;
+        }
+        return y * 0.5f;
+    }
+private:
+    std::array<std::vector<float>, 4> comb; std::array<std::vector<float>, 2> ap;
+    int ci[4] = {}, ai[2] = {}; float cz[4] = {};
+};
+
 class Engine
 {
 public:
@@ -213,6 +310,7 @@ public:
         sr = rate;
         for (auto& l : line) l.prepare ((int) (4.6 * rate) + 16);
         for (auto& s : shifter) s.prepare (rate);
+        for (int c = 0; c < 2; ++c) verb[c].prepare (rate, c);
         reset();
     }
     void reset()
@@ -221,13 +319,14 @@ public:
         for (auto& s : shifter) s.reset();
         for (int c = 0; c < 2; ++c)
         {
-            loopC[c].reset(); wetC[c].reset();
+            loopC[c].reset(); wetC[c].reset(); fshift[c].reset(); dub[c].reset(); verb[c].reset();
             stut[c] = Stutter();
         }
         env = 0.f; wowPhase = flutPhase = lfoPhase = 0.0; noiseLp = 0.f;
         gateEnv = 1.f; gatePos = 0.0; periodCount = 0; randOffset = 0.f;
         initSmoothers = true;
         coefKey = -1.f;
+        throwTimer = 0; prevThrowHeld = false; throwSm = 0.f; shiftAmt = 0.f; dubFreqSm = 1200.f;
     }
 
     // In-place. r may be null for mono.
@@ -241,6 +340,7 @@ public:
         if (initSmoothers)
         {
             dSm = (float) baseD; fbSm = p.freeze ? 1.f : p.feedback; mixSm = p.mix; outSm = dbToGain (p.outDb);
+            sendSm = (p.freeze || p.throwOnly) ? 0.f : 1.f; dubFreqSm = p.dubFreq;
             initSmoothers = false;
         }
         updateFilters (p, (float) (baseD / sr));
@@ -256,14 +356,41 @@ public:
         const bool pitchOn = std::fabs (p.pitch) > 0.01f || p.reverse || p.random > 0.01f;
         const float pitchTarget = pitchOn ? 1.f : 0.f;
         const float baseRatio = std::pow (2.f, p.pitch / 12.f) * (p.reverse ? -1.f : 1.f);
-        const float sendTarget = p.freeze ? 0.f : 1.f;
         const float fbTarget = p.freeze ? 1.f : std::min (1.1f, std::max (0.f, p.feedback));
         const float mixT = std::min (1.f, std::max (0.f, p.mix)), outT = dbToGain (p.outDb);
-        const bool rhythm = p.mode == Rhythm;
-        const RhythmPattern& rp = rhythmPatterns()[(size_t) std::min (7, std::max (0, p.pattern))];
+        const bool multiTap = p.mode == MultiTap, spaceMode = p.mode == SpaceEcho, dubMode = p.mode == Dub;
+        const bool rhythm = p.mode == Rhythm || multiTap || spaceMode;   // all use the tap table below
+        std::array<RhythmTap, kMaxTaps> tapTab {};
+        int nTaps = 0;
+        if (p.mode == Rhythm)
+        {
+            const RhythmPattern& rp = rhythmPatterns()[(size_t) std::min (7, std::max (0, p.pattern))];
+            nTaps = rp.taps;
+            for (int i = 0; i < nTaps; ++i) tapTab[(size_t) i] = rp.t[(size_t) i];
+        }
+        else if (multiTap)
+        {
+            nTaps = std::min (kMaxTaps, std::max (2, p.taps));
+            const float expo = 1.f + 0.35f * std::min (1.f, std::max (0.f, p.tapSpread));
+            const float tilt = std::min (1.f, std::max (-1.f, p.tapTilt));
+            for (int k = 1; k <= nTaps; ++k)
+                tapTab[(size_t) (k - 1)] = { std::pow ((float) k, expo), std::exp (-0.45f * tilt * (float) (k - 1)), (k % 2 ? -0.7f : 0.7f) * (0.4f + 0.6f * (float) k / (float) nTaps) };
+        }
+        else if (spaceMode)
+        {
+            static const RhythmTap heads[3] = { { 1.f, 1.f, -0.35f }, { 2.f, 0.9f, 0.f }, { 3.f, 0.8f, 0.35f } };
+            const int mask = (p.heads & 7) == 0 ? 1 : (p.heads & 7);
+            for (int h = 0; h < 3; ++h) if (mask & (1 << h)) tapTab[(size_t) nTaps++] = heads[h];
+        }
         float rhythmGainSum = 0.f;
-        for (int i = 0; i < rp.taps; ++i) rhythmGainSum += rp.t[(size_t) i].gain;
+        for (int i = 0; i < nTaps; ++i) rhythmGainSum += tapTab[(size_t) i].gain;
         const float rhythmOutScale = rhythm ? 1.f / std::sqrt (std::max (1.f, rhythmGainSum * 0.5f)) : 1.f;
+        const float shiftTarget = std::fabs (p.shiftHz) > 0.05f ? 1.f : 0.f;
+        const float aShift = coef (0.03f), aDub = coef (0.03f), aThrow = coef (0.006f);
+        const float throwGain = dbToGain (std::min (12.f, std::max (0.f, p.throwDb)));
+        if (p.throwHeld && ! prevThrowHeld) throwTimer = (int) (std::max (20.f, p.throwMs) * 0.001f * (float) sr);
+        prevThrowHeld = p.throwHeld;
+        const float verbAmt = spaceMode ? std::min (1.f, std::max (0.f, p.spaceVerb)) : 0.f;
         const float modMs = 0.001f * (float) sr;
         float ratioT = std::pow (2.f, randOffset / 12.f) * baseRatio;   // only changes when randOffset rolls
         const int period = std::max ((int) (0.05 * sr), (int) std::min (baseD, 2.0 * sr));
@@ -276,12 +403,20 @@ public:
             mixSm += aMix * (mixT - mixSm);
             outSm += aOut * (outT - outSm);
             pitchAmt += aPitch * (pitchTarget - pitchAmt);
-            sendSm += aFb * (sendTarget - sendSm);
+            // --- throw envelope
+            const bool throwing = p.throwHeld || throwTimer > 0;
+            if (throwTimer > 0) --throwTimer;
+            throwSm += aThrow * ((throwing ? 1.f : 0.f) - throwSm);
+            shiftAmt += aShift * (shiftTarget - shiftAmt);
+            dubFreqSm += aDub * (std::min (8000.f, std::max (80.f, p.dubFreq)) - dubFreqSm);
+            const float sendT = p.freeze ? 0.f : (p.throwOnly ? throwSm * throwGain : 1.f + throwSm * (throwGain - 1.f));
+            sendSm += aFb * (sendT - sendSm);
+            const float fbEff = p.freeze ? fbSm : fbSm + throwSm * std::max (0.f, std::min (1.1f, p.throwFb) - fbSm);
 
             // --- ducking envelope (from dry input)
             const float e = std::max (std::fabs (inL), std::fabs (inR));
             env = e > env ? env + duckAtk * (e - env) : e + (env - e) * (1.f - duckRel);
-            const float duckGain = 1.f - p.duck * std::min (1.f, env * 6.f);
+            const float duckGain = 1.f - p.duck * std::min (1.f, env * 6.f) * (1.f - throwSm);
 
             // --- gate
             float gOpen = 1.f;
@@ -323,6 +458,7 @@ public:
                     case Analog: ms = p.modDepth * 3.f * sine; break;
                     default:     ms = p.modDepth * 2.f * sine; break;
                 }
+                if (spaceMode) ms += (0.8f * (float) std::sin (2.0 * kPi * wowPhase) + 0.12f * (float) std::sin (2.0 * kPi * flutPhase)) * (0.4f + p.age);
                 modS[c] = ms * modMs;
             }
 
@@ -345,13 +481,13 @@ public:
             {
                 const float tDelay = (p.mode == Dual && c == 1) ? dSm * std::min (4.f, std::max (0.25f, p.ratio)) : dSm;
                 const float mod = modS[c];
-                float acc = 0.f, accFb = 0.f;
+                float acc = 0.f, accFb = 0.f, lastTap = 0.f;
                 if (rhythm)
                 {
                     float wsum = 0.f;
-                    for (int t = 0; t < rp.taps; ++t)
+                    for (int t = 0; t < nTaps; ++t)
                     {
-                        const auto& tp = rp.t[(size_t) t];
+                        const auto& tp = tapTab[(size_t) t];
                         const float d = std::min (maxD, dSm * tp.mult) + mod;
                         const float x = readLine (c, d);
                         const float pan = tp.pan * p.width;
@@ -359,8 +495,9 @@ public:
                         acc += x * tp.gain * g;
                         accFb += x * tp.gain;
                         wsum += tp.gain;
+                        if (multiTap && t == nTaps - 1) lastTap = x;     // multi-tap feeds back from its last tap
                     }
-                    accFb /= std::max (0.001f, wsum);
+                    accFb = multiTap ? lastTap : accFb / std::max (0.001f, wsum);
                     acc *= rhythmOutScale;
                 }
                 else
@@ -375,8 +512,11 @@ public:
                 y += (1.f - sendSm) * (accFb - y);
                 const float shifted = shifter[c].process (y, ratioSm);
                 y += pitchAmt * (shifted - y);
+                if (shiftAmt > 0.0005f) y += shiftAmt * (fshift[c].process (y, p.shiftHz, sr) - y);
+                if (dubMode) y = dub[c].process (sat (y, 1.6f), dubFreqSm, p.dubRes, sr);
                 // wet tap: same chain in rhythm mode (own filter state), else the loop signal
-                const float w = rhythm ? wetC[c].run (acc, p, nz) : y;
+                float w = rhythm ? wetC[c].run (acc, p, nz) : y;
+                if (verbAmt > 0.f) w += verbAmt * 0.8f * verb[c].process (w);
                 wet[c] = w;
                 fbSig[c] = y;
             }
@@ -387,14 +527,14 @@ public:
             if (p.mode == PingPong)
             {
                 const float mono = 0.5f * (inL + inR);
-                wL = mono * send + fbSm * softClip (fbSig[1]);
-                wR = fbSm * softClip (fbSig[0]);
+                wL = mono * send + fbEff * softClip (fbSig[1]);
+                wR = fbEff * softClip (fbSig[0]);
                 // The echoes bounce L->R->L: expose the right line at full level.
             }
             else
             {
-                wL = inL * send + fbSm * softClip (fbSig[0]);
-                wR = inR * send + fbSm * softClip (fbSig[1]);
+                wL = inL * send + fbEff * softClip (fbSig[0]);
+                wR = inR * send + fbEff * softClip (fbSig[1]);
             }
             line[0].push (flush (wL));
             line[1].push (flush (wR));
@@ -404,7 +544,7 @@ public:
             if (! stereo) { oL = oR = 0.5f * (oL + oR); }
             const float m = 0.5f * (oL + oR), s = 0.5f * (oL - oR) * std::min (1.5f, std::max (0.f, p.width));
             oL = m + s; oR = m - s;
-            float wg = duckGain * (p.gateOn && p.gateTarget == 1 ? gOpen : 1.f);
+            float wg = duckGain * (p.gateOn && p.gateTarget == 1 ? gOpen : 1.f) * (1.f + 0.41f * throwSm);
             const float dry = std::cos (mixSm * 0.5f * kPi), wetG = std::sin (mixSm * 0.5f * kPi) * wg;
             l[i] = (inL * dry + oL * wetG) * outSm;
             if (stereo) r[i] = (inR * dry + oR * wetG) * outSm;
@@ -464,6 +604,10 @@ private:
     double sr = 44100.0;
     std::array<DelayLine, 2> line;
     std::array<GrainShifter, 2> shifter;
+    std::array<FreqShifter, 2> fshift;
+    std::array<DubFilter, 2> dub;
+    std::array<SmallVerb, 2> verb;
+    int throwTimer = 0; bool prevThrowHeld = false; float throwSm = 0.f, shiftAmt = 0.f, dubFreqSm = 1200.f;
     std::array<Stutter, 2> stut;
     Chain loopC[2], wetC[2];
     float dSm = 0.f, fbSm = 0.f, mixSm = 0.f, outSm = 1.f, pitchAmt = 0.f, ratioSm = 1.f, sendSm = 1.f;
