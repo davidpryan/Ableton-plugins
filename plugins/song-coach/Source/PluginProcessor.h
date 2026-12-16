@@ -14,7 +14,7 @@
 #include "PolySynth.h"
 #include "Presets.h"
 
-class SongCoachProcessor : public juce::AudioProcessor, private juce::Timer {
+class SongCoachProcessor : public juce::AudioProcessor, public juce::VST3ClientExtensions, private juce::Timer {
 public:
     SongCoachProcessor();
     ~SongCoachProcessor() override;
@@ -22,6 +22,8 @@ public:
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
+    juce::VST3ClientExtensions* getVST3ClientExtensions() override { return this; }
+    bool getPluginHasMainInput() const override { return false; }      // the audio input is a sidechain (Live: "Audio From")
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
 
@@ -80,6 +82,7 @@ public:
     std::atomic<bool>   transportRunning { false };
     std::atomic<double> lastBpm { 100.0 };
     std::atomic<float>  outLevel { 0.f };
+    std::atomic<float>  audioInLevel { 0.f };          // level of the key-detection audio input (0 when nothing is connected)
     std::atomic<uint64_t> heldLo { 0 }, heldHi { 0 };
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -122,6 +125,8 @@ private:
 
     // key tracking
     sc::KeyTracker tracker;
+    sc::ChromaAnalyzer chroma;
+    std::vector<float> monoScratch;
     std::array<std::atomic<float>, 12> histPublished {};
     std::array<std::atomic<float>, 12> histPending {};
     std::atomic<bool> histPendingFlag { false }, resetKeyRequest { false };

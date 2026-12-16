@@ -97,7 +97,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout SongCoachProcessor::createLa
 }
 
 SongCoachProcessor::SongCoachProcessor()
-    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)
+                      .withInput("Audio In (key detection)", juce::AudioChannelSet::stereo(), false)),
       apvts(*this, &undo, "SongCoach", createLayout()), presets(apvts, &undo)
 {
     for (auto* p : getParameters())
@@ -116,11 +117,15 @@ SongCoachProcessor::SongCoachProcessor()
 SongCoachProcessor::~SongCoachProcessor() { stopTimer(); }
 
 bool SongCoachProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
-    return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo() && l.getMainInputChannelSet().isDisabled();
+    const auto in = l.getMainInputChannelSet();
+    return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
+        && (in.isDisabled() || in == juce::AudioChannelSet::stereo() || in == juce::AudioChannelSet::mono());
 }
 
-void SongCoachProcessor::prepareToPlay(double sr, int) {
+void SongCoachProcessor::prepareToPlay(double sr, int samplesPerBlockHint) {
     sampleRate = sr > 0 ? sr : 44100.0;
+    chroma.prepare(sampleRate);
+    monoScratch.assign((size_t) std::max(samplesPerBlockHint, 1), 0.f);
     synthChords.prepare(sampleRate); synthMelody.prepare(sampleRate); synthBass.prepare(sampleRate); synthDrums.prepare(sampleRate);
     for (auto& a : active) a.fill(0);
     wasPlaying = false; internalBeat = 0.0; expectedPpq = 0.0;
@@ -333,8 +338,23 @@ void SongCoachProcessor::emitWindow(double w0, double w1, int base, double spb, 
 void SongCoachProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
-    buffer.clear();
     if (n == 0) return;
+    // key detection from audio: use the input bus when the host has connected one, then clear the buffer for our own output
+    {
+        auto* inBus = getBus(true, 0);
+        const int inCh = (inBus != nullptr && inBus->isEnabled()) ? inBus->getNumberOfChannels() : 0;
+        if (inCh > 0) {
+            if ((int) monoScratch.size() < n) monoScratch.resize((size_t) n);
+            for (int i = 0; i < n; ++i) monoScratch[(size_t) i] = 0.f;
+            for (int ch = 0; ch < inCh; ++ch) {
+                const float* src = buffer.getReadPointer(ch);
+                for (int i = 0; i < n; ++i) monoScratch[(size_t) i] += src[i] / (float) inCh;
+            }
+            chroma.process(monoScratch.data(), n, tracker);
+            audioInLevel.store(chroma.level());
+        } else audioInLevel.store(0.f);
+    }
+    buffer.clear();
     evs.clear();
 
     // ---- hand-over of a freshly rendered song ----

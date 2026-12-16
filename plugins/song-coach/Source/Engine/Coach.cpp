@@ -26,6 +26,74 @@ void KeyTracker::decay(double seconds) {
 void KeyTracker::addWeighted(int pc, float w) { h_[(size_t) mod12(pc)] += w; }
 
 // ---------------------------------------------------------------------------------------------
+ChromaAnalyzer::ChromaAnalyzer() : ring_(kSize, 0.f), window_(kSize), re_(kSize), im_(kSize) {
+    for (int i = 0; i < kSize; ++i) window_[(size_t) i] = 0.5f - 0.5f * (float) std::cos(2.0 * 3.14159265358979 * i / kSize);
+}
+void ChromaAnalyzer::prepare(double sr) { sr_ = sr > 1000 ? sr : 44100.0; reset(); }
+void ChromaAnalyzer::reset() { std::fill(ring_.begin(), ring_.end(), 0.f); fill_ = 0; sinceHop_ = 0; level_ = 0.f; }
+
+void ChromaAnalyzer::process(const float* x, int n, KeyTracker& t) {
+    for (int i = 0; i < n; ++i) {
+        ring_[(size_t) fill_] = x[i];
+        fill_ = (fill_ + 1) % kSize;
+        if (++sinceHop_ >= kHop) { sinceHop_ = 0; analyse(t); }
+    }
+}
+
+void ChromaAnalyzer::analyse(KeyTracker& t) {
+    double e = 0;
+    for (int i = 0; i < kSize; ++i) {
+        const float v = ring_[(size_t) ((fill_ + i) % kSize)];
+        re_[(size_t) i] = v * window_[(size_t) i]; im_[(size_t) i] = 0.f;
+        e += (double) v * v;
+    }
+    level_ = (float) std::sqrt(e / kSize);
+    if (level_ < 0.003f) return;                                 // silence: add nothing
+    // iterative radix-2 FFT
+    for (int i = 1, j = 0; i < kSize; ++i) {
+        int bit = kSize >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) { std::swap(re_[(size_t) i], re_[(size_t) j]); std::swap(im_[(size_t) i], im_[(size_t) j]); }
+    }
+    for (int len = 2; len <= kSize; len <<= 1) {
+        const double ang = -2.0 * 3.14159265358979 / len;
+        const float wr = (float) std::cos(ang), wi = (float) std::sin(ang);
+        for (int i = 0; i < kSize; i += len) {
+            float cr = 1.f, ci = 0.f;
+            for (int k = 0; k < len / 2; ++k) {
+                const size_t a = (size_t) (i + k), b = (size_t) (i + k + len / 2);
+                const float tr = re_[b] * cr - im_[b] * ci, ti = re_[b] * ci + im_[b] * cr;
+                re_[b] = re_[a] - tr; im_[b] = im_[a] - ti; re_[a] += tr; im_[a] += ti;
+                const float ncr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = ncr;
+            }
+        }
+    }
+    const int lo = std::max(2, (int) (60.0 * kSize / sr_)), hi = std::min(kSize / 2 - 2, (int) (2200.0 * kSize / sr_));
+    std::vector<float> mag((size_t) kSize / 2);
+    float mx = 0.f;
+    for (int k = lo - 1; k <= hi + 1; ++k) { mag[(size_t) k] = std::sqrt(re_[(size_t) k] * re_[(size_t) k] + im_[(size_t) k] * im_[(size_t) k]); mx = std::max(mx, mag[(size_t) k]); }
+    if (mx <= 0.f) return;
+    std::array<double, 12> chroma {};
+    double total = 0;
+    for (int k = lo; k <= hi; ++k) {
+        const float m = mag[(size_t) k];
+        if (m < 0.08f * mx || m < mag[(size_t) k - 1] || m < mag[(size_t) k + 1]) continue;       // spectral peaks only
+        // parabolic interpolation for the true peak frequency
+        const float a = mag[(size_t) k - 1], b = m, c = mag[(size_t) k + 1];
+        const float den = a - 2.f * b + c;
+        const float delta = den != 0.f ? 0.5f * (a - c) / den : 0.f;
+        const double f = ((double) k + delta) * sr_ / kSize;
+        const double midi = 69.0 + 12.0 * std::log2(f / 440.0);
+        const int pc = mod12((int) std::lround(midi));
+        const double w = std::sqrt((double) m / mx);
+        chroma[(size_t) pc] += w; total += w;
+    }
+    if (total <= 0) return;
+    for (int pc = 0; pc < 12; ++pc) t.addWeighted(pc, (float) (3.0 * chroma[(size_t) pc] / total));
+}
+
+// ---------------------------------------------------------------------------------------------
 Function functionOf(int off, int /*type*/, bool minor) {
     off = mod12(off);
     if (!minor) {

@@ -44,6 +44,46 @@ static void testKeyTracker() {
     CHECK(h.histogram()[0] > 0 && h.histogram()[4] > 0 && h.histogram()[7] > 0);
 }
 
+static std::vector<float> synthChords(const std::vector<std::vector<int>>& chords, double sr, double secondsEach) {
+    std::vector<float> out;
+    for (auto& ch : chords) {
+        const int n = (int) (sr * secondsEach);
+        for (int i = 0; i < n; ++i) {
+            double v = 0;
+            for (int note : ch) {
+                const double f = 440.0 * std::pow(2.0, (note - 69) / 12.0);
+                for (int h = 1; h <= 4; ++h) v += std::sin(2 * 3.14159265358979 * f * h * i / sr) / h;
+            }
+            out.push_back((float) (v * 0.08));
+        }
+    }
+    return out;
+}
+
+static void testAudioKey() {
+    for (double sr : { 44100.0, 48000.0 }) {
+        struct Case { std::vector<std::vector<int>> chords; int root; bool minor; } cases[] = {
+            { { { 48, 52, 55 }, { 53, 57, 60 }, { 55, 59, 62 }, { 48, 52, 55 }, { 57, 60, 64 }, { 53, 57, 60 }, { 55, 59, 62 }, { 48, 52, 55 } }, 0, false },
+            { { { 57, 60, 64 }, { 50, 53, 57 }, { 52, 56, 59 }, { 57, 60, 64 }, { 53, 57, 60 }, { 50, 53, 57 }, { 52, 56, 59 }, { 57, 60, 64 } }, 9, true },
+            { { { 54, 58, 61 }, { 59, 63, 66 }, { 61, 65, 68 }, { 54, 58, 61 }, { 52, 56, 59 }, { 59, 63, 66 }, { 61, 65, 68 }, { 54, 58, 61 } }, 6, false },
+        };
+        for (auto& c : cases) {
+            const auto audio = synthChords(c.chords, sr, 1.0);
+            ChromaAnalyzer a; a.prepare(sr);
+            KeyTracker t;
+            a.process(audio.data(), (int) audio.size(), t);
+            const auto g = t.guess();
+            CHECK(g.valid && g.rootPc == c.root && g.minor == c.minor);
+        }
+        // silence and very quiet noise add nothing
+        ChromaAnalyzer a; a.prepare(sr); KeyTracker t;
+        std::vector<float> quiet((size_t) sr * 2, 0.f);
+        a.process(quiet.data(), (int) quiet.size(), t);
+        float sum = 0; for (float v : t.histogram()) sum += v;
+        CHECK(sum == 0.f);
+    }
+}
+
 static void testCoach() {
     const auto ch = keyChords(0, 0, 0);
     CHECK(ch.size() == 7);
@@ -252,6 +292,7 @@ static void testMinorKeys() {
 int main() {
     testMinorKeys();
     testKeyTracker();
+    testAudioKey();
     testCoach();
     testSongBasics();
     testMusicality();

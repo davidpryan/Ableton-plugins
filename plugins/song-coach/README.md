@@ -10,8 +10,8 @@ Product 17 of the plug-in library (plans: Learning 1, 2, 5, 6 and Style 21 "Song
 ## What it does
 
 **Coach page**
-- **Key detection** from the notes you play (decaying pitch-class histogram + Krumhansl-Schmuckler key profiles),
-  or from a MIDI file (button, or drop a `.mid` on the plug-in). *Use this key* applies it; *Follow key* does so automatically when the key is clear and stable.
+- **Key detection** from the notes you play, from **audio** sent to its input (spectral peaks folded into pitch classes), or from a MIDI file
+  (decaying pitch-class histogram + Krumhansl-Schmuckler key profiles) (button, or drop a `.mid` on the plug-in). *Use this key* applies it; *Follow key* does so automatically when the key is clear and stable.
 - **Chords of the key** as cards (triads, 7ths, 9ths, 11ths, 13ths, sus, add9, 6ths, power chords) with roman numerals and
   Tonic / Subdominant / Dominant tags. Click to hear one, double-click to add it to the progression.
 - **What next?** ranks the most natural next chords with the reason for each (authentic, plagal, half and deceptive
@@ -52,7 +52,7 @@ Live Standard cannot host third-party MIDI effects, so Song Coach is an **instru
 2. To play the parts with your own instruments: add a MIDI track with an instrument, set **MIDI From** to *Song Coach*, Monitor **In**.
    The channels are chords 1, melody 2, bass 3, drums 10.
 3. Or use **Drag MIDI** on the Song page and drop the MIDI onto any MIDI track (one clip per part).
-4. For key detection of what you play, route your keyboard track's MIDI to Song Coach in the same way.
+4. For key detection of what you play, route your keyboard track's MIDI to Song Coach in the same way. To detect the key of audio (a sample, a vocal, a bass), set Song Coach's **Audio From** (its sidechain input) to that track; the audio is only analysed and never passed through.
 
 Sync = Internal runs the song from the PLAY button and the tempo box, which is handy in the standalone app.
 
@@ -83,6 +83,6 @@ Source/UI/*              editor pages and widgets (all drawn in code)
 
 ## Notes
 
-- Key detection works from MIDI (played notes or a file). Detecting the key of audio is not included yet.
+- Audio key detection is tonal-only: it works best on chords, bass lines and melodies, and is less reliable on drums or dense full mixes.
 - Part generators are rule-based (no trained models, so there is no training-data licensing question).
 - In a minor key, plain upper-case `III`, `VI`, `VII` in the genre tables mean the flattened degrees (b3, b6, b7).

@@ -25,6 +25,24 @@ private:
     std::array<float, 12> h_ {};
 };
 
+// Audio key detection: feeds mono audio, finds spectral peaks every 4096 samples, folds them into pitch classes
+// and adds them to a KeyTracker. Works for chords, bass and melodies; drums and noise mostly cancel out.
+class ChromaAnalyzer {
+public:
+    ChromaAnalyzer();
+    void prepare(double sampleRate);
+    void reset();
+    void process(const float* mono, int numSamples, KeyTracker& into);
+    float level() const { return level_; }                   // rms of the last analysed window
+    static constexpr int kSize = 8192, kHop = 4096;
+private:
+    void analyse(KeyTracker&);
+    double sr_ = 44100.0;
+    std::vector<float> ring_, window_, re_, im_;
+    int fill_ = 0, sinceHop_ = 0;
+    float level_ = 0.f;
+};
+
 // ---------------------------------------------------------------------------------------------
 // Harmonic function of a chord root relative to the key.
 enum class Function { Tonic = 0, Subdominant = 1, Dominant = 2, Colour = 3 };

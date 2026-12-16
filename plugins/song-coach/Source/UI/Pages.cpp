@@ -125,7 +125,7 @@ public:
         kb.onKey = [this] (int note, bool down) { ctx.proc.auditionChord ({ note }, down); };
         ctx.describe (sug, "Next-chord suggestions", "The most natural moves after the chord you picked, ranked, with the reason each one works. Click one to hear it and add it to your progression.");
         ctx.describe (circle, "Circle of fifths", "Your key is teal, notes in the scale are bright. Neighbours on the circle share most of their notes, so chords next to each other sound closely related.");
-        ctx.describe (useKey, "Use this key", "Sets Key and Scale to what Song Coach heard in the notes you played.");
+        ctx.describe (useKey, "Use this key", "Sets Key and Scale to what Song Coach heard in the notes you played or in the audio sent to its input.");
         ctx.describe (resetKey, "Reset", "Forgets what it has heard so far and starts detecting again.");
         ctx.describe (loadMidi, "Detect from a MIDI file", "Reads a MIDI file (you can also drop one onto the plug-in) and sets the key to match. Drum tracks are ignored.");
         ctx.describe (follow, "Follow key", "Changes Key and Scale automatically when the key you play in is clear and stable.");
@@ -225,7 +225,7 @@ public:
                                      + "  (" + String (roundToInt (g.confidence * 100.f)) + "%)", dontSendNotification);
                 useKey.setEnabled (! (g.rootPc == key && g.minor == ctx.minor()));
             }
-            else { detectLabel.setText ("Play notes to detect the key", dontSendNotification); useKey.setEnabled (false); }
+            else { detectLabel.setText (ctx.proc.audioInLevel.load() > 0.003f ? "Listening to audio..." : "Play notes or send audio to detect the key", dontSendNotification); useKey.setEnabled (false); }
         }
         (void) held;
     }

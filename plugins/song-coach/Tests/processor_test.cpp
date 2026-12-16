@@ -163,6 +163,35 @@ int main() {
     p.applyKeyGuess(g);
     CHECK(p.getInt(ids::keyRoot) == 9 && p.getInt(ids::scale) == 1);
 
+    // ---- E2: key detection from audio on the input bus ----
+    {
+        SongCoachProcessor q;
+        juce::AudioProcessor::BusesLayout lay;
+        lay.inputBuses.add(juce::AudioChannelSet::stereo()); lay.outputBuses.add(juce::AudioChannelSet::stereo());
+        CHECK(q.setBusesLayout(lay));
+        q.setPlayConfigDetails(2, 2, kSr, kBlock);
+        q.prepareToPlay(kSr, kBlock);
+        q.setParam(ids::syncMode, 1.f); q.setParam(ids::run, 0.f);
+        const int chordsD[][3] = { { 50, 53, 57 }, { 55, 58, 62 }, { 57, 60, 64 }, { 50, 53, 57 }, { 53, 57, 60 }, { 55, 58, 62 }, { 57, 61, 64 }, { 50, 53, 57 } };   // D minor
+        juce::AudioBuffer<float> buf(2, kBlock);
+        long long phase = 0; bool anyOut = false;
+        for (auto& ch : chordsD)
+            for (int b = 0; b < (int) (kSr / kBlock); ++b) {
+                for (int i = 0; i < kBlock; ++i) {
+                    double v = 0;
+                    for (int note : ch) { const double f = 440.0 * std::pow(2.0, (note - 69) / 12.0); for (int h = 1; h <= 4; ++h) v += std::sin(2 * 3.14159265358979 * f * h * (double) (phase + i) / kSr) / h; }
+                    buf.setSample(0, i, (float) (v * 0.08)); buf.setSample(1, i, (float) (v * 0.08));
+                }
+                phase += kBlock;
+                juce::MidiBuffer m;
+                q.processBlock(buf, m);
+                anyOut |= buf.getMagnitude(0, kBlock) > 0.f;             // the input must not leak through to the output
+            }
+        const auto ga = q.getDetectedKey();
+        CHECK(ga.valid && ga.rootPc == 2 && ga.minor);
+        CHECK(!anyOut);
+    }
+
     // ---- F: state round trip and presets ----
     p.presets.loadByName("Late Night Garage");
     waitRender(p);
