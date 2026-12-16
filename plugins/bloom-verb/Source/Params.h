@@ -47,11 +47,29 @@ namespace bloom::ids
     inline constexpr const char* swellSync = "swellSync";
     inline constexpr const char* swellDiv  = "swellDiv";
     inline constexpr const char* swellShape= "swellShape";
+    // --- wave 2 classic modes ---
+    inline constexpr const char* character = "character";
+    inline constexpr const char* springs   = "springs";
+    inline constexpr const char* springTension = "springTension";
+    inline constexpr const char* springDrip = "springDrip";
+    inline constexpr const char* gateShape = "gateShape";
+    inline constexpr const char* gateTime  = "gateTime";
+    inline constexpr const char* gateThresh= "gateThresh";
+    inline constexpr const char* digiType  = "digiType";
+    inline constexpr const char* autoRise  = "autoRise";
+    inline constexpr const char* autoSens  = "autoSens";
+    inline constexpr const char* autoDry   = "autoDry";
 }
 
 namespace bloom
 {
-    inline const juce::StringArray modeNames     { "Shimmer", "Vintage", "Natural", "Space", "Convolution", "Reverse" };
+    // Append only: the Mode parameter stores the index in saved sets.
+    inline const juce::StringArray modeNames     { "Shimmer", "Vintage", "Natural", "Space", "Convolution", "Reverse",
+                                                   "Plate", "Room", "Chamber", "Spring", "Gated", "80s Digital", "Huge Space", "Auto-Swell" };
+    inline constexpr int numModes = 14;
+    inline const juce::StringArray springNames   { "1 Spring", "2 Springs", "3 Springs" };
+    inline const juce::StringArray gateShapeNames{ "Gate", "Nonlinear", "Reverse" };
+    inline const juce::StringArray digiTypeNames { "Hall", "Plate", "Room", "Chorus Space" };
     inline const juce::StringArray vintTypeNames { "Plate", "Chamber", "Hall 70s", "Hall 80s" };
     inline const juce::StringArray roomTypeNames { "Room", "Studio", "Hall", "Church" };
     inline const juce::StringArray irNames       { "Hall", "Large Hall", "Cathedral", "Plate", "Chamber", "Room", "Dark Cloud", "User File" };

@@ -44,6 +44,23 @@ jobs:
           echo "Found: $P"
           test -n "$P"
 
+      - name: Build installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $vst = Join-Path $env:GITHUB_WORKSPACE ($env:VST3_PATH -replace '/', '\')
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVstSource=$vst" "plugins\bloom-verb\installer\BloomVerb.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloomVerb-installer
+          path: plugins/bloom-verb/installer/Output/*.exe
+          if-no-files-found: error
+
       - name: Download pluginval (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -72,4 +89,76 @@ jobs:
         with:
           name: BloomVerb-${{ runner.os }}-vst3
           path: ${{ env.VST3_PATH }}
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    env:
+      VST3: "build-mac/BloomVerb_artefacts/Release/VST3/Bloom Verb.vst3"
+      AU: "build-mac/BloomVerb_artefacts/Release/AU/Bloom Verb.component"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (universal arm64 + x86_64)
+        run: |
+          cmake -S plugins/bloom-verb -B build-mac -G Xcode \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DBLOOM_BUILD_TESTS=ON
+
+      - name: Build VST3, AU and DSP tests
+        run: cmake --build build-mac --config Release --target BloomVerb_VST3 BloomVerb_AU bloom_engine_test -- -quiet
+
+      - name: DSP tests
+        run: ./build-mac/Release/bloom_engine_test
+
+      - name: Check universal binaries and ad-hoc sign
+        run: |
+          lipo -info "$VST3/Contents/MacOS/Bloom Verb"
+          lipo -info "$AU/Contents/MacOS/Bloom Verb"
+          lipo "$VST3/Contents/MacOS/Bloom Verb" -verify_arch arm64 x86_64
+          lipo "$AU/Contents/MacOS/Bloom Verb" -verify_arch arm64 x86_64
+          codesign --force --deep --sign - "$VST3"
+          codesign --force --deep --sign - "$AU"
+
+      - name: Download pluginval
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip -o pluginval.zip
+          unzip -q pluginval.zip -d pluginval
+
+      - name: pluginval (VST3)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 300000 "$VST3"
+
+      - name: Install AU and run auval
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$AU" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i blmx || true
+          auval -strict -v aufx Blvb Blmx
+
+      - name: pluginval (AU)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 300000 ~/Library/Audio/Plug-Ins/Components/"Bloom Verb.component"
+
+      - name: Build macOS installer (.pkg)
+        run: |
+          ROOT=$(mktemp -d)
+          mkdir -p "$ROOT/vst3" "$ROOT/au"
+          cp -R "$VST3" "$ROOT/vst3/"
+          cp -R "$AU" "$ROOT/au/"
+          pkgbuild --root "$ROOT/vst3" --identifier com.bloomaudio.bloomverb.vst3 --version 1.0.0 \
+            --install-location /Library/Audio/Plug-Ins/VST3 BloomVerb-VST3.pkg
+          pkgbuild --root "$ROOT/au" --identifier com.bloomaudio.bloomverb.au --version 1.0.0 \
+            --install-location /Library/Audio/Plug-Ins/Components BloomVerb-AU.pkg
+          productbuild --package BloomVerb-VST3.pkg --package BloomVerb-AU.pkg BloomVerb-macOS.pkg
+          mkdir -p mac-out
+          mv BloomVerb-macOS.pkg mac-out/
+          (cd build-mac/BloomVerb_artefacts/Release && zip -qry "$GITHUB_WORKSPACE/mac-out/BloomVerb-macOS-VST3-AU.zip" "VST3/Bloom Verb.vst3" "AU/Bloom Verb.component")
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloomVerb-macOS-universal
+          path: mac-out/*
           if-no-files-found: error
