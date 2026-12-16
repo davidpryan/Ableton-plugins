@@ -372,6 +372,7 @@ void Engine::runMultiband (float* x[2], int n, const float* sc[2])
         anySolo |= solo[b]; anyExt |= scx[b];
     }
     if (anyExt) xoSc.setBands (nb, fr);
+    const bool dynPhase = P[mbPhase] > 0.5f && ! anySolo;
     const float knee = P[mbKnee], rmsA = 1.f - timeCoef (3.f, sr);
     float bands[8][2], scBands[8][2];
     float grMax[8] = {}, lvlMax[8];
@@ -382,7 +383,7 @@ void Engine::runMultiband (float* x[2], int n, const float* sc[2])
         const float in[2] = { x[0][i], x[1][i] };
         xo.process (in, bands);
         if (anyExt) { const float s2[2] = { sc[0][i], sc[1][i] }; xoSc.process (s2, scBands); }
-        float outL = 0, outR = 0;
+        float outL = dynPhase ? in[0] : 0.f, outR = dynPhase ? in[1] : 0.f;
         for (int b = 0; b < nb; ++b)
         {
             const float* d = scx[b] ? scBands[b] : bands[b];
@@ -423,7 +424,8 @@ void Engine::runMultiband (float* x[2], int n, const float* sc[2])
             if (std::fabs (bandG[b]) > std::fabs (grMax[b])) grMax[b] = bandG[b];
             if (anySolo && ! solo[b]) continue;
             const float lin2 = dbToLin (bandG[b]);
-            outL += bands[b][0] * lin2; outR += bands[b][1] * lin2;
+            const float k2 = dynPhase ? lin2 - 1.f : lin2;   // dynamic phase: only the gain *change* passes through the crossover
+            outL += bands[b][0] * k2; outR += bands[b][1] * k2;
         }
         x[0][i] = outL; x[1][i] = outR;
     }

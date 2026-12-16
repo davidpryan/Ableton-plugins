@@ -29,7 +29,7 @@ CompressorEditor::CompressorEditor (CompressorProcessor& p)
       tAutoRel (p.apvts, cpAutoRel, "Auto Release", compCol), tAutoGain (p.apvts, cpAutoGain, "Auto Gain", compCol),
       tScExt (p.apvts, cpScExt, "Ext. Sidechain", compCol), tScListen (p.apvts, cpScListen, "Listen", compCol),
       tLimit (p.apvts, opLimit, "Limit", compCol), tNoise (p.apvts, opNoise, "Noise", compCol),
-      bandDisplay (p), bModeC (p.apvts, mb1Mode),
+      bandDisplay (p), bModeC (p.apvts, mb1Mode), phaseC (p.apvts, mbPhase),
       kMbKnee (p.apvts, mbKnee, "KNEE", mbCol), kBThr (p.apvts, mb1Thr, "THRESHOLD", mbCol), kBRatio (p.apvts, mb1Ratio, "RATIO", mbCol),
       kBAtt (p.apvts, mb1Att, "ATTACK", mbCol), kBRel (p.apvts, mb1Rel, "RELEASE", mbCol), kBGain (p.apvts, mb1Gain, "GAIN", mbCol),
       kBRange (p.apvts, mb1Range, "RANGE", mbCol),
@@ -82,11 +82,11 @@ CompressorEditor::CompressorEditor (CompressorProcessor& p)
     for (juce::Component* c : std::initializer_list<juce::Component*> { &compHist, &compCurve, &needle, &grBar, &style, &detector, &busRatioC, &busAttackC, &busReleaseC,
         &kThr, &kRatio, &kKnee, &kAtk, &kRel, &kMakeup, &kCMix, &kRange, &kLook, &kLink, &kChar, &kScHp, &kScLp, &kPeak,
         &tAutoRel, &tAutoGain, &tScExt, &tScListen, &tLimit, &tNoise, &styleLbl, &detLbl, &busRatioLbl, &busAtkLbl, &busRelLbl, &scGroupLbl,
-        &bandDisplay, &bandsC, &bModeC, &kMbKnee, &kBThr, &kBRatio, &kBAtt, &kBRel, &kBGain, &kBRange, &tBSolo, &tBByp, &tBSc, &bandsLbl, &bandTitle, &modeLbl,
+        &bandDisplay, &bandsC, &bModeC, &kMbKnee, &kBThr, &kBRatio, &kBAtt, &kBRel, &kBGain, &kBRange, &tBSolo, &tBByp, &tBSc, &bandsLbl, &bandTitle, &modeLbl, &phaseC, &phaseLbl,
         &tsHist, &kTsAtk, &kTsSus, &kTsSpeed, &kTsOut, &tTsSc, &ckHist, &ckCurve, &kCkDrive, &kCkCeil, &kCkKnee, &kCkMix, &ckShapeC, &ckOsC, &ckShapeLbl, &ckOsLbl })
         add (*c);
     setupLabel (styleLbl, "STYLE"); setupLabel (detLbl, "DETECTOR"); setupLabel (busRatioLbl, "RATIO"); setupLabel (busAtkLbl, "ATTACK"); setupLabel (busRelLbl, "RELEASE");
-    setupLabel (scGroupLbl, "SIDECHAIN"); setupLabel (bandsLbl, "BANDS"); setupLabel (modeLbl, "MODE"); setupLabel (ckShapeLbl, "SHAPE"); setupLabel (ckOsLbl, "OVERSAMPLING");
+    setupLabel (scGroupLbl, "SIDECHAIN"); setupLabel (bandsLbl, "BANDS"); setupLabel (phaseLbl, "PHASE"); setupLabel (modeLbl, "MODE"); setupLabel (ckShapeLbl, "SHAPE"); setupLabel (ckOsLbl, "OVERSAMPLING");
     setupLabel (bandTitle, "BAND 1", juce::Justification::centredLeft, 14.f); bandTitle.setColour (juce::Label::textColourId, mbCol);
     bandDisplay.onSelect = [this] (int b) { selectBand (b); };
 
@@ -153,7 +153,7 @@ void CompressorEditor::layoutAll()
     auto show = [] (std::initializer_list<juce::Component*> cs, bool v) { for (auto* c : cs) c->setVisible (v); };
     show ({ &compHist, &compCurve, &needle, &grBar, &style, &detector, &busRatioC, &busAttackC, &busReleaseC, &kThr, &kRatio, &kKnee, &kAtk, &kRel, &kMakeup, &kCMix, &kRange, &kLook, &kLink, &kChar, &kScHp, &kScLp, &kPeak,
             &tAutoRel, &tAutoGain, &tScExt, &tScListen, &tLimit, &tNoise, &styleLbl, &detLbl, &busRatioLbl, &busAtkLbl, &busRelLbl, &scGroupLbl }, false);
-    show ({ &bandDisplay, &bandsC, &bModeC, &kMbKnee, &kBThr, &kBRatio, &kBAtt, &kBRel, &kBGain, &kBRange, &tBSolo, &tBByp, &tBSc, &bandsLbl, &bandTitle, &modeLbl }, false);
+    show ({ &bandDisplay, &bandsC, &bModeC, &kMbKnee, &kBThr, &kBRatio, &kBAtt, &kBRel, &kBGain, &kBRange, &tBSolo, &tBByp, &tBSc, &bandsLbl, &bandTitle, &modeLbl, &phaseC, &phaseLbl }, false);
     show ({ &tsHist, &kTsAtk, &kTsSus, &kTsSpeed, &kTsOut, &tTsSc }, false);
     show ({ &ckHist, &ckCurve, &kCkDrive, &kCkCeil, &kCkKnee, &kCkMix, &ckShapeC, &ckOsC, &ckShapeLbl, &ckOsLbl }, false);
 
@@ -218,11 +218,12 @@ void CompressorEditor::layoutAll()
     }
     else if (isMb)
     {
-        show ({ &bandDisplay, &bandsC, &bandsLbl, &kMbKnee, &kBThr, &kBRatio, &kBAtt, &kBRel, &kBGain, &kBRange, &tBSolo, &tBByp, &tBSc, &bandTitle, &bModeC, &modeLbl }, true);
+        show ({ &bandDisplay, &bandsC, &bandsLbl, &kMbKnee, &kBThr, &kBRatio, &kBAtt, &kBRel, &kBGain, &kBRange, &tBSolo, &tBByp, &tBSc, &bandTitle, &bModeC, &modeLbl, &phaseC, &phaseLbl }, true);
         bandDisplay.setBounds (main.getX(), main.getY(), 912, 290);
         const int y1 = main.getY() + 300;
         bandTitle.setBounds (main.getX(), y1, 100, 22);
-        bandsLbl.setBounds (main.getX() + 780, y1, 60, 14); bandsC.setBounds (main.getX() + 780, y1 + 18, 70, 26);
+        bandsLbl.setBounds (main.getX() + 700, y1, 60, 14); bandsC.setBounds (main.getX() + 700, y1 + 18, 70, 26);
+        phaseLbl.setBounds (main.getX() + 780, y1, 60, 14); phaseC.setBounds (main.getX() + 780, y1 + 18, 100, 26);
         modeLbl.setBounds (main.getX(), y1 + 26, 100, 14); bModeC.setBounds (main.getX(), y1 + 42, 100, 26);
         tBSolo.setBounds (main.getX(), y1 + 76, 100, 24); tBByp.setBounds (main.getX(), y1 + 104, 100, 24); tBSc.setBounds (main.getX(), y1 + 132, 100, 24);
         layoutRow ({ main.getX() + 120, y1, 700, 124 }, { &kBThr, &kBRatio, &kBAtt, &kBRel, &kBGain, &kBRange }, 108, 8);

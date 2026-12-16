@@ -47,7 +47,7 @@ Drag the crossover lines in the spectrum display; drag a band's threshold dot to
 - threshold, ratio, attack, release, gain, range (cap on gain change)
 - **Solo**, **Bypass** and **Ext. Sidechain** (the band is driven by the same band of the sidechain input)
 
-A shared knee control applies to all bands. Per-band meters show gain change and level over a live spectrum.
+A shared knee control applies to all bands. **Phase** can be *Minimum* (classic crossover network) or *Dynamic*: the crossover phase shift only applies to the gain *change* (output = input + sum of band gain changes), so with every band at unity gain the multiband is a bit-exact pass-through and phase distortion grows only as much as the bands work. It needs no extra latency. Solo always uses the crossover bands. Per-band meters show gain change and level over a live spectrum.
 
 ## Transient shaper
 
@@ -75,10 +75,6 @@ User presets are saved as `.cmpreset` files in `Documents/Compressor/Presets`.
 
 The first parameters (Threshold, Ratio, Attack, Release, Gain, Knee, Style, Compressor On) are the ones Live shows first in
 Configure mode and on Push.
-
-## Not included
-
-The plan's Pro-MB reference mentions a *dynamic phase* mode. This plug-in uses a minimum-phase crossover network only.
 
 ## Building
 

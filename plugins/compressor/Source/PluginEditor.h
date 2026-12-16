@@ -59,12 +59,12 @@ private:
 
     // multiband tab
     cmp::ui::BandDisplay bandDisplay;
-    Choice bModeC;
+    Choice bModeC, phaseC;
     juce::ComboBox bandsC;
     std::unique_ptr<juce::ParameterAttachment> bandsAtt;
     Knob kMbKnee, kBThr, kBRatio, kBAtt, kBRel, kBGain, kBRange;
     Toggle tBSolo, tBByp, tBSc;
-    juce::Label bandsLbl, bandTitle, modeLbl;
+    juce::Label phaseLbl, bandsLbl, bandTitle, modeLbl;
     int selBand = 0;
 
     // transient tab

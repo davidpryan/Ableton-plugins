@@ -64,7 +64,8 @@ enum Kind { K_FLOAT = 0, K_BOOL = 1, K_CHOICE = 2, K_INT = 3 };
     X(inGain,     "inGain",     "Input",               -24.f, 24.f,   0.f,  0.f,  K_FLOAT,  " dB", "") \
     X(outGain,    "outGain",    "Output",              -24.f, 24.f,   0.f,  0.f,  K_FLOAT,  " dB", "") \
     X(msMode,     "msMode",     "Mid/Side",              0.f,  1.f,   0.f,  0.f,  K_BOOL,   "",    "") \
-    X(bypass,     "bypass",     "Bypass",                0.f,  1.f,   0.f,  0.f,  K_BOOL,   "",    "")
+    X(bypass,     "bypass",     "Bypass",                0.f,  1.f,   0.f,  0.f,  K_BOOL,   "",    "") \
+    X(mbPhase,    "mbPhase",    "Multiband Phase",       0.f,  1.f,   0.f,  0.f,  K_CHOICE, "",    "Minimum|Dynamic")
 
 #define CMP_BAND(X, n) \
     X(mb##n##Thr,  "mb" #n "Thr",  "Band " #n " Threshold", -60.f, 0.f, -24.f, 0.f, K_FLOAT, " dB", "") \

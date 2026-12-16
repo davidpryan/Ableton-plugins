@@ -234,6 +234,20 @@ static void testMultiband()
             CHECK (std::fabs (d) < 0.35, "bands %d @ %.0f Hz flat within 0.35 dB (got %.3f)", nb, f, d);
         }
     }
+    // 1b) dynamic phase: unity gain is a bit-exact pass-through (no crossover phase shift), gain changes still work
+    {
+        Params p; p[mbEnable] = 1; p[mbBands] = 8; p[mbPhase] = 1;
+        for (int b = 0; b < 8; ++b) p[bandParam (b, BF_Ratio)] = 1;
+        std::unique_ptr<Engine> e (make (p));
+        std::mt19937 rng (5); std::uniform_real_distribution<float> d (-0.5f, 0.5f);
+        std::vector<float> L (8000), R (8000); for (auto& v : L) v = d (rng); for (auto& v : R) v = d (rng);
+        auto L0 = L; run (*e, p, L, R);
+        float md = 0; for (size_t i = 0; i < L.size(); ++i) md = std::max (md, std::fabs (L[i] - L0[i]));
+        CHECK (md < 1e-5f, "dynamic phase unity pass-through diff %g", md);
+        p[bandParam (1, BF_Gain)] = 12; p[mb2Rel] = 5; e.reset (make (p));
+        auto h = sine (300, 0.1, 48000), Rh = h; run (*e, p, h, Rh);
+        CHECK (db (rmsOf (h, 40000, 48000)) > db (0.1 / std::sqrt (2.0)) + 8.0, "dynamic phase band gain applies (%.1f dB)", db (rmsOf (h, 40000, 48000)));
+    }
     // 2) band compression is confined to its band
     {
         Params p; p[mbEnable] = 1; p[mbBands] = 3;
