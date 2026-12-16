@@ -1,0 +1,54 @@
+name: sub-swell
+on:
+  push:
+    paths: ['plugins/sub-swell/**', '.github/workflows/sub-swell.yml']
+  pull_request:
+    paths: ['plugins/sub-swell/**', '.github/workflows/sub-swell.yml']
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Engine tests (no JUCE)
+        run: |
+          cmake -S plugins/sub-swell -B build-tests -DSS_BUILD_TESTS=ON -DSS_TESTS_ONLY=ON
+          cmake --build build-tests --config Release
+          ctest --test-dir build-tests -C Release --output-on-failure
+      - name: Configure
+        run: cmake -S plugins/sub-swell -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Locate VST3
+        shell: bash
+        run: |
+          p=$(find build -type d -name "Sub Swell.vst3" | head -1)
+          echo "VST3_PATH=$p" >> "$GITHUB_ENV"
+          test -n "$p"
+      - name: Download pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+      - name: pluginval (strictness 5)
+        shell: bash
+        run: ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process --output-dir pluginval-logs "$VST3_PATH"
+      - name: Install Inno Setup and build installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVst3Dir=$env:GITHUB_WORKSPACE\$env:VST3_PATH" plugins\sub-swell\installer\SubSwell.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SubSwell-vst3
+          path: ${{ env.VST3_PATH }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SubSwell-installer
+          path: plugins/sub-swell/installer/Output/*.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pluginval-logs
+          path: pluginval-logs
