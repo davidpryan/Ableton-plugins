@@ -4,7 +4,7 @@ A VST3 effect for vocals: a formant shifter feeding a lush reverb, controlled ma
 
 ## Install (Windows, Ableton Live Standard)
 
-1. Run `FormantSpace-1.0.0-Setup.exe`. It installs `FormantSpace.vst3` to `C:\Program Files\Common Files\VST3`. To install by hand, copy the bundle there.
+1. Run `FormantSpace-1.0.0-Setup.exe`. It installs `Formant Space.vst3` to `C:\Program Files\Common Files\VST3`. To install by hand, copy the bundle there.
 2. In Live, open Preferences > Plug-ins and turn on **Use VST3 System Folders**.
 3. Click **Rescan** (hold Alt/Option while clicking for a full rescan if the plugin does not appear).
 4. Find it under Plug-ins > VST3 > Formant Space. Put it on a vocal track or a return.
@@ -18,7 +18,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --target FormantSpace
 ```
 
-Output: `build/FormantSpace_artefacts/Release/VST3/FormantSpace.vst3`.
+Output: `build/FormantSpace_artefacts/Release/VST3/Formant Space.vst3`.
 Installer: compile `installer/FormantSpace.iss` with Inno Setup after building.
 CI (`.github/workflows/build.yml`) builds on Windows and Linux and runs pluginval at strictness level 5.
 

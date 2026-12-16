@@ -32,12 +32,12 @@ jobs:
         run: cmake -S plugins/formant-space -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build --config Release --target FormantSpace --parallel
+        run: cmake --build build --config Release --target FormantSpace_VST3 --parallel
 
       - name: Locate VST3
         shell: bash
         run: |
-          P=$(find build -type d -name FormantSpace.vst3 | head -n 1)
+          P=$(find build -type d -name "Formant Space.vst3" | head -n 1)
           echo "VST3_PATH=$P" >> "$GITHUB_ENV"
           echo "Found: $P"
           test -n "$P"
