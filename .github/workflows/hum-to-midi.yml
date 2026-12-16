@@ -1,0 +1,173 @@
+name: Hum to MIDI
+
+on:
+  push:
+    paths: ['plugins/hum-to-midi/**', '.github/workflows/hum-to-midi.yml']
+  pull_request:
+    paths: ['plugins/hum-to-midi/**', '.github/workflows/hum-to-midi.yml']
+  workflow_dispatch:
+
+env:
+  PLUGIN_NAME: Hum to MIDI
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxinerama-dev libxrandr-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -S plugins/hum-to-midi -B build-htm -DCMAKE_BUILD_TYPE=Release -DHTM_BUILD_TESTS=ON
+
+      - name: Build plug-in, standalone and engine tests
+        run: cmake --build build-htm --config Release --target HumToMidi_VST3 HumToMidi_Standalone htm_engine_test --parallel
+
+      - name: Engine tests (pitch tracking, scale lock, bends, CC, chords, syllables, beatbox, training, MIDI file, fuzz)
+        shell: bash
+        run: |
+          T=$(find build-htm -type f \( -name htm_engine_test -o -name htm_engine_test.exe \) | head -n 1)
+          "$T"
+
+      - name: Locate VST3 and standalone
+        shell: bash
+        run: |
+          P=$(find build-htm -type d -name "$PLUGIN_NAME.vst3" | head -n 1)
+          echo "VST3_PATH=$P" >> "$GITHUB_ENV"
+          echo "Found: $P"
+          test -n "$P"
+          S=$(find build-htm -type f \( -name "$PLUGIN_NAME.exe" -o -name "$PLUGIN_NAME" \) -path "*Standalone*" | head -n 1)
+          echo "STANDALONE_PATH=$S" >> "$GITHUB_ENV"
+          echo "Standalone: $S"
+
+      - name: Download pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+
+      - name: Download pluginval (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip -o pluginval.zip
+          unzip pluginval.zip -d pluginval
+          chmod +x pluginval/pluginval
+
+      - name: pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./pluginval/pluginval.exe --strictness-level 8 --validate-in-process --timeout-ms 300000 "$env:VST3_PATH"
+
+      - name: pluginval (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ./pluginval/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 "$VST3_PATH"
+
+      - name: Build installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: plugins/hum-to-midi
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVst3Dir=$env:GITHUB_WORKSPACE\$env:VST3_PATH" "/DStandaloneExe=$env:GITHUB_WORKSPACE\$env:STANDALONE_PATH" installer\HumToMidi.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: HumToMidi-Windows-installer
+          path: plugins/hum-to-midi/installer/Output/*.exe
+          if-no-files-found: error
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: HumToMidi-${{ runner.os }}-vst3
+          path: ${{ env.VST3_PATH }}
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    env:
+      VST3: build-mac/HumToMidi_artefacts/Release/VST3/Hum to MIDI.vst3
+      AU: build-mac/HumToMidi_artefacts/Release/AU/Hum to MIDI.component
+      APP: build-mac/HumToMidi_artefacts/Release/Standalone/Hum to MIDI.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (universal arm64 + x86_64)
+        run: |
+          cmake -S plugins/hum-to-midi -B build-mac -G Xcode \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 \
+            -DHTM_BUILD_TESTS=ON
+
+      - name: Build VST3, AU, standalone and engine tests
+        run: cmake --build build-mac --config Release --target HumToMidi_VST3 HumToMidi_AU HumToMidi_Standalone htm_engine_test -- -quiet
+
+      - name: Engine tests
+        run: ./build-mac/Release/htm_engine_test
+
+      - name: Check universal binaries and ad-hoc sign
+        run: |
+          for B in "$VST3" "$AU" "$APP"; do
+            lipo -info "$B/Contents/MacOS/$PLUGIN_NAME"
+            lipo "$B/Contents/MacOS/$PLUGIN_NAME" -verify_arch arm64 x86_64
+            codesign --force --deep --sign - "$B"
+          done
+
+      - name: Download pluginval
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip -o pluginval.zip
+          unzip -q pluginval.zip -d pluginval
+
+      - name: pluginval (VST3)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 "$VST3"
+
+      - name: Install AU and run auval
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$AU" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i olau || true
+          auval -strict -v aumf Hmid Olau
+
+      - name: pluginval (AU)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 ~/Library/Audio/Plug-Ins/Components/"$PLUGIN_NAME.component"
+
+      - name: Build macOS installer (.pkg)
+        run: |
+          ROOT=$(mktemp -d)
+          mkdir -p "$ROOT/vst3" "$ROOT/au" "$ROOT/app"
+          cp -R "$VST3" "$ROOT/vst3/"
+          cp -R "$AU" "$ROOT/au/"
+          cp -R "$APP" "$ROOT/app/"
+          pkgbuild --root "$ROOT/vst3" --identifier com.olaudio.humtomidi.vst3 --version 1.0.0 \
+            --install-location /Library/Audio/Plug-Ins/VST3 HTM-VST3.pkg
+          pkgbuild --root "$ROOT/au" --identifier com.olaudio.humtomidi.au --version 1.0.0 \
+            --install-location /Library/Audio/Plug-Ins/Components HTM-AU.pkg
+          pkgbuild --root "$ROOT/app" --identifier com.olaudio.humtomidi.app --version 1.0.0 \
+            --install-location /Applications HTM-App.pkg
+          productbuild --package HTM-VST3.pkg --package HTM-AU.pkg --package HTM-App.pkg HumToMidi-1.0.0-macOS.pkg
+          mkdir -p mac-out
+          mv HumToMidi-1.0.0-macOS.pkg mac-out/
+          (cd build-mac/HumToMidi_artefacts/Release && zip -qry "$GITHUB_WORKSPACE/mac-out/HumToMidi-macOS-VST3-AU-App.zip" "VST3/$PLUGIN_NAME.vst3" "AU/$PLUGIN_NAME.component" "Standalone/$PLUGIN_NAME.app")
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@v4
+        with:
+          name: HumToMidi-macOS-universal
+          path: mac-out/*
+          if-no-files-found: error
