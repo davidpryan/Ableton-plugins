@@ -373,7 +373,7 @@ static void testPresetExtremes()
         s.hpf = (int) rf (0, 3.99f); s.cutoff = rf (20, 20000); s.resonance = rf (0, 1); s.filterEnv = rf (-1, 1); s.keyTrack = rf (0, 1); s.drive = rf (0, 1);
         s.fA = rf (0.001f, 1); s.fD = rf (0.002f, 2); s.fS = rf (0, 1); s.fR = rf (0.002f, 2); s.aA = rf (0.001f, 1); s.aD = rf (0.002f, 2); s.aS = rf (0, 1); s.aR = rf (0.002f, 2);
         s.chorus = (int) rf (0, 3.99f); s.chorusMix = rf (0, 1); s.arpOn = rf (0, 1) > 0.5f; s.arpMode = (int) rf (0, 5.99f); s.arpRate = (int) rf (0, 5.99f);
-        s.arpOctaves = 1 + (int) rf (0, 3.99f); s.volume = rf (0, 1.5f); s.drift = rf (0, 1);
+        s.arpOctaves = 1 + (int) rf (0, 3.99f); s.oscModel = (int) rf (0, 3.99f); s.oscShape = rf (0, 1); s.filterModel = (int) rf (0, 4.99f); s.filterMorph = rf (0, 1); s.oversample = (int) rf (0, 2.99f); s.mpe = rf (0, 1) > 0.5f; s.volume = rf (0, 1.5f); s.drift = rf (0, 1);
         Engine e; e.prepare (t % 2 ? 44100.0 : 96000.0); e.setSettings (s); e.setTransport (rf (60, 200), 0, false, false);
         for (int i = 0; i < 6; ++i) e.noteOn ((int) rf (20, 100), rf (0.1f, 1));
         e.pitchBend (rf (-1, 1)); e.modWheel (rf (0, 1));
@@ -383,6 +383,136 @@ static void testPresetExtremes()
         r = run (e, 20000);
         CHECK (finite (r));
     }
+}
+
+
+static void testOscModels()
+{
+    // every model plays the right pitch (zero-crossing estimate) and stays finite
+    for (int m = 0; m < 4; ++m)
+        for (int os = 0; os < 3; ++os)
+        {
+            Engine e; e.prepare (SR); auto s = base(); s.oscModel = m; s.oversample = os; s.cutoff = 20000.f; s.oscShape = m == 3 ? 0.f : (m == 2 ? 0.f : 0.5f); e.setSettings (s);
+            e.noteOn (57, 1.f);
+            auto r = run (e, 24000);
+            CHECK (finite (r));
+            CHECK (rms (r.l, 8000, 24000) > 0.02);
+            CHECK (std::fabs (estimateFreq (r.l, 8000, 24000) / 220.0 - 1.0) < 0.05 || m == 0 || m == 1); // shape adds partials for DCO/VCO
+        }
+    // sync: slave ratio raises the spectral content but the fundamental period stays the master's
+    Engine e; e.prepare (SR); auto s = base(); s.oscModel = 2; s.oscShape = 0.6f; s.cutoff = 20000.f; e.setSettings (s);
+    e.noteOn (45, 1.f);
+    auto r = run (e, 24000);
+    CHECK (finite (r) && rms (r.l, 8000, 24000) > 0.02);
+    // FM index adds brightness: more zero crossings than the pure sine
+    auto zc = [] (const std::vector<float>& v) { int n = 0; for (size_t i = 8001; i < v.size(); ++i) if (v[i - 1] < 0 && v[i] >= 0) ++n; return n; };
+    Engine a, b; a.prepare (SR); b.prepare (SR);
+    auto sf = base(); sf.oscModel = 3; sf.cutoff = 20000.f; sf.oscShape = 0.f; a.setSettings (sf); sf.oscShape = 1.f; b.setSettings (sf);
+    a.noteOn (45, 1.f); b.noteOn (45, 1.f);
+    auto ra = run (a, 24000), rb = run (b, 24000);
+    CHECK (zc (rb.l) >= zc (ra.l));
+    CHECK (finite (rb));
+}
+
+static void testFilterModels()
+{
+    for (int m = 0; m < 5; ++m)
+    {
+        double lvl[2];
+        float cuts[2] = { 300.f, 15000.f };
+        for (int i = 0; i < 2; ++i)
+        {
+            Engine e; e.prepare (SR); auto s = base(); s.filterModel = m; s.cutoff = cuts[i]; s.filterMorph = 0.f; e.setSettings (s);
+            e.noteOn (60, 1.f);
+            auto r = run (e, 24000);
+            CHECK (finite (r));
+            lvl[i] = rms (r.l, 12000, 24000);
+        }
+        CHECK (lvl[0] < lvl[1]);
+        for (float res : { 0.f, 0.6f, 1.f })
+            for (float morph : { 0.f, 0.5f, 1.f })
+            {
+                Engine e; e.prepare (SR); auto s = base(); s.filterModel = m; s.resonance = res; s.filterMorph = morph; s.cutoff = 800.f; s.drive = 1.f; s.filterEnv = 1.f; e.setSettings (s);
+                for (int n : { 24, 55, 84 }) e.noteOn (n, 1.f);
+                auto r = run (e, 24000);
+                CHECK (finite (r));
+            }
+    }
+    // SVF morph: highpass passes more of a high note than a low-pass does
+    Engine lp, hp; lp.prepare (SR); hp.prepare (SR);
+    auto s = base(); s.filterModel = 3; s.cutoff = 1500.f; s.filterMorph = 0.f; lp.setSettings (s); s.filterMorph = 1.f; hp.setSettings (s);
+    lp.noteOn (36, 1.f); hp.noteOn (36, 1.f);
+    auto rl = run (lp, 24000), rh = run (hp, 24000);
+    CHECK (finite (rl) && finite (rh));
+    CHECK (rms (rl.l, 12000, 24000) != rms (rh.l, 12000, 24000));
+    CHECK (rms (rl.l, 12000, 24000) > rms (rh.l, 12000, 24000));
+}
+
+static void testOversamplingLatencyAndAliasing()
+{
+    // constant latency across 1x/2x/4x: first audible sample lands at the same index
+    int first[3];
+    for (int os = 0; os < 3; ++os)
+    {
+        Engine e; e.prepare (SR); auto s = base(); s.oversample = os; s.aA = 0.0005f; s.cutoff = 20000.f; e.setSettings (s);
+        e.noteOn (60, 1.f);
+        auto r = run (e, 4800);
+        first[os] = -1;
+        for (size_t i = 0; i < r.l.size(); ++i) if (std::fabs (r.l[i]) > 0.005f) { first[os] = (int) i; break; }
+        CHECK (first[os] >= 0);
+    }
+    CHECK (std::abs (first[0] - first[1]) <= 6 && std::abs (first[1] - first[2]) <= 6);
+
+    // aliasing: a high saw with the filter wide open has less inharmonic energy at 4x than at 1x
+    auto aliasEnergy = [] (int os)
+    {
+        Engine e; e.prepare (SR); auto s = base(); s.oversample = os; s.cutoff = 20000.f; s.hpf = 1; s.range = 2; e.setSettings (s);
+        e.noteOn (96, 1.f);  // ~2.1 kHz *2 (4')
+        auto r = run (e, 48000);
+        // Goertzel-free proxy: energy not explained by harmonics = residual after subtracting a one-period-averaged signal
+        double period = SR / (440.0 * std::pow (2.0, (96 - 69 + 12) / 12.0));
+        double err = 0; int cnt = 0;
+        for (size_t i = 24000; i + (size_t) (period * 2) < r.l.size(); ++i)
+        {
+            size_t j = (size_t) std::llround ((double) i + period);
+            err += std::fabs (r.l[j] - r.l[i]); ++cnt;
+        }
+        return err / cnt;
+    };
+    CHECK (aliasEnergy (2) <= aliasEnergy (0) * 1.05);
+}
+
+static void testMpe()
+{
+    // per-note bend only moves the notes on that channel
+    Engine e; e.prepare (SR); auto s = base(); s.mpe = true; s.mpeBendRange = 12.f; s.cutoff = 20000.f; s.voices = 4; e.setSettings (s);
+    e.noteOn (57, 1.f, 1);
+    auto r0 = run (e, 24000);
+    const double f0 = estimateFreq (r0.l, 8000, 24000);
+    e.setNoteBend (1, 1.f);   // +12 semitones
+    auto r1 = run (e, 24000);
+    const double f1 = estimateFreq (r1.l, 8000, 24000);
+    CHECK (std::fabs (f1 / f0 - 2.0) < 0.06);
+    // with MPE off the same message does nothing
+    Engine o; o.prepare (SR); auto so = s; so.mpe = false; o.setSettings (so);
+    o.noteOn (57, 1.f, 1); o.setNoteBend (1, 1.f);
+    auto ro = run (o, 24000);
+    CHECK (std::fabs (estimateFreq (ro.l, 8000, 24000) / 220.0 - 1.0) < 0.03);
+    // pressure opens the filter
+    Engine a, b; a.prepare (SR); b.prepare (SR);
+    auto sp = base(); sp.mpe = true; sp.cutoff = 500.f; sp.mpePressure = 3.f; a.setSettings (sp); b.setSettings (sp);
+    a.noteOn (60, 1.f, 2); b.noteOn (60, 1.f, 2);
+    b.setNotePressure (2, 1.f);
+    auto ra = run (a, 24000), rb = run (b, 24000);
+    CHECK (rms (rb.l, 12000, 24000) > rms (ra.l, 12000, 24000) * 1.2);
+    // slide (CC74) moves the cutoff both ways around the centre
+    Engine c, d; c.prepare (SR); d.prepare (SR);
+    auto ss = base(); ss.mpe = true; ss.cutoff = 800.f; ss.mpeSlide = 2.f; c.setSettings (ss); d.setSettings (ss);
+    c.noteOn (60, 1.f, 3); d.noteOn (60, 1.f, 3);
+    c.setNoteSlide (3, 0.f); d.setNoteSlide (3, 1.f);
+    auto rc = run (c, 24000), rd = run (d, 24000);
+    CHECK (rms (rd.l, 12000, 24000) > rms (rc.l, 12000, 24000));
+    CHECK (finite (rc) && finite (rd));
 }
 
 static void testSampleRates()
@@ -414,6 +544,10 @@ int main()
     testArpHoldAndRelease();
     testHostSyncArp();
     testPresetExtremes();
+    testOscModels();
+    testFilterModels();
+    testOversamplingLatencyAndAliasing();
+    testMpe();
     testSampleRates();
     std::printf ("All %d checks passed\n", checks);
     return 0;

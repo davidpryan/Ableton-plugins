@@ -8,23 +8,93 @@ static inline float flush (float v) { return (std::fabs (v) < 1e-20f) ? 0.f : v;
 static constexpr int kSub = 8; // control-rate block (samples)
 
 // ------------------------------------------------------------------------------------------------
-float Engine::Ladder::process (float x, float g, float k, float drive)
+static float ladderN (float* s, int N, float x, float g, float k, float drive, bool asym)
 {
-    const float G = g / (1.f + g), G2 = G * G, G4 = G2 * G2, beta = 1.f / (1.f + g);
-    const float S = beta * (G * G2 * s[0] + G2 * s[1] + G * s[2] + s[3]);
-    float u = (x - k * S) / (1.f + k * G4);
+    const float G = g / (1.f + g), beta = 1.f / (1.f + g);
+    float pw[4] = { 1.f, G, G * G, G * G * G };
+    float S = 0.f;
+    for (int i = 0; i < N; ++i) S += pw[N - 1 - i] * s[i];
+    S *= beta;
+    const float GN = pw[N - 1] * G;
+    float u = (x - k * S) / (1.f + k * GN);
     const float d = 1.f + drive * 3.f;
-    u = std::tanh (u * d) / d;
+    u = asym ? (std::tanh (u * d + 0.2f) - std::tanh (0.2f)) / d : std::tanh (u * d) / d;
     float in = u;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < N; ++i)
     {
         const float v = (in - s[i]) * G;
         const float y = v + s[i];
         s[i] = flush (y + v);
         in = y;
     }
-    if (! std::isfinite (in)) { reset(); return 0.f; }
     return in;
+}
+
+float Engine::Filt::process (float x, float g, float res, float drive, int model, float morph)
+{
+    float out = 0.f;
+    switch ((FilterModel) model)
+    {
+        case FilterModel::Ladder24: out = ladderN (s, 4, x, g, res * 4.1f, drive, false); break;
+        case FilterModel::Diode18:  out = ladderN (s, 3, x, g, res * 8.2f, drive, true) * 1.15f; break;
+        case FilterModel::OTA12:    out = ladderN (s, 2, x, g, res * 3.6f, drive, false); break;
+        case FilterModel::SVF:
+        case FilterModel::MS20:
+        {
+            const bool ms = model == (int) FilterModel::MS20;
+            const float d = 1.f + drive * 3.f + (ms ? 1.5f : 0.f);
+            if (ms)
+            {
+                // gentle high-pass in front, as in the MS-20 style filter
+                const float g0 = std::min (g * 0.3f, 0.012f), a = g0 / (1.f + g0);
+                const float v = (x - hpState) * a;
+                hpState = flush (hpState + 2.f * v);
+                x = x - (hpState - v);
+            }
+            x = std::tanh (x * d) / d;
+            const float k = ms ? std::max (0.02f, 2.f - 2.f * res) : 2.f - 2.f * res * 0.97f;
+            const float a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+            const float v3 = x - ic2;
+            float v1 = a1 * ic1 + a2 * v3;
+            const float v2 = ic2 + a2 * ic1 + a3 * v3;
+            if (ms) v1 = std::tanh (v1 * 1.5f) / 1.5f;
+            ic1 = flush (2.f * v1 - ic1); ic2 = flush (2.f * v2 - ic2);
+            const float lp = v2, bp = v1 * std::min (k, 1.f) * 1.4f, hp = x - k * v1 - v2;
+            if (model == (int) FilterModel::MS20) out = lp * 1.2f;
+            else if (morph < 0.5f) out = lp + (bp - lp) * (morph * 2.f);
+            else out = bp + (hp - bp) * ((morph - 0.5f) * 2.f);
+            break;
+        }
+    }
+    if (! std::isfinite (out)) { reset(); return 0.f; }
+    return out;
+}
+
+bool Engine::HalfBand::push (float x, float& out)
+{
+    // 33-tap windowed-sinc half-band low-pass (cut-off fs/4), computed once
+    static const std::array<float, 33> h = []
+    {
+        std::array<float, 33> t {};
+        double sum = 0.0;
+        for (int i = 0; i < 33; ++i)
+        {
+            const int k = i - 16;
+            const double sinc = k == 0 ? 0.5 : std::sin (kPi * k / 2.0) / (kPi * k);
+            const double w = 0.42 - 0.5 * std::cos (2.0 * kPi * i / 32.0) + 0.08 * std::cos (4.0 * kPi * i / 32.0);
+            t[(size_t) i] = (float) (sinc * w); sum += t[(size_t) i];
+        }
+        for (auto& v : t) v = (float) (v / sum);
+        return t;
+    }();
+    buf[pos] = x;
+    pos = (pos + 1) & 63;
+    phase = ! phase;
+    if (! phase) return false;
+    float acc = 0.f;
+    for (int i = 0; i < 33; ++i) acc += h[(size_t) i] * buf[(pos - 1 - i) & 63];
+    out = acc;
+    return true;
 }
 
 void Engine::Biquad::setHighPass (double sr, double fc, double q)
@@ -85,6 +155,11 @@ void Engine::reset()
     monoStack.clear(); pedalHeld.clear(); keysDown.clear(); arpHeld.clear(); arpSeq.clear(); arpSounding.clear();
     arpRunning = false; arpGateOpen = false; arpLatched = false; lastArpOn = st.arpOn; lastArpHold = st.arpHold;
     sustainDown = false; bend = 0.f; wheel = 0.f;
+    for (int i = 0; i < 16; ++i) { chBend[i] = 0.f; chPress[i] = 0.f; chSlide[i] = 0.5f; }
+    for (auto& hb : hbA) hb.reset();
+    for (auto& hb : hbB) hb.reset();
+    for (auto& d : delayBuf) for (auto& v : d) v = 0.f;
+    delayPos = 0; lastOs = -1;
     cutoffSm = st.cutoff; resSm = st.resonance; volSm = st.volume;
     hpfL.reset(); hpfCurrent = -1; lfoPhase = 0.f; lfoValue = 0.f; shValue = 0.f;
     chorus.clear(); peak = 0.f; ageCounter = 0;
@@ -125,12 +200,22 @@ void Engine::sustainPedal (bool down)
     }
 }
 
-void Engine::noteOn (int note, float vel)
+void Engine::noteOn (int note, float vel, int channel)
 {
     vel = clampf (vel, 0.f, 1.f);
     if (vel <= 0.f) { noteOff (note); return; }
+    pendingChannel = channel < 0 ? 0 : (channel > 15 ? 15 : channel);
+    if (st.mpe && pendingChannel > 0)
+    {
+        chPress[pendingChannel] = 0.f;      // fresh note: expression starts from rest
+    }
     userNoteOn (note, vel);
+    pendingChannel = 0;
 }
+
+void Engine::setNoteBend (int ch, float v) { if (ch >= 0 && ch < 16) chBend[ch] = clampf (v, -1.f, 1.f); }
+void Engine::setNotePressure (int ch, float v) { if (ch >= 0 && ch < 16) chPress[ch] = clampf (v, 0.f, 1.f); }
+void Engine::setNoteSlide (int ch, float v) { if (ch >= 0 && ch < 16) chSlide[ch] = clampf (v, 0.f, 1.f); }
 
 void Engine::noteOff (int note) { userNoteOff (note); }
 
@@ -260,9 +345,10 @@ void Engine::startVoice (Voice& v, int note, float vel, bool retrigger, float de
     const bool fresh = ! v.active;
     v.note = note; v.vel = vel; v.age = ++ageCounter;
     v.gate = true; v.active = true; v.detuneCents = detune; v.pan = pan;
+    v.channel = st.mpe && st.mode == (int) PlayMode::Poly ? pendingChannel : 0;
     if (fresh)
     {
-        v.ladder.reset(); v.fEnv.kill(); v.aEnv.kill(); v.hpState = 0.f;
+        v.filt.reset(); v.fEnv.kill(); v.aEnv.kill(); v.hpState = 0.f; v.phase2 = 0.0;
         v.phase = (double) (rnd() >> 8) / 16777216.0;
         v.driftNow = v.driftTarget = 0.f;
     }
@@ -545,7 +631,18 @@ void Engine::processChorus (float& l, float& r)
 void Engine::render (float* left, float* right, int n)
 {
     updateHpf();
-    const float nyq = (float) (sr * 0.45);
+    const int osIdx = std::max (0, std::min (st.oversample, 2));
+    const int os = 1 << osIdx;
+    if (osIdx != lastOs)
+    {
+        for (auto& hb : hbA) hb.reset();
+        for (auto& hb : hbB) hb.reset();
+        for (auto& d : delayBuf) for (auto& v : d) v = 0.f;
+        lastOs = osIdx;
+    }
+    const int alignDelay = osIdx == 0 ? kLatencySamples : (osIdx == 1 ? kLatencySamples - 8 : 0);
+    const double srO = sr * os;
+    const float nyqO = (float) (srO * 0.45);
 
     int pos = 0;
     while (pos < n)
@@ -561,25 +658,25 @@ void Engine::render (float* left, float* right, int n)
         cutoffSm += (st.cutoff - cutoffSm) * 0.2f;
         resSm += (st.resonance - resSm) * 0.2f;
         volSm += (st.volume - volSm) * 0.1f;
-        const float lfoRaw = lfoStep ((double) st.lfoRate * sub / sr);
-        lfoValue = lfoRaw;
+        lfoValue = lfoStep ((double) st.lfoRate * sub / sr);
 
-        // per-voice setup (control rate)
         const float cFA = envCoef (st.fA / 1.47f, sr), cFD = envCoef (st.fD / 4.6f, sr), cFR = envCoef (st.fR / 4.6f, sr);
         const float aAt = st.gateMode ? 0.002f : st.aA, aDt = st.gateMode ? 0.01f : st.aD, aRt = st.gateMode ? 0.006f : st.aR;
         const float aSus = st.gateMode ? 1.f : st.aS;
         const float cAA = envCoef (aAt / 1.47f, sr), cAD = envCoef (aDt / 4.6f, sr), cAR = envCoef (aRt / 4.6f, sr);
-        const float k = clampf (resSm, 0.f, 1.f) * 4.1f;
-        const float resComp = 1.f + resSm * 0.5f;
+        const float res = clampf (resSm, 0.f, 1.f);
+        const bool ladderModel = st.filterModel <= (int) FilterModel::OTA12;
+        const float resComp = ladderModel ? 1.f + res * 0.5f : 1.f;
         const float octShift = (st.range == 0) ? -12.f : (st.range == 2 ? 12.f : 0.f);
+        const int model = std::max (0, std::min (st.oscModel, 3));
+        const float shape = clampf (st.oscShape, 0.f, 1.f);
 
-        float vl[kSub] = {}, vr[kSub] = {};
+        float vl[kSub * 4] = {}, vr[kSub * 4] = {};
         for (size_t vi = 0; vi < voice.size(); ++vi)
         {
             Voice& v = voice[vi];
             if (! v.active) continue;
 
-            // glide
             if (st.glide > 0.001f)
             {
                 const float a = 1.f - std::exp (-4.f * (float) sub / (st.glide * (float) sr));
@@ -587,66 +684,128 @@ void Engine::render (float* left, float* right, int n)
             }
             else v.curSemis = (float) v.note;
 
-            // drift: slow random walk
             if (((ageCounter + vi * 7 + (uint64_t) pos) & 0x3ff) == 0) v.driftTarget = rndBi();
             v.driftNow += (v.driftTarget - v.driftNow) * 0.002f;
-            const float driftCents = (v.driftNow * 6.f + v.driftOffset) * st.drift;
+            const float driftCents = (v.driftNow * 6.f + v.driftOffset) * st.drift * (model == (int) OscModel::VCO ? 2.5f : 1.f);
 
             v.lfoFade = std::min (1.f, v.lfoFade + v.lfoFadeInc * (float) sub);
             const float lfoV = lfoValue * v.lfoFade;
             const float vibSemis = lfoV * (st.lfoPitch + wheel * 0.8f);
+            const int ch = st.mpe ? v.channel : 0;
+            const float mpeBend = (st.mpe && ch > 0) ? chBend[ch] * st.mpeBendRange : 0.f;
+            const float mpePress = (st.mpe && ch > 0) ? chPress[ch] * st.mpePressure : 0.f;
+            const float mpeSlide = (st.mpe && ch > 0) ? (chSlide[ch] - 0.5f) * 2.f * st.mpeSlide : 0.f;
             const float semis = v.curSemis + octShift + st.tuneCents * 0.01f + (v.detuneCents + driftCents) * 0.01f
-                                + bend * st.bendRange + vibSemis;
+                                + bend * st.bendRange + mpeBend + vibSemis;
             const double freq = 440.0 * std::pow (2.0, ((double) semis - 69.0) / 12.0);
-            const double inc = std::min (0.45, freq / sr);
+            const double inc = std::min (0.45, freq / srO);
+            const double ratio = model == (int) OscModel::Sync ? std::pow (2.0, (double) shape * 3.0) : (model == (int) OscModel::DCO ? 1.0052 : 1.0);
+            const double inc2 = std::min (0.45, inc * ratio);
 
             const float pw = clampf (st.pulseWidth + lfoV * st.pwmDepth * 0.42f, 0.05f, 0.95f);
 
-            // filter coefficients (control rate, using envelope value at start of block)
             float oct = st.filterEnv * v.fEnv.v * 5.f
                       + (st.lfoFilter + wheel * 1.0f) * lfoV
                       + st.keyTrack * ((float) v.note - 60.f) / 12.f
-                      + st.velFilter * (v.vel - 0.5f) * 3.f;
+                      + st.velFilter * (v.vel - 0.5f) * 3.f
+                      + mpePress + mpeSlide;
             float fc = cutoffSm * std::exp2 (oct);
-            fc = clampf (fc, 20.f, std::min (20000.f, nyq));
-            const float g = (float) std::tan (kPi * (double) fc / sr);
+            fc = clampf (fc, 20.f, std::min (20000.f, nyqO));
+            const float g = (float) std::tan (kPi * (double) fc / srO);
 
             const float velGain = 1.f - st.velAmp + st.velAmp * v.vel;
             const float trem = 1.f - st.lfoAmp * (0.5f + 0.5f * lfoV);
             const float gl = std::cos ((v.pan + 1.f) * (float) kPi * 0.25f) * 1.4142f;
             const float gr = std::sin ((v.pan + 1.f) * (float) kPi * 0.25f) * 1.4142f;
+            const float fmIndex = shape * 5.f;
 
             for (int i = 0; i < sub; ++i)
             {
                 updateEnv (v.fEnv, cFA, cFD, st.fS, cFR);
                 updateEnv (v.aEnv, cAA, cAD, aSus, cAR);
+                const float ampNow = v.aEnv.v * velGain * trem * 1.6f;
+                float acc = 0.f;
 
-                const double p = v.phase;
-                float s = 0.f;
-                if (st.saw > 0.001f)
-                    s += st.saw * (float) (2.0 * p - 1.0 - polyBlep (p, inc));
-                if (st.pulse > 0.001f)
+                for (int o = 0; o < os; ++o)
                 {
-                    double q = p - pw; if (q < 0.0) q += 1.0;
-                    float pu = p < pw ? 1.f : -1.f;
-                    pu += polyBlep (p, inc) - polyBlep (q, inc);
-                    s += st.pulse * pu;
+                    const double p = v.phase;
+                    float s = 0.f;
+                    switch ((OscModel) model)
+                    {
+                        case OscModel::DCO:
+                        case OscModel::VCO:
+                        {
+                            if (st.saw > 0.001f)
+                            {
+                                float sw = (float) (2.0 * p - 1.0 - polyBlep (p, inc));
+                                if (model == (int) OscModel::VCO) sw = sw - 0.18f * sw * sw * sw;   // analog slope curvature
+                                s += st.saw * sw;
+                            }
+                            if (st.pulse > 0.001f)
+                            {
+                                double q = p - pw; if (q < 0.0) q += 1.0;
+                                float pu = p < pw ? 1.f : -1.f;
+                                pu += polyBlep (p, inc) - polyBlep (q, inc);
+                                s += st.pulse * pu;
+                            }
+                            if (model == (int) OscModel::DCO && shape > 0.001f)
+                            {
+                                const double p2 = v.phase2;
+                                s += shape * 0.7f * (float) (2.0 * p2 - 1.0 - polyBlep (p2, inc2));
+                            }
+                            else if (model == (int) OscModel::VCO && shape > 0.001f)
+                                s += shape * 0.9f * (float) (4.0 * std::fabs (p - 0.5) - 1.0);
+                            break;
+                        }
+                        case OscModel::Sync:
+                        {
+                            const double p2 = v.phase2;
+                            if (st.saw > 0.001f) s += st.saw * (float) (2.0 * p2 - 1.0 - polyBlep (p2, inc2));
+                            if (st.pulse > 0.001f)
+                            {
+                                double q = p2 - pw; if (q < 0.0) q += 1.0;
+                                float pu = p2 < pw ? 1.f : -1.f;
+                                pu += polyBlep (p2, inc2) - polyBlep (q, inc2);
+                                s += st.pulse * pu;
+                            }
+                            break;
+                        }
+                        case OscModel::DigitalFM:
+                        {
+                            const float mod = std::sin (2.f * (float) kPi * (float) v.phase2);
+                            if (st.saw > 0.001f) s += st.saw * 1.2f * std::sin (2.f * (float) kPi * (float) p + fmIndex * mod);
+                            if (st.pulse > 0.001f)
+                            {
+                                double q = p - pw; if (q < 0.0) q += 1.0;
+                                float pu = p < pw ? 1.f : -1.f;
+                                pu += polyBlep (p, inc) - polyBlep (q, inc);
+                                s += st.pulse * pu;
+                            }
+                            break;
+                        }
+                    }
+                    if (st.sub > 0.001f)
+                    {
+                        const float sg = v.subState ? 1.f : -1.f;
+                        s += st.sub * (sg + (p < 0.5 ? sg : -sg) * polyBlep (p, inc));
+                    }
+                    if (st.noise > 0.001f) s += st.noise * rndBi();
+
+                    v.phase += inc;
+                    bool wrapped = false;
+                    if (v.phase >= 1.0) { v.phase -= 1.0; v.subState = ! v.subState; wrapped = true; }
+                    v.phase2 += (model == (int) OscModel::DigitalFM ? inc : inc2);
+                    if (v.phase2 >= 1.0) v.phase2 -= 1.0;
+                    if (wrapped && model == (int) OscModel::Sync) v.phase2 = (v.phase / inc) * inc2;
+
+                    acc += v.filt.process (s * 0.35f * resComp, g, res, st.drive, st.filterModel, st.filterMorph);
                 }
-                if (st.sub > 0.001f)
+                const float out = acc / (float) os * ampNow;
+                for (int o = 0; o < os; ++o)
                 {
-                    const float sg = v.subState ? 1.f : -1.f;
-                    const float sq = sg + (p < 0.5 ? sg : -sg) * polyBlep (p, inc);
-                    s += st.sub * sq;
+                    vl[i * os + o] += out * gl;
+                    vr[i * os + o] += out * gr;
                 }
-                if (st.noise > 0.001f) s += st.noise * rndBi();
-
-                v.phase += inc;
-                if (v.phase >= 1.0) { v.phase -= 1.0; v.subState = ! v.subState; }
-
-                const float y = v.ladder.process (s * 0.35f * resComp, g, k, st.drive);
-                const float out = y * v.aEnv.v * velGain * trem * 1.6f;
-                vl[i] += out * gl;
-                vr[i] += out * gr;
             }
             if (v.aEnv.stage == Env::Idle && ! v.gate)
             {
@@ -657,7 +816,30 @@ void Engine::render (float* left, float* right, int n)
 
         for (int i = 0; i < sub; ++i)
         {
-            float l = vl[i], r = vr[i];
+            float lr[2];
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const float* src = ch == 0 ? vl : vr;
+                float y = 0.f;
+                if (os == 1) y = src[i];
+                else if (os == 2)
+                {
+                    float o;
+                    for (int k = 0; k < 2; ++k) if (hbB[ch].push (src[i * 2 + k], o)) y = o;
+                }
+                else
+                {
+                    float o, m;
+                    for (int k = 0; k < 4; ++k)
+                        if (hbA[ch].push (src[i * 4 + k], m))
+                            if (hbB[ch].push (m, o)) y = o;
+                }
+                // fixed-latency alignment
+                delayBuf[ch][delayPos & 31] = y;
+                lr[ch] = delayBuf[ch][(delayPos - alignDelay) & 31];
+            }
+            ++delayPos;
+            float l = lr[0], r = lr[1];
             l = hpfL.process (0, l); r = hpfL.process (1, r);
             processChorus (l, r);
             l = std::tanh (l * volSm * 0.9f);

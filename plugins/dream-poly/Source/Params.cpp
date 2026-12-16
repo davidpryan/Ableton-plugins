@@ -91,6 +91,16 @@ Layout createLayout()
     f (l, id::arpSwing, "Arp Swing", { 0.f, 0.6f }, 0.f, [] (float v, int) { return juce::String ((int) std::round (v / 0.6f * 100.f)) + "%"; });
 
     f (l, id::volume, "Volume", { -30.f, 6.f }, -3.f, [] (float v, int) { return juce::String (v, 1) + " dB"; });
+
+    c (l, id::oscModel, "Osc Model", { "DCO", "VCO", "Sync", "Digital FM" }, 0);
+    f (l, id::oscShape, "Osc Shape", { 0.f, 1.f }, 0.f, pctText);
+    c (l, id::filterModel, "Filter Model", { "Ladder 24", "Diode 18", "OTA 12", "SVF 12", "MS-20" }, 0);
+    f (l, id::fMorph, "SVF Morph", { 0.f, 1.f }, 0.f, [] (float v, int) { return v < 0.17f ? juce::String ("LP") : (v > 0.83f ? juce::String ("HP") : (v > 0.4f && v < 0.6f ? juce::String ("BP") : juce::String ((int) std::round (v * 100.f)) + "%")); });
+    c (l, id::os, "Oversampling", { "1x", "2x", "4x" }, 1);
+    b (l, id::mpe, "MPE", false);
+    l.add (std::make_unique<API> (juce::ParameterID { id::mpeBend, 1 }, "MPE Bend Range", 1, 96, 48));
+    f (l, id::mpePress, "MPE Pressure", { 0.f, 4.f }, 1.f, [] (float v, int) { return juce::String (v, 2) + " oct"; });
+    f (l, id::mpeSlide, "MPE Slide", { 0.f, 4.f }, 1.5f, [] (float v, int) { return juce::String (v, 2) + " oct"; });
     return l;
 }
 
@@ -105,6 +115,8 @@ void Raw::attach (juce::AudioProcessorValueTreeState& a)
     fA = g (id::fA); fD = g (id::fD); fS = g (id::fS); fR = g (id::fR); aA = g (id::aA); aD = g (id::aD); aS = g (id::aS); aR = g (id::aR);
     vca = g (id::vca); velA = g (id::velA); chorus = g (id::chorus); chorusMix = g (id::chorusMix); arpOn = g (id::arpOn); arpHold = g (id::arpHold);
     arpMode = g (id::arpMode); arpRate = g (id::arpRate); arpOct = g (id::arpOct); arpGate = g (id::arpGate); arpSwing = g (id::arpSwing); volume = g (id::volume);
+    oscModel = g (id::oscModel); oscShape = g (id::oscShape); filterModel = g (id::filterModel); fMorph = g (id::fMorph); os = g (id::os);
+    mpe = g (id::mpe); mpeBend = g (id::mpeBend); mpePress = g (id::mpePress); mpeSlide = g (id::mpeSlide);
 }
 
 dream::Settings Raw::read() const
@@ -126,6 +138,8 @@ dream::Settings Raw::read() const
     s.arpOn = arpOn->load() > 0.5f; s.arpHold = arpHold->load() > 0.5f; s.arpMode = (int) arpMode->load();
     s.arpRate = (int) arpRate->load(); s.arpOctaves = (int) arpOct->load(); s.arpGate = arpGate->load(); s.arpSwing = arpSwing->load();
     s.volume = std::pow (10.f, volume->load() / 20.f);
+    s.oscModel = (int) oscModel->load(); s.oscShape = oscShape->load(); s.filterModel = (int) filterModel->load(); s.filterMorph = fMorph->load();
+    s.oversample = (int) os->load(); s.mpe = mpe->load() > 0.5f; s.mpeBendRange = mpeBend->load(); s.mpePressure = mpePress->load(); s.mpeSlide = mpeSlide->load();
     return s;
 }
 }

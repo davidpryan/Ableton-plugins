@@ -8,6 +8,7 @@ DreamPolyProcessor::DreamPolyProcessor()
     raw.attach (apvts);
     for (auto& c : ccMap) c.store (-1);
     engine.prepare (44100.0);
+    setLatencySamples (dream::Engine::kLatencySamples);
     // start on the first factory preset
     dp::applyPreset (apvts, dp::factoryPresets()[0]);
     currentPresetName = dp::factoryPresets()[0].name;
@@ -61,9 +62,19 @@ void DreamPolyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     {
         renderTo (meta.samplePosition);
         const auto m = meta.getMessage();
-        if (m.isNoteOn()) engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
+        const int mch = m.getChannel() - 1;
+        const bool mpeOn = raw.mpe->load() > 0.5f;
+        if (m.isNoteOn()) engine.noteOn (m.getNoteNumber(), m.getFloatVelocity(), mpeOn ? mch : 0);
         else if (m.isNoteOff()) engine.noteOff (m.getNoteNumber());
-        else if (m.isPitchWheel()) engine.pitchBend ((float) (m.getPitchWheelValue() - 8192) / 8192.f);
+        else if (m.isPitchWheel())
+        {
+            const float pb = (float) (m.getPitchWheelValue() - 8192) / 8192.f;
+            if (mpeOn && mch > 0) engine.setNoteBend (mch, pb); else engine.pitchBend (pb);
+        }
+        else if (m.isChannelPressure())
+        {
+            if (mpeOn && mch > 0) engine.setNotePressure (mch, (float) m.getChannelPressureValue() / 127.f);
+        }
         else if (m.isAllNotesOff() || m.isAllSoundOff()) engine.allNotesOff();
         else if (m.isController())
         {
@@ -77,6 +88,7 @@ void DreamPolyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                 learnIndex.store (-1);
             }
             if (cc == 1) engine.modWheel ((float) val / 127.f);
+            else if (cc == 74 && mpeOn && mch > 0) engine.setNoteSlide (mch, (float) val / 127.f);
             else if (cc == 64) engine.sustainPedal (val >= 64);
             const int pi = ccMap[(size_t) cc].load();
             if (pi >= 0 && pi < getParameters().size())
