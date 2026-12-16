@@ -24,7 +24,8 @@ private:
 
     UnderwaterProcessor& proc;
     UwLookAndFeel laf;
-    Knob depth, current, turbulence, wobble, resonance, tone, width, mix, smear, output;
+    Knob depth, current, turbulence, wobble, resonance, tone, width, mix, smear, output, speed, space, decay, grit;
+    juce::ComboBox modeBox; std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAtt;
     juce::ComboBox presetBox; juce::TextButton prev { "<" }, next { ">" }, save { "Save" };
     juce::TooltipWindow tips { this, 600 };
     juce::Label help;

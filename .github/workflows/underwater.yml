@@ -17,6 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Engine tests (no JUCE)
+        run: |
+          cmake -S plugins/underwater -B build-tests -DUW_BUILD_TESTS=ON -DUW_TESTS_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-tests --config Release
+          ctest --test-dir build-tests -C Release --output-on-failure
+
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -72,4 +78,78 @@ jobs:
         with:
           name: Underwater-${{ runner.os }}-vst3
           path: ${{ env.VST3_PATH }}
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    env:
+      VST3: "build-mac/Underwater_artefacts/Release/VST3/Underwater.vst3"
+      AU: "build-mac/Underwater_artefacts/Release/AU/Underwater.component"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Engine tests (no JUCE)
+        run: |
+          cmake -S plugins/underwater -B build-tests -DUW_BUILD_TESTS=ON -DUW_TESTS_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-tests --config Release
+          ctest --test-dir build-tests -C Release --output-on-failure
+
+      - name: Configure (universal arm64 + x86_64)
+        run: |
+          cmake -S plugins/underwater -B build-mac -G Xcode \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build VST3 and AU
+        run: cmake --build build-mac --config Release --target Underwater_VST3 Underwater_AU -- -quiet
+
+      - name: Check universal binaries and ad-hoc sign
+        run: |
+          lipo -info "$VST3/Contents/MacOS/Underwater"
+          lipo -info "$AU/Contents/MacOS/Underwater"
+          lipo "$VST3/Contents/MacOS/Underwater" -verify_arch arm64 x86_64
+          lipo "$AU/Contents/MacOS/Underwater" -verify_arch arm64 x86_64
+          codesign --force --deep --sign - "$VST3"
+          codesign --force --deep --sign - "$AU"
+
+      - name: Download pluginval
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip -o pluginval.zip
+          unzip -q pluginval.zip -d pluginval
+
+      - name: pluginval (VST3)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 "$VST3"
+
+      - name: Install AU and run auval
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$AU" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i olau || true
+          auval -strict -v aufx Uwtr Olau
+
+      - name: pluginval (AU)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 ~/Library/Audio/Plug-Ins/Components/Underwater.component
+
+      - name: Build macOS installer (.pkg)
+        run: |
+          ROOT=$(mktemp -d)
+          mkdir -p "$ROOT/vst3" "$ROOT/au"
+          cp -R "$VST3" "$ROOT/vst3/"
+          cp -R "$AU" "$ROOT/au/"
+          pkgbuild --root "$ROOT/vst3" --identifier com.olaudio.underwater.vst3 --version 1.1.0 \
+            --install-location /Library/Audio/Plug-Ins/VST3 Underwater-VST3.pkg
+          pkgbuild --root "$ROOT/au" --identifier com.olaudio.underwater.au --version 1.1.0 \
+            --install-location /Library/Audio/Plug-Ins/Components Underwater-AU.pkg
+          productbuild --package Underwater-VST3.pkg --package Underwater-AU.pkg Underwater-1.1.0-macOS.pkg
+          mkdir -p mac-out
+          mv Underwater-1.1.0-macOS.pkg mac-out/
+          (cd build-mac/Underwater_artefacts/Release && zip -qry "$GITHUB_WORKSPACE/mac-out/Underwater-macOS-VST3-AU.zip" "VST3/Underwater.vst3" "AU/Underwater.component")
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Underwater-macOS-universal
+          path: mac-out/*
           if-no-files-found: error
