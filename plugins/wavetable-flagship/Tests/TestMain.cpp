@@ -69,7 +69,10 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
     const bool renderAll = argc > 1 && juce::String (argv[1]) == "--presets";
 
-    TesseraProcessor p;
+    // processors are large (voice pool), so keep them off the stack (Windows has a 1 MB main-thread stack)
+    auto pOwner = std::make_unique<TesseraProcessor>();
+    auto& p = *pOwner;
+    std::cout << "sizeof(TesseraProcessor) = " << sizeof (TesseraProcessor) << " bytes" << std::endl;
     std::cout << "Tessera test harness: " << kNumParams << " parameters, "
               << FactoryTables::getNames().size() << " factory wavetables, "
               << getFactoryPresets().size() << " factory presets" << std::endl;
@@ -116,7 +119,8 @@ int main (int argc, char** argv)
         pm.loadByIndex (juce::jmin (1, (int) pm.getPresets().size() - 1));
         juce::MemoryBlock mb;
         p.getStateInformation (mb);
-        TesseraProcessor q;
+        auto qOwner = std::make_unique<TesseraProcessor>();
+        auto& q = *qOwner;
         q.setStateInformation (mb.getData(), (int) mb.getSize());
         bool same = true;
         for (const auto& s : paramSpecs())

@@ -27,14 +27,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Configure
-        run: cmake -S . -B build -A x64   # newest Visual Studio on the runner
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTESSERA_BUILD_SCREENSHOT=OFF
 
       - name: Build plug-in, standalone and tests
-        run: cmake --build build --config Release --parallel --target Tessera_VST3 Tessera_Standalone TesseraTests
+        run: cmake --build build --target Tessera_VST3 Tessera_Standalone TesseraTests
 
       - name: Offline DSP tests
-        run: build/TesseraTests_artefacts/Release/TesseraTests.exe
+        shell: bash
+        run: |
+          set +e
+          ./build/TesseraTests_artefacts/Release/TesseraTests.exe
+          code=$?
+          echo "TesseraTests exit code: $code"
+          exit $code
 
       - name: pluginval (strictness 8)
         shell: pwsh
