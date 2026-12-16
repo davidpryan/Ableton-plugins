@@ -1,4 +1,5 @@
 #include "dsp/fx/Reverb.h"
+#include <bit>
 
 namespace tessera::fx
 {
@@ -11,7 +12,7 @@ namespace
     constexpr float kApMsR[4] = { 3.15f, 2.36f, 8.27f, 6.12f };
     constexpr float kHad = 0.35355339f;   // 1 / sqrt (8)
 
-    inline float sgn (int r, int c) noexcept { return (__builtin_popcount ((unsigned) (r & c)) & 1) ? -1.0f : 1.0f; }
+    inline float sgn (int r, int c) noexcept { return (std::popcount ((unsigned) (r & c)) & 1) ? -1.0f : 1.0f; }
 
     /** In-place orthonormal 8x8 Hadamard transform. */
     inline void hadamard (float* x) noexcept
