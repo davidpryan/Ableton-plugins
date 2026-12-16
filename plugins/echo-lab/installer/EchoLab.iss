@@ -3,7 +3,9 @@
 #define MyAppName "Echo Lab"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "Echo Lab"
-#define VstSource "..\build\EchoLab_artefacts\Release\VST3\Echo Lab.vst3"
+#ifndef VstSource
+  #define VstSource "..\build\EchoLab_artefacts\Release\VST3\Echo Lab.vst3"
+#endif
 
 [Setup]
 AppId={{2D9A7E41-6B3C-4F58-A1E2-7C5B0D8F9A13}

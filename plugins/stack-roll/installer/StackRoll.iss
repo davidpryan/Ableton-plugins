@@ -3,7 +3,9 @@
 #define MyAppName "Stack Roll"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "OlAudio"
-#define VstSource "..\build\StackRoll_artefacts\Release\VST3\Stack Roll.vst3"
+#ifndef VstSource
+  #define VstSource "..\build\StackRoll_artefacts\Release\VST3\Stack Roll.vst3"
+#endif
 
 [Setup]
 AppId={{2D7E9A14-6B3C-4F58-A1D2-7C90E4B35F21}

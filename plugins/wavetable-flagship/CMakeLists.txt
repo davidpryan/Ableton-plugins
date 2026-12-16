@@ -24,7 +24,7 @@ endif()
 
 option(TESSERA_BUILD_TESTS "Build the offline DSP test harness" ON)
 
-set(TESSERA_FORMATS VST3 Standalone)
+set(TESSERA_FORMATS AU VST3 Standalone)
 
 juce_add_plugin(Tessera
     COMPANY_NAME "Hearth Audio"

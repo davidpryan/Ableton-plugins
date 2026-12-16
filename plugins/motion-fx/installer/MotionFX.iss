@@ -3,7 +3,9 @@
 #define MyAppName "Motion FX"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "OlAudio"
-#define VstSource "..\build\MotionFX_artefacts\Release\VST3\Motion FX.vst3"
+#ifndef VstSource
+  #define VstSource "..\build\MotionFX_artefacts\Release\VST3\Motion FX.vst3"
+#endif
 
 [Setup]
 AppId={{92107410-C211-4A36-B8C4-7F5EE08591DA}

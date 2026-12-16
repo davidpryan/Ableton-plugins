@@ -3,7 +3,9 @@
 #define MyAppName "Formant Space"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "Formant Space"
-#define VstSource "..\build\FormantSpace_artefacts\Release\VST3\Formant Space.vst3"
+#ifndef VstSource
+  #define VstSource "..\build\FormantSpace_artefacts\Release\VST3\Formant Space.vst3"
+#endif
 
 [Setup]
 AppId={{8F3B6C1E-4A52-4D7B-9E0A-5C2F1B7D3A64}
