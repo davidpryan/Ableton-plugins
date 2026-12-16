@@ -435,6 +435,10 @@ void SeedSynthProcessor::setStateInformation(const void* data, int size)
     auto extra = state.getChildWithName("SeedSynthExtra");
     state.removeChild(extra, nullptr);
     apvts.replaceState(state);
+    // A bool parameter keeps whatever raw value the host last set (e.g. 0.7). If the saved
+    // state snaps to the same on/off value, replaceState skips it, so set it explicitly.
+    if (auto* t = apvts.getParameter("tonal"))
+        t->setValueNotifyingHost(t->convertTo0to1((float) *apvts.getRawParameterValue("tonal")) > 0.5f ? 1.0f : 0.0f);
     if (extra.isValid())
     {
         garden.deserialize(extra.getProperty("garden").toString().toStdString());

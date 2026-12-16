@@ -67,6 +67,10 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a ./pluginval/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 "$VST3_PATH"
 
+      - name: pluginval (Linux, seed that once failed the Tonal state-restore test)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ./pluginval/pluginval --strictness-level 8 --validate-in-process --random-seed 0x18d68e8 --timeout-ms 300000 "$VST3_PATH"
+
       - name: Build installer (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
