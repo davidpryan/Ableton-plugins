@@ -56,6 +56,11 @@ jobs:
           $code = $LASTEXITCODE
           Write-Host ("pluginval exit code: {0} (0x{0:X8})" -f $code)
           if ($code -ne 0) { exit 1 }
+          # Regression: this seed crashed in "Plugin state restoration" on Windows once (Dec 2026)
+          ./pluginval/pluginval.exe --strictness-level 8 --validate-in-process --random-seed 0x6ab3bfd --timeout-ms 900000 --output-dir pluginval-logs-seed "build/Tessera_artefacts/Release/VST3/Tessera.vst3" | Tee-Object -FilePath pluginval-console-seed.txt
+          $code = $LASTEXITCODE
+          Write-Host ("pluginval (seed 0x6ab3bfd) exit code: {0} (0x{0:X8})" -f $code)
+          if ($code -ne 0) { exit 1 }
 
       - name: Upload pluginval logs
         if: failure()
@@ -65,6 +70,8 @@ jobs:
           path: |
             plugins/wavetable-flagship/pluginval-logs
             plugins/wavetable-flagship/pluginval-console.txt
+            plugins/wavetable-flagship/pluginval-logs-seed
+            plugins/wavetable-flagship/pluginval-console-seed.txt
 
       - name: Upload VST3 and standalone
         uses: actions/upload-artifact@v4
