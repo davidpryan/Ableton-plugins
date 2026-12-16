@@ -50,7 +50,7 @@ void ModLabProcessor::prepareToPlay (double rate, int)
     sr = rate;
     engine.prepare (rate);
     sOut.reset (rate, 0.03);
-    sOut.setCurrentAndTargetValue (juce::Decibels::decibelsToGain ((float) *pOut));
+    sOut.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pOut->load()));
 }
 
 void ModLabProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuffer&)
@@ -61,15 +61,15 @@ void ModLabProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuf
     if (ch < 1 || n < 1) return;
 
     modlab::Params p;
-    p.mode = juce::jlimit (0, (int) modlab::NumModes - 1, juce::roundToInt (*pMode));
-    p.rate = *pRate; p.depth = *pDepth; p.delayMs = *pDelay; p.freq = *pFreq; p.feedback = *pFb;
-    p.stages = juce::roundToInt (*pStages); p.stereo = *pStereo; p.tone = *pTone; p.mix = *pMix;
+    p.mode = juce::jlimit (0, (int) modlab::NumModes - 1, juce::roundToInt (pMode->load()));
+    p.rate = pRate->load(); p.depth = pDepth->load(); p.delayMs = pDelay->load(); p.freq = pFreq->load(); p.feedback = pFb->load();
+    p.stages = juce::roundToInt (pStages->load()); p.stereo = pStereo->load(); p.tone = pTone->load(); p.mix = pMix->load();
 
     float* d0 = buf.getWritePointer (0);
     float* d1 = ch > 1 ? buf.getWritePointer (1) : d0;
     engine.process (d0, d1, n, ch > 1, p);
 
-    sOut.setTargetValue (juce::Decibels::decibelsToGain ((float) *pOut));
+    sOut.setTargetValue (juce::Decibels::decibelsToGain (pOut->load()));
     float peak = 0.f, chk = 0.f;
     for (int i = 0; i < n; ++i)
     {
