@@ -58,7 +58,7 @@ private:
     std::atomic<float>*pBars, *pQuant, *pCountIn, *pAfterRec, *pMode, *pFeedback, *pInGain, *pMonitor, *pMaster,
         *pGuide, *pGPattern, *pGVol, *pInFx, *pInFxAmt, *pInFxRate;
     std::atomic<float>*pLevel[tide::kTracks], *pPan[tide::kTracks], *pRev[tide::kTracks], *pSpeed[tide::kTracks],
-        *pFx[tide::kTracks], *pFxAmt[tide::kTracks], *pFxRate[tide::kTracks], *pTrkIn[tide::kTracks];
+        *pFx[tide::kTracks], *pFxAmt[tide::kTracks], *pFxRate[tide::kTracks], *pTrkIn[tide::kTracks], *pSrc[tide::kTracks];
 
     tide::FxUnit inFx, trackFx[tide::kTracks];
     tide::RhythmGuide guide;

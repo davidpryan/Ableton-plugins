@@ -169,6 +169,30 @@ int main()
                     if (t == FxOff) CHECK (peak > 0.4f);
                 }
     }
+    {   // input routing: right-only source records the right channel; resample records other tracks
+        LooperEngine e; e.prepare (SR, 12.0); EngineSettings st; st.bars = 1; st.afterRecOverdub = false; st.source[0] = 2; e.setSettings (st);
+        Transport tp; tp.hostPlaying = true; tp.bpm = 120; float oL[kTracks], oR[kTracks];
+        e.command (0, Cmd::RecDub);
+        double ppq = 0; float last = 0;
+        for (int b = 0; b < 2 * bar / 100; ++b)
+        {
+            Transport t = tp; t.ppq = ppq; e.beginBlock (t);
+            for (int i = 0; i < 100; ++i) { e.tick (0.8f, 0.2f, 0.8f, 0.2f, oL, oR); if (b * 100 + i == bar + bar / 2) last = oL[0]; }
+            e.endBlock(); ppq += 100 * 2.0 / SR;
+        }
+        CHECK (std::fabs (last - 0.2f) < 1e-3f);
+        st.source[1] = 4; st.afterRecOverdub = false; e.setSettings (st);
+        e.command (1, Cmd::RecDub);
+        float l1 = 0;
+        for (int b = 0; b < 3 * bar / 100; ++b)
+        {
+            Transport t = tp; t.ppq = ppq; e.beginBlock (t);
+            for (int i = 0; i < 100; ++i) { e.tick (0.f, 0.f, 0.f, 0.f, oL, oR); if (b * 100 + i == 2 * bar + bar / 2) l1 = oL[1]; }
+            e.endBlock(); ppq += 100 * 2.0 / SR;
+        }
+        CHECK (e.state (1) == TState::Playing);
+        CHECK (std::fabs (l1 - 0.2f) < 1e-3f);
+    }
     {   // rhythm guide makes sound on the beat
         RhythmGuide g; g.prepare (SR); float peak = 0.f;
         for (int p = 0; p < RhythmGuide::numPatterns(); ++p)

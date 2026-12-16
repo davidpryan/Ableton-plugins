@@ -1,7 +1,7 @@
 # Tide Looper
 
 A five-track, tempo-synced looper (JUCE 8 VST3 + Standalone) for Ableton Live on Windows. Inspired by the BOSS RC-505 and
-Live's own Looper, with an input FX bank, per-track FX, a rhythm guide, undo/redo and 19 factory presets.
+Live's own Looper, with an input FX bank, per-track FX, a rhythm guide, undo/redo and 21 factory presets.
 
 ## Install
 1. Run `TideLooper-1.0.0-Setup.exe` (installs `Tide Looper.vst3` to `C:\Program Files\Common Files\VST3`), or copy the folder there by hand.
@@ -21,8 +21,9 @@ Put Tide Looper on an audio track that carries your instrument or microphone. Ev
 * **REV** plays a track backwards; **Speed** plays it at half or double speed (pitch follows, like a tape machine).
 * **Play Mode: Single** lets only one track play at a time (starting one stops the others), **Multi** lets all five play.
 * **Input FX** (one slot) colours what you play and what is recorded; each track's **IN FX** button decides whether that track records
-  through it. **Track FX** (one slot per track) shapes the playback. Both have *Amount* and *Rate*. FX: Low-pass, High-pass, Lo-Fi, tempo-synced
-  ping-pong Delay, Phaser, beat-synced Tremolo, Vowel (formant filter), Reverb and Roll (beat repeat).
+  through it. **Track FX** (one slot per track) shapes the playback. Both have *Amount* and *Rate*. FX: Low-pass, High-pass, Band-pass, Lo-Fi, tempo-synced
+  ping-pong Delay, Phaser, Flanger, Chorus, Distortion, Ring Mod, beat-synced Tremolo and Auto-Pan, Vowel (formant filter), Pitch (-12..+12 semitones), Reverb and Roll (beat repeat).
+* **Input Source** per track: Stereo, Left, Right, Mono, or Resample (records the playback of the other tracks, so you can bounce layers into one track).
 * **Rhythm Guide**: 8 built-in patterns (Click, Hats, Four on the floor, Boom bap, Trap, Breakbeat, Dub, Shuffle), off / count-in only / always.
 * **Input Monitor** turns the live (FX-processed) input on or off at the output - turn it off if you monitor through the track itself.
 
@@ -32,7 +33,7 @@ C1-E1 (36-40) Rec/Dub tracks 1-5, C2-E2 (48-52) Stop, C3-E3 (60-64) Clear, F1 Un
 
 Notes: loops are stored per track at the tempo they were recorded; if you change Live's tempo afterwards the loops stay in time and
 change pitch like varispeed. Maximum loop length is 20 seconds, so 8 bars needs a tempo of 96 BPM or faster (slower tempos
-automatically use half the length). Presets: 19 factory presets plus user presets saved to `Documents\Tide Looper\Presets`.
+automatically use half the length). Presets: 21 factory presets plus user presets saved to `Documents\Tide Looper\Presets`.
 
 ## Build
 ```
