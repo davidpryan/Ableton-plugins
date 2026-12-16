@@ -397,6 +397,13 @@ void HumToMidiProcessor::setStateInformation(const void* data, int sizeInBytes)
     }
     state.removeChild(training, nullptr);
     apvts.replaceState(state);
+    // replaceState skips a parameter whose stored value already matches its cached plain value
+    // (e.g. a bool sitting at a normalised 0.19 reads back as "off"), so set every one explicitly.
+    for (auto child : state) {
+        if (!child.hasType("PARAM")) continue;
+        if (auto* p = apvts.getParameter(child.getProperty("id").toString()))
+            p->setValueNotifyingHost(p->convertTo0to1((float) child.getProperty("value")));
+    }
 }
 
 juce::String HumToMidiProcessor::routingHint() const
