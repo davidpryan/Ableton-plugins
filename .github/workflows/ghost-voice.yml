@@ -74,8 +74,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $vst3 = Join-Path $env:GITHUB_WORKSPACE $env:VST3_BUNDLE
           if (-not (Test-Path -LiteralPath $vst3)) { throw "VST3 bundle not found: $vst3" }
-          & $env:PLUGINVAL_EXE --strictness-level 10 --validate-in-process --validate "$vst3"
-          if ($LASTEXITCODE -ne 0) { throw "pluginval failed with exit code $LASTEXITCODE" }
+          # pluginval.exe is a GUI-subsystem app, so `&` would not wait for it: use Start-Process -Wait.
+          $p = Start-Process -FilePath $env:PLUGINVAL_EXE -NoNewWindow -Wait -PassThru -ArgumentList @(
+            '--strictness-level', '10', '--validate-in-process', '--timeout-ms', '600000', '--validate', "`"$vst3`"")
+          if ($p.ExitCode -ne 0) { throw "pluginval failed with exit code $($p.ExitCode)" }
+          Write-Host 'pluginval passed'
 
       # Inno Setup 6 is preinstalled on some runner images. Install it with Chocolatey if missing.
       - name: Ensure Inno Setup (iscc)

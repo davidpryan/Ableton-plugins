@@ -141,12 +141,11 @@ function Invoke-Pluginval {
                Select-Object -First 1
         if (-not $exe) { Fail "pluginval.exe was not found in the downloaded archive." }
 
-        # Non-zero exit code = validation failure. Invoke-Native turns that into a build failure.
-        Invoke-Native $exe.FullName @(
-            '--strictness-level', '5',
-            '--validate-in-process',
-            '--validate', $Vst3
-        )
+        # pluginval.exe is a GUI-subsystem app, so a plain call would not wait for it.
+        $p = Start-Process -FilePath $exe.FullName -NoNewWindow -Wait -PassThru -ArgumentList @(
+            '--strictness-level', '10', '--validate-in-process', '--timeout-ms', '600000',
+            '--validate', "`"$Vst3`"")
+        if ($p.ExitCode -ne 0) { Fail "pluginval failed with exit code $($p.ExitCode)." }
         Write-Host 'pluginval: validation passed.' -ForegroundColor Green
     }
     finally {
