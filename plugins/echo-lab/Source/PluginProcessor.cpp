@@ -38,7 +38,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout EchoLabProcessor::createLayo
     fl ("drive", "Drive", NR (0.f, 1.f), 0.25f, pct);
 
     l.add (std::make_unique<APC> (id ("style"), "Style", juce::StringArray { "Digital", "Tape", "BBD", "Analog" }, 1));
-    l.add (std::make_unique<APC> (id ("mode"), "Mode", juce::StringArray { "Stereo", "Ping-Pong", "Dual", "Rhythm" }, 0));
+    l.add (std::make_unique<APC> (id ("mode"), "Mode", juce::StringArray { "Stereo", "Ping-Pong", "Dual", "Rhythm", "Multi-Tap", "Space Echo", "Dub" }, 0));
     {
         juce::StringArray pn; for (auto& r : echo::rhythmPatterns()) pn.add (r.name);
         l.add (std::make_unique<APC> (id ("pattern"), "Rhythm Pattern", pn, 0));
@@ -68,6 +68,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout EchoLabProcessor::createLayo
     for (int i = 1; i <= 16; ++i)
         l.add (std::make_unique<APB> (id (("g" + juce::String (i)).toRawUTF8()), "Gate Step " + juce::String (i), (i - 1) % 4 == 0));
     fl ("output", "Output", NR (-24.f, 12.f, 0.1f), 0.f, [] (float v, int) { return juce::String (v, 1) + " dB"; });
+
+    // ---- wave 2: multi-tap, space echo, frequency-shift echo, dub, vocal throws
+    l.add (std::make_unique<APF> (id ("taps"), "Taps", NR (2.f, 8.f, 1.f), 4.f, juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)); })));
+    fl ("tapspread", "Tap Spread", NR (0.f, 1.f), 0.f, pct);
+    fl ("taptilt", "Tap Tilt", NR (-1.f, 1.f), 0.f, [] (float v, int) { return (v > 0.f ? "+" : "") + juce::String (juce::roundToInt (v * 100.f)) + " %"; });
+    l.add (std::make_unique<APB> (id ("head1"), "Head 1", true));
+    l.add (std::make_unique<APB> (id ("head2"), "Head 2", true));
+    l.add (std::make_unique<APB> (id ("head3"), "Head 3", false));
+    fl ("spaceverb", "Space Reverb", NR (0.f, 1.f), 0.25f, pct);
+    fl ("shift", "Freq Shift", NR (-1000.f, 1000.f, 0.1f, 0.5f, true), 0.f, [] (float v, int) { return (v > 0.f ? "+" : "") + juce::String (juce::roundToInt (v)) + " Hz"; });
+    fl ("dubfreq", "Dub Filter", NR (80.f, 8000.f, 1.f, 0.35f), 1200.f, hzStr);
+    fl ("dubres", "Dub Resonance", NR (0.f, 1.f), 0.35f, pct);
+    l.add (std::make_unique<APB> (id ("throw"), "Throw", false));
+    l.add (std::make_unique<APB> (id ("throwonly"), "Throw Only", false));
+    fl ("throwlen", "Throw Length", NR (50.f, 4000.f, 1.f, 0.45f), 1000.f, msStr);
+    fl ("throwlevel", "Throw Boost", NR (0.f, 12.f, 0.1f), 0.f, [] (float v, int) { return "+" + juce::String (v, 1) + " dB"; });
+    fl ("throwfb", "Throw Feedback", NR (0.f, 1.1f), 0.6f, pct);
     return l;
 }
 
@@ -107,12 +124,17 @@ echo::Params EchoLabProcessor::readParams()
     p.timeMs = v ("time"); p.sync = v ("sync") > 0.5f;
     p.beats = echo::divisions()[(size_t) juce::jlimit (0, 13, (int) v ("note"))].beats;
     p.feedback = v ("feedback"); p.mix = v ("mix"); p.outDb = v ("output");
-    p.style = juce::jlimit (0, 3, (int) v ("style")); p.mode = juce::jlimit (0, 3, (int) v ("mode"));
+    p.style = juce::jlimit (0, 3, (int) v ("style")); p.mode = juce::jlimit (0, 6, (int) v ("mode"));
     p.pattern = juce::jlimit (0, 7, (int) v ("pattern")); p.ratio = v ("ratio");
     p.lowcut = v ("lowcut"); p.highcut = v ("highcut"); p.drive = v ("drive"); p.age = v ("age");
     p.modRate = v ("modrate"); p.modDepth = v ("moddepth"); p.width = v ("width");
     p.duck = v ("duck"); p.duckRelMs = v ("duckrel"); p.freeze = v ("freeze") > 0.5f;
     p.pitch = v ("pitch"); p.reverse = v ("reverse") > 0.5f; p.random = v ("random"); p.glitch = v ("glitch");
+    p.taps = juce::jlimit (2, 8, juce::roundToInt (v ("taps"))); p.tapSpread = v ("tapspread"); p.tapTilt = v ("taptilt");
+    p.heads = (v ("head1") > 0.5f ? 1 : 0) | (v ("head2") > 0.5f ? 2 : 0) | (v ("head3") > 0.5f ? 4 : 0);
+    p.spaceVerb = v ("spaceverb"); p.shiftHz = v ("shift"); p.dubFreq = v ("dubfreq"); p.dubRes = v ("dubres");
+    p.throwHeld = v ("throw") > 0.5f; p.throwOnly = v ("throwonly") > 0.5f; p.throwMs = v ("throwlen");
+    p.throwDb = v ("throwlevel"); p.throwFb = v ("throwfb");
     p.gateOn = v ("gate") > 0.5f;
     static const float gateBeats[] = { 1.f, 0.5f, 1.f / 3.f, 0.25f, 1.f / 6.f, 0.125f };
     p.gateBeats = gateBeats[juce::jlimit (0, 5, (int) v ("gatediv"))];
