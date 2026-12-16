@@ -873,7 +873,7 @@ void ProgPage::showSuggestions()
     for (size_t i = 0; i < toks.size() && i < 10; ++i)
     {
         int off = 0, type = 0;
-        if (! ce::parseNumeral (toks[i], off, type)) continue;
+        if (! ce::parseNumeral (toks[i], off, type, minor)) continue;
         auto b = std::make_unique<TextButton> (String (toks[i]) + "  " + ce::pcName ((s.keyRoot + off) % 12, flats) + ce::chordType (type).symbol);
         const int target = jmin (selected + 1, 7);
         b->onClick = [this, off, type, target]
