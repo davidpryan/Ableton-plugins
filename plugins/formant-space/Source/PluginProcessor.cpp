@@ -78,8 +78,7 @@ void FormantSpaceProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::M
     }
     if (*pLow != lastLow)
     {
-        auto c = juce::dsp::IIR::Coefficients<float>::makeHighPass (sr, juce::jlimit (20.f, 1000.f, (float) *pLow), 0.707f);
-        for (auto& h : hp) h.coefficients = c;
+        for (auto& h : hp) h.setHighPass (sr, juce::jlimit (20.f, 1000.f, (float) *pLow), 0.707f);
         lastLow = *pLow;
     }
 
@@ -92,7 +91,7 @@ void FormantSpaceProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::M
         shifter[0].setShiftSemitones (st); shifter[1].setShiftSemitones (st);
         const float inL = d0[i], inR = ch > 1 ? d1[i] : d0[i];
         const float fl = shifter[0].process (inL), fr = ch > 1 ? shifter[1].process (inR) : fl;
-        float sendL = hp[0].processSample (fl), sendR = ch > 1 ? hp[1].processSample (fr) : sendL;
+        float sendL = hp[0].process (fl), sendR = ch > 1 ? hp[1].process (fr) : sendL;
         float rl, rr; reverb.process (sendL, sendR, rl, rr);
         float m = 0.5f * (rl + rr), s = 0.5f * (rl - rr) * w; rl = m + s; rr = m - s;
         rpeak = juce::jmax (rpeak, std::abs (rl));

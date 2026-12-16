@@ -48,7 +48,16 @@ public:
 private:
     FormantShifter shifter[2];
     FdnReverb reverb;
-    juce::dsp::IIR::Filter<float> hp[2];
+    struct Biquad {
+        float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+        void reset() { z1 = z2 = 0; }
+        void setHighPass (double sr, float fc, float q)
+        {
+            const float w = 2.f * juce::MathConstants<float>::pi * fc / (float) sr, c = std::cos (w), al = std::sin (w) / (2.f * q), a0 = 1.f + al;
+            b0 = (1.f + c) * 0.5f / a0; b1 = -(1.f + c) / a0; b2 = b0; a1 = -2.f * c / a0; a2 = (1.f - al) / a0;
+        }
+        float process (float x) { float y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
+    } hp[2];
     juce::SmoothedValue<float> sFormant, sMix, sOut, sWidth;
     double sr = 44100;
     std::atomic<float>*pFormant, *pDepth, *pSize, *pDecay, *pDamp, *pPre, *pLow, *pMix, *pWidth, *pOut, *pLink;
