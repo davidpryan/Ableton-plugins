@@ -23,10 +23,10 @@ It targets Ableton Live on Windows (VST3), and also builds on Linux for testing.
 
 ## Build on Windows
 
-1. Install Visual Studio 2022 (Desktop development with C++) and CMake 3.22+.
+1. Install Visual Studio 2022 or newer (Desktop development with C++) and CMake 3.22+.
 2. From this folder:
    ```
-   cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+   cmake -S . -B build -A x64
    cmake --build build --config Release --target Tessera_VST3
    ```
    JUCE 8.0.10 is downloaded automatically (or pass `-DJUCE_DIR=C:\path\to\JUCE`).
