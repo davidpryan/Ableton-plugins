@@ -29,7 +29,48 @@ struct SineTable
 };
 inline const SineTable& sineTable() { static const SineTable s; return s; }
 
-inline float oscWave (int w, float p)
+// Band-limited saw / square: additive tables, one per octave of allowed harmonics.
+struct BlTables
+{
+    static constexpr int N = 4096, Levels = 10; // level k holds 2^k harmonics (1..512)
+    std::vector<float> saw, sq;
+    BlTables() : saw ((size_t) Levels * (N + 1)), sq ((size_t) Levels * (N + 1))
+    {
+        for (int k = 0; k < Levels; ++k)
+        {
+            const int H = 1 << k;
+            std::vector<double> a (N), b (N);
+            for (int i = 0; i < N; ++i)
+            {
+                double x = 0, y = 0; const double ph = 6.283185307179586 * i / N;
+                for (int h = 1; h <= H; ++h)
+                {
+                    x += std::sin (ph * h) / h;
+                    if (h & 1) y += std::sin (ph * h) / h;
+                }
+                a[(size_t) i] = x; b[(size_t) i] = y;
+            }
+            // normalise to unit peak (Gibbs overshoot included), keep the 0.8 square level used before
+            double pa = 0, pb = 0; for (int i = 0; i < N; ++i) { pa = std::max (pa, std::fabs (a[(size_t) i])); pb = std::max (pb, std::fabs (b[(size_t) i])); }
+            for (int i = 0; i <= N; ++i)
+            {
+                saw[(size_t) (k * (N + 1) + i)] = (float) (-a[(size_t) (i % N)] / pa);   // rising ramp, like 2p-1 shifted by half a cycle
+                sq[(size_t) (k * (N + 1) + i)] = (float) (0.8 * b[(size_t) (i % N)] / pb);
+            }
+        }
+    }
+    inline float lookup (const std::vector<float>& t, float inc, float p) const
+    {
+        const float maxH = 0.45f / std::max (inc, 1e-5f);
+        int k = maxH < 2.f ? 0 : std::min (Levels - 1, (int) std::floor (std::log2 (maxH)));
+        const float x = p * (float) N; const int i = (int) x; const float f = x - (float) i;
+        const float* tt = t.data() + (size_t) k * (N + 1);
+        return tt[i] + f * (tt[i + 1] - tt[i]);
+    }
+};
+inline const BlTables& blTables() { static const BlTables t; return t; }
+
+inline float oscWave (int w, float p, float inc = 0.f)
 {
     const auto& S = sineTable();
     switch (w)
@@ -40,8 +81,8 @@ inline float oscWave (int w, float p)
         case 3: { float q = p * 2.f; q -= std::floor (q); return ((q < 0.5f ? S (q) : 0.f) - 0.3183f) * 1.5f; }
         case 4: return p < 0.5f ? S (p * 2.f) : 0.f;
         case 5: return p < 0.25f ? 4.f * p : (p < 0.75f ? 2.f - 4.f * p : 4.f * p - 4.f);
-        case 6: { float q = p + 0.5f; q -= std::floor (q); return 2.f * q - 1.f; }
-        default: return p < 0.5f ? 0.8f : -0.8f;
+        case 6: return blTables().lookup (blTables().saw, inc, p);
+        default: return blTables().lookup (blTables().sq, inc, p);
     }
 }
 
@@ -131,7 +172,7 @@ struct Voice
     float modScale = 1.f, fltBase = 20000.f, fltEnvAmt = 0.f, fltLfo = 0.f, ampLfo = 0.f, fbAmt = 0.f, clickAmt = 0.f;
     int fltType = 0, carrierMask = 1, nCarriers = 1;
     const AlgoDef* alg = &algos()[0];
-    float lfoNow = 0.f;
+    float lfoNow = 0.f, pitchEnv = 0.f;
 
     inline float noise() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float) (int32_t) rng * (1.f / 2147483648.f); }
 
@@ -148,7 +189,7 @@ struct Voice
         else if (pa.g (Glide) <= 0.f) pitch = targetPitch;
         for (int i = 0; i < 4; ++i) env[i].gateOn();
         fenv.gateOn();
-        lfoT = 0.f; lfoPhase = 0.f; lfoHold = noise();
+        lfoT = 0.f; lfoPhase = 0.f; lfoHold = noise(); pitchEnv = 1.f;
         clickEnv = v;
         (void) sr;
     }
@@ -187,7 +228,8 @@ struct Voice
             lfoNow = l * fade;
         }
 
-        const float semis = pitch + cx.bend + lfoNow * (P.g (LfoPitch) + cx.modWheel * 0.5f);
+        pitchEnv *= std::exp (-dt / std::max (0.001f, P.g (PEnvTime) * 0.22f)); // ~-60 dB over PEnvTime
+        const float semis = pitch + cx.bend + pitchEnv * P.g (PEnvAmt) + lfoNow * (P.g (LfoPitch) + cx.modWheel * 0.5f);
         const float freq = 440.f * std::exp2 ((semis - 69.f) / 12.f);
 
         // macros
@@ -286,7 +328,7 @@ struct Voice
                     const float e = env[i].tick (o.attInc, o.decC, o.sus, o.relC);
                     float a = o.amp * e;
                     if (o.am > 0.f) a *= 1.f - o.am * 0.5f * (1.f - lfoNow);
-                    const float w = oscWave (o.wave, ph) * a;
+                    const float w = oscWave (o.wave, ph, o.inc) * a;
                     // modulators carry their own level; feedback uses a 2-sample average for stability
                     if (i == 3) fbPrev = 0.5f * (fbPrev + w);
                     y[i] = w;

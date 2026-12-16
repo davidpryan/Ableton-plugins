@@ -36,6 +36,7 @@ struct B
         p.g (ChorusMix) = chorus; p.g (DelayMix) = delay; p.g (DelayTime) = dTime; p.g (DelayFb) = dFb;
         p.g (RevMix) = rev; p.g (RevSize) = size; p.g (RevDamp) = damp; return *this;
     }
+    B& pitchEnv (float st, float time) { p.g (PEnvAmt) = st; p.g (PEnvTime) = time; return *this; }
     B& spread (float x) { p.g (Spread) = x; return *this; }
     B& master (float db) { p.g (Master) = db; return *this; }
 };
@@ -92,7 +93,8 @@ const std::vector<Preset>& factoryPresets()
         add (v, "Plucks", "Kalimba", B (5, 0.55f, 0.1f, 0.4f)
             .op (0, 1.f, 1.f, 0.001f, 1.f, 0.f, 0.4f).op (1, 0.45f, 5.f, 0.001f, 0.15f, 0.f, 0.1f)
             .op (2, 0.4f, 2.f, 0.001f, 0.5f, 0.f, 0.3f).op (3, 0.2f, 7.f, 0.001f, 0.08f, 0.f, 0.08f)
-            .click (0.2f).fx (0.f, 0.15f, 0.375f, 0.3f, 0.25f, 0.5f, 0.6f));
+            .click (0.2f).fx (0.f, 0.15f, 0.375f, 0.3f, 0.25f, 0.5f, 0.6f)
+            .pitchEnv (1.f, 0.02f));
         add (v, "Plucks", "Harp Pluck", B (2, 0.5f, 0.f, 0.55f)
             .op (0, 1.f, 1.f, 0.001f, 1.6f, 0.f, 0.5f).op (1, 0.45f, 2.f, 0.001f, 0.4f, 0.f, 0.2f)
             .op (2, 0.2f, 1.f, 0.001f, 0.2f, 0.f, 0.2f).op (3, 0.25f, 3.f, 0.001f, 0.1f, 0.f, 0.1f)
@@ -100,7 +102,8 @@ const std::vector<Preset>& factoryPresets()
         add (v, "Plucks", "Pizzicato FM", B (0, 0.5f, 0.f, 0.35f)
             .op (0, 1.f, 1.f, 0.001f, 0.3f, 0.f, 0.1f).op (1, 0.7f, 1.f, 0.001f, 0.1f, 0.f, 0.08f)
             .op (2, 0.2f, 2.f, 0.001f, 0.06f, 0.f, 0.05f).op (3, 0.f, 1.f, 0.001f, 0.1f, 0.f, 0.1f)
-            .fb (0.2f).click (0.2f).fx (0.f, 0.f, 0.3f, 0.3f, 0.2f, 0.4f));
+            .fb (0.2f).click (0.2f).fx (0.f, 0.f, 0.3f, 0.3f, 0.2f, 0.4f)
+            .pitchEnv (7.f, 0.04f));
         add (v, "Plucks", "Koto", B (3, 0.6f, 0.25f, 0.5f)
             .op (0, 1.f, 1.f, 0.001f, 1.f, 0.f, 0.3f).op (1, 0.4f, 2.f, 0.001f, 0.3f, 0.f, 0.2f)
             .op (2, 0.35f, 3.f, 0.001f, 0.25f, 0.f, 0.15f).op (3, 0.3f, 1.01f, 0.001f, 0.5f, 0.f, 0.2f)
@@ -138,7 +141,8 @@ const std::vector<Preset>& factoryPresets()
         add (v, "Keys", "Clav", B (2, 0.6f, 0.f, 0.35f)
             .op (0, 1.f, 1.f, 0.001f, 0.35f, 0.f, 0.08f, 6, 0.8f).op (1, 0.4f, 2.f, 0.001f, 0.1f, 0.f, 0.06f, 0, 0.8f)
             .op (2, 0.3f, 1.f, 0.001f, 0.15f, 0.f, 0.06f).op (3, 0.35f, 3.f, 0.001f, 0.05f, 0.f, 0.05f)
-            .click (0.15f).filt (3, 300.f, 0.2f, 0.f, 0.2f).fx (0.f, 0.f, 0.3f, 0.3f, 0.12f, 0.3f));
+            .click (0.15f).filt (3, 300.f, 0.2f, 0.f, 0.2f).fx (0.f, 0.f, 0.3f, 0.3f, 0.12f, 0.3f)
+            .pitchEnv (2.f, 0.02f));
         add (v, "Keys", "Celesta", B (5, 0.55f, 0.1f, 0.45f)
             .op (0, 1.f, 2.f, 0.001f, 1.4f, 0.f, 0.5f).op (1, 0.35f, 5.f, 0.001f, 0.2f, 0.f, 0.15f)
             .op (2, 0.5f, 4.f, 0.001f, 0.8f, 0.f, 0.3f).op (3, 0.2f, 6.f, 0.001f, 0.12f, 0.f, 0.1f)
@@ -146,7 +150,8 @@ const std::vector<Preset>& factoryPresets()
         add (v, "Keys", "Toy Piano", B (1, 0.7f, 0.5f, 0.35f)
             .op (0, 1.f, 1.f, 0.001f, 0.5f, 0.f, 0.1f, 5, 0.7f).op (1, 0.5f, 3.f, 0.001f, 0.15f, 0.f, 0.1f)
             .op (2, 0.3f, 5.f, 0.001f, 0.1f, 0.f, 0.1f).op (3, 0.2f, 7.f, 0.001f, 0.1f, 0.f, 0.1f)
-            .click (0.3f).fx (0.f, 0.f, 0.3f, 0.3f, 0.2f, 0.4f));
+            .click (0.3f).fx (0.f, 0.f, 0.3f, 0.3f, 0.2f, 0.4f)
+            .pitchEnv (2.f, 0.03f));
         add (v, "Keys", "Mellow Rhodes", B (5, 0.3f, 0.f, 0.65f)
             .op (0, 1.f, 1.f, 0.002f, 3.f, 0.2f, 0.4f, 0, 0.6f).op (1, 0.15f, 14.f, 0.001f, 0.1f, 0.f, 0.1f)
             .op (2, 0.5f, 1.f, 0.002f, 2.4f, 0.15f, 0.4f).op (3, 0.25f, 1.f, 0.002f, 1.5f, 0.f, 0.3f)
@@ -178,7 +183,8 @@ const std::vector<Preset>& factoryPresets()
         add (v, "Bass & Lead", "FM Bass", B (0, 0.5f, 0.f, 0.4f)
             .op (0, 1.f, 1.f, 0.001f, 0.6f, 0.7f, 0.12f, 0, 0.5f).op (1, 0.6f, 1.f, 0.001f, 0.25f, 0.25f, 0.1f)
             .op (2, 0.3f, 2.f, 0.001f, 0.15f, 0.f, 0.1f).op (3, 0.f, 1.f, 0.001f, 0.1f, 0.f, 0.1f)
-            .fb (0.3f).mono (0.04f).fx (0.f, 0.f, 0.3f, 0.3f, 0.08f, 0.3f));
+            .fb (0.3f).mono (0.04f).fx (0.f, 0.f, 0.3f, 0.3f, 0.08f, 0.3f)
+            .pitchEnv (5.f, 0.05f));
         add (v, "Bass & Lead", "Glass Lead", B (1, 0.55f, 0.2f, 0.5f)
             .op (0, 1.f, 1.f, 0.005f, 1.f, 0.85f, 0.25f).op (1, 0.4f, 2.f, 0.005f, 0.6f, 0.4f, 0.2f)
             .op (2, 0.25f, 3.f, 0.005f, 0.4f, 0.3f, 0.2f).op (3, 0.15f, 1.f, 0.005f, 0.4f, 0.2f, 0.2f)
@@ -200,7 +206,8 @@ const std::vector<Preset>& factoryPresets()
         add (v, "Textures", "Noise Chimes", B (6, 0.7f, 0.8f, 0.7f)
             .op (0, 0.8f, 1.f, 0.001f, 2.f, 0.f, 1.f).op (1, 0.7f, 7.f, 0.001f, 0.3f, 0.f, 0.2f)
             .op (2, 0.5f, 3.f, 0.001f, 1.5f, 0.f, 0.8f).op (3, 0.4f, 5.f, 0.001f, 1.f, 0.f, 0.6f)
-            .fb (0.5f).click (0.4f).lfo (6.f, 4, 0.f, 0.f, 0.3f, 0.f).filt (2, 6000.f, 0.3f, 0.f).fx (0.3f, 0.3f, 0.4f, 0.5f, 0.55f, 0.85f));
+            .fb (0.5f).click (0.4f).lfo (6.f, 4, 0.f, 0.f, 0.3f, 0.f).filt (2, 6000.f, 0.3f, 0.f).fx (0.3f, 0.3f, 0.4f, 0.5f, 0.55f, 0.85f)
+            .pitchEnv (-12.f, 0.3f));
         add (v, "Textures", "Init (Simple Bell)", B (5, 0.5f, 0.f, 0.5f)
             .op (0, 1.f, 1.f, 0.002f, 1.8f, 0.f, 0.35f).op (1, 0.55f, 2.f, 0.002f, 0.7f, 0.f, 0.35f)
             .op (2, 0.f, 1.f, 0.002f, 0.7f, 0.f, 0.35f).op (3, 0.f, 1.f, 0.002f, 0.7f, 0.f, 0.35f));
