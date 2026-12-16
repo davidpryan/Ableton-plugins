@@ -38,7 +38,7 @@ endif()
 juce_add_plugin(SubSwell
     COMPANY_NAME "SubSwell"
     PRODUCT_NAME "Sub Swell"
-    FORMATS VST3 Standalone
+    FORMATS AU VST3 Standalone
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE

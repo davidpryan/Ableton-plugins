@@ -17,7 +17,7 @@ juce_add_plugin(BloomVerb
     COMPANY_NAME "BloomAudio"
     PLUGIN_MANUFACTURER_CODE Blmx
     PLUGIN_CODE Blvb
-    FORMATS VST3 Standalone
+    FORMATS AU VST3 Standalone
     PRODUCT_NAME "Bloom Verb"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE

@@ -34,7 +34,7 @@ endif()
 juce_add_plugin(DreamPoly
     COMPANY_NAME "OlAudio"
     PRODUCT_NAME "Dream Poly"
-    FORMATS VST3 Standalone
+    FORMATS AU VST3 Standalone
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE

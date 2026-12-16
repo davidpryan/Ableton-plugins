@@ -17,7 +17,7 @@ juce_add_plugin(GranularMist
     COMPANY_NAME "OlAudio"
     PLUGIN_MANUFACTURER_CODE Olau
     PLUGIN_CODE Gmst
-    FORMATS VST3 Standalone
+    FORMATS AU VST3 Standalone
     PRODUCT_NAME "Granular Mist"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
