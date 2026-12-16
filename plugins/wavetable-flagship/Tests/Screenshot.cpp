@@ -67,7 +67,8 @@ int main()
     const auto dir = juce::File ("/tmp/tessera-shots");
     dir.createDirectory();
 
-    TesseraProcessor proc;
+    auto procOwner = std::make_unique<TesseraProcessor>();   // large object: keep it off the stack
+    auto& proc = *procOwner;
     proc.setPlayConfigDetails (0, 2, 48000.0, 512);
     proc.prepareToPlay (48000.0, 512);
     proc.getPresetManager().rescan();

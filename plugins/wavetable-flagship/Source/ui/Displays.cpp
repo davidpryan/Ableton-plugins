@@ -138,9 +138,11 @@ void WavetableView::paint (juce::Graphics& g)
             // current frame (modulated)
             if (auto* wt = ctx.proc.getWavetableSlot (osc).get())
             {
+                // use the live table's own frame count: the cached stack may be from a table that was just replaced
                 const auto& fr = wt->getSourceFrames();
-                const float ff = juce::jlimit (0.0f, 1.0f, pos) * (float) (numFrames - 1);
-                const int f0 = (int) ff, f1 = juce::jmin (numFrames - 1, f0 + 1);
+                const int nF = (int) fr.size();
+                const float ff = juce::jlimit (0.0f, 1.0f, pos) * (float) (nF - 1);
+                const int f0 = juce::jlimit (0, nF - 1, (int) ff), f1 = juce::jmin (nF - 1, f0 + 1);
                 const auto p = framePath (fr[(size_t) f0], &fr[(size_t) f1], ff - (float) f0, false);
                 const auto tr = juce::AffineTransform::scale (wW, wH).translated (ox + dx * pos, oy - dy * pos);
                 g.setColour (juce::Colours::white.withAlpha (0.18f * dim));
@@ -149,7 +151,7 @@ void WavetableView::paint (juce::Graphics& g)
                 g.strokePath (p, juce::PathStrokeType (1.8f), tr);
                 if (std::abs (pos - base) > 0.004f)
                 {
-                    const auto pb = framePath (fr[(size_t) juce::roundToInt (base * (float) (numFrames - 1))], nullptr, 0.0f, false);
+                    const auto pb = framePath (fr[(size_t) juce::jlimit (0, nF - 1, juce::roundToInt (juce::jlimit (0.0f, 1.0f, base) * (float) (nF - 1)))], nullptr, 0.0f, false);
                     g.setColour (col::warn.withAlpha (0.5f * dim));
                     g.strokePath (pb, juce::PathStrokeType (1.0f), juce::AffineTransform::scale (wW, wH).translated (ox + dx * base, oy - dy * base));
                 }

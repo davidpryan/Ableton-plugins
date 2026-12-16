@@ -348,7 +348,8 @@ void Oscillator::renderSample (const OscRenderParams& p, const SampleData& smp, 
             const float tt = (float) s * invN;
             const float freq = p.freq0 + (p.freq1 - p.freq0) * tt;
             const double inc = (p.keyTrack ? (double) (freq / rootFreq) : 1.0) * ratio * rateRatio;
-            const int i0 = (int) pos;
+            if (pos >= (double) len || pos < 0.0) pos = std::fmod (std::abs (pos), (double) len);
+            const int i0 = juce::jlimit (0, len - 1, (int) pos);
             const float fr = (float) (pos - i0);
             const int i1 = i0 + 1 < len ? i0 + 1 : 0;
             const float l = chL[i0] + fr * (chL[i1] - chL[i0]);
