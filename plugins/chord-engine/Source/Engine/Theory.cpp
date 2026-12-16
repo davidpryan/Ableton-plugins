@@ -305,7 +305,7 @@ KeyGuess detectKey(const std::array<float, 12>& h) {
 }
 
 // ---------------------------------------------------------------------------------------------
-bool parseNumeral(const std::string& tok, int& off, int& type) {
+bool parseNumeral(const std::string& tok, int& off, int& type, bool minorKey) {
     size_t i = 0; int acc = 0;
     while (i < tok.size() && (tok[i] == 'b' || tok[i] == '#')) { acc += tok[i] == '#' ? 1 : -1; ++i; }
     size_t j = i;
@@ -318,6 +318,7 @@ bool parseNumeral(const std::string& tok, int& off, int& type) {
     static const int offs[] = { 0, 2, 4, 5, 7, 9, 11 };
     int deg = -1; for (int k = 0; k < 7; ++k) if (rn == names[k]) deg = k;
     if (deg < 0) return false;
+    if (minorKey && acc == 0 && upper && (deg == 2 || deg == 5 || deg == 6)) acc = -1;
     off = ((offs[deg] + acc) % 12 + 12) % 12;
     const std::string s = tok.substr(j);
     auto is = [&](const char* x) { return s == x; };
@@ -446,7 +447,7 @@ void generateProgression(const GenParams& gp, std::array<ProgSlot, kMaxProgSlots
     for (int i = 0; i < len; ++i) {
         if (slots[(size_t) i].locked) continue;
         ProgSlot s; int off = 0, type = 0;
-        if (!parseNumeral(tokens[(size_t) i], off, type)) { off = 0; type = 0; }
+        if (!parseNumeral(tokens[(size_t) i], off, type, minor)) { off = 0; type = 0; }
         s.rootOffset = off; s.type = type; s.beats = gp.beatsPerChord; s.inversion = 0;
         const float c = std::clamp(gp.complexity, 0.f, 1.f);
         if ((type == 0 || type == 1 || type == 2) && rand01(rng) < c * 1.3f) {
@@ -481,6 +482,7 @@ std::vector<std::string> suggestNext(int off, int type, bool minor) {
     // strip extensions so "ii7" matches "ii"
     std::string base;
     for (char c : tok) { if (std::strchr("IViv", c) || c == 'b' || c == '#') base += c; else break; }
+    if (minor && (base == "bIII" || base == "bVI" || base == "bVII")) base.erase(0, 1);   // tables use plain III, VI, VII for the flattened degrees
     std::vector<std::string> out;
     for (auto& t : table) if (base == t.from) for (auto& p : t.to) out.push_back(p.first);
     if (out.empty()) out = minor ? std::vector<std::string>{ "i", "iv", "VI", "VII" } : std::vector<std::string>{ "I", "IV", "V", "vi" };

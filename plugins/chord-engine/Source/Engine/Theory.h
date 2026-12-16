@@ -97,7 +97,8 @@ void generateProgression(const GenParams&, std::array<ProgSlot, kMaxProgSlots>& 
 int genreProgressionCount(int genre, bool minor);
 const char* genreProgressionString(int genre, bool minor, int idx);
 // Parse "I", "bVII", "ii7", "V7", "IVmaj7", "viidim", "iiø" ... -> root offset and chord type. false on failure.
-bool parseNumeral(const std::string&, int& rootOffset, int& type);
+// In a minor key (minorKey = true) plain upper-case III, VI and VII mean the flattened degrees (bIII, bVI, bVII).
+bool parseNumeral(const std::string&, int& rootOffset, int& type, bool minorKey = false);
 
 // Suggested next chords after the chord at rootOffset (semitones above the key root) as roman numeral tokens.
 std::vector<std::string> suggestNext(int rootOffset, int type, bool minorKey);
