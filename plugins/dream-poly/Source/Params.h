@@ -30,6 +30,11 @@ namespace dp
         inline constexpr const char* arpMode = "arpMode";   inline constexpr const char* arpRate = "arpRate";
         inline constexpr const char* arpOct = "arpOct";     inline constexpr const char* arpGate = "arpGate";
         inline constexpr const char* arpSwing = "arpSwing"; inline constexpr const char* volume = "volume";
+        inline constexpr const char* oscModel = "oscModel"; inline constexpr const char* oscShape = "oscShape";
+        inline constexpr const char* filterModel = "filterModel"; inline constexpr const char* fMorph = "fMorph";
+        inline constexpr const char* os = "os";             inline constexpr const char* mpe = "mpe";
+        inline constexpr const char* mpeBend = "mpeBend";   inline constexpr const char* mpePress = "mpePress";
+        inline constexpr const char* mpeSlide = "mpeSlide";
     }
 
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -42,6 +47,7 @@ namespace dp
             *range, *saw, *pulse, *sub, *noise, *pw, *pwm, *tune,
             *lfoRate, *lfoDelay, *lfoWave, *lfoPitch, *lfoFilter, *lfoAmp, *hpf,
             *cutoff, *res, *fenv, *key, *velF, *drive, *fA, *fD, *fS, *fR, *aA, *aD, *aS, *aR, *vca, *velA,
-            *chorus, *chorusMix, *arpOn, *arpHold, *arpMode, *arpRate, *arpOct, *arpGate, *arpSwing, *volume;
+            *chorus, *chorusMix, *arpOn, *arpHold, *arpMode, *arpRate, *arpOct, *arpGate, *arpSwing, *volume,
+            *oscModel, *oscShape, *filterModel, *fMorph, *os, *mpe, *mpeBend, *mpePress, *mpeSlide;
     };
 }

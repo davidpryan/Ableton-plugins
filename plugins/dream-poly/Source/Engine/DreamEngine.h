@@ -16,6 +16,8 @@ enum class PlayMode { Poly = 0, Unison, Mono };
 enum class LfoWave { Triangle = 0, Sine, Square, SampleHold, RampDown };
 enum class ChorusMode { Off = 0, I, II, IandII };
 enum class HpfMode { Boost = 0, Flat, Mid, High };
+enum class OscModel { DCO = 0, VCO, Sync, DigitalFM };
+enum class FilterModel { Ladder24 = 0, Diode18, OTA12, SVF, MS20 };
 enum class ArpMode { Up = 0, Down, UpDown, Random, AsPlayed, Chord };
 
 // Arp step lengths in beats (quarter notes): 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32
@@ -43,6 +45,8 @@ struct Settings
     float pulseWidth = 0.5f;    // 0.05..0.95
     float pwmDepth = 0.f;       // LFO -> pulse width
     float tuneCents = 0.f;
+    int oscModel = 0;           // OscModel
+    float oscShape = 0.f;       // model-specific 0..1 (DCO: 2nd saw, VCO: triangle, Sync: ratio, FM: index)
     // LFO
     float lfoRate = 4.f;        // Hz
     float lfoDelay = 0.f;       // seconds fade-in
@@ -55,6 +59,14 @@ struct Settings
     // VCF
     float cutoff = 4000.f, resonance = 0.2f, filterEnv = 0.3f; // env in -1..1 (x 5 octaves)
     float keyTrack = 0.5f, velFilter = 0.3f, drive = 0.2f;
+    int filterModel = 0;        // FilterModel
+    float filterMorph = 0.f;    // SVF: LP -> BP -> HP
+    int oversample = 1;         // 0 = 1x, 1 = 2x, 2 = 4x
+    // MPE
+    bool mpe = false;
+    float mpeBendRange = 48.f;  // semitones for per-note bend
+    float mpePressure = 1.f;    // octaves of cutoff at full pressure
+    float mpeSlide = 1.5f;      // octaves of cutoff across the slide (CC74) range
     float fA = 0.01f, fD = 0.4f, fS = 0.4f, fR = 0.3f;
     // VCA
     bool gateMode = false;
@@ -82,8 +94,13 @@ public:
     // host transport (beats). If !haveHost the arp runs on bpm alone.
     void setTransport (double bpm, double ppq, bool playing, bool haveHost);
 
-    void noteOn (int note, float velocity01);
+    void noteOn (int note, float velocity01, int channel = 0);
     void noteOff (int note);
+    // MPE per-channel expression (channel index 0..15; channel 0 is the master channel)
+    void setNoteBend (int channel, float v);      // -1..1
+    void setNotePressure (int channel, float v);  // 0..1
+    void setNoteSlide (int channel, float v);     // 0..1
+    static constexpr int kLatencySamples = 12;    // fixed so the host sees a constant latency
     void allNotesOff();
     void pitchBend (float v);   // -1..1
     void modWheel (float v);    // 0..1
@@ -109,11 +126,21 @@ private:
         void kill() { stage = Idle; v = 0.f; }
     };
 
-    struct Ladder
+    struct Filt
     {
         float s[4] = { 0, 0, 0, 0 };
-        void reset() { s[0] = s[1] = s[2] = s[3] = 0.f; }
-        float process (float x, float g, float k, float drive);
+        float ic1 = 0.f, ic2 = 0.f, hpState = 0.f;
+        void reset() { s[0] = s[1] = s[2] = s[3] = ic1 = ic2 = hpState = 0.f; }
+        float process (float x, float g, float res, float drive, int model, float morph);
+    };
+
+    // half-band FIR decimator (2x -> 1x), 33 taps
+    struct HalfBand
+    {
+        float buf[64] = {};
+        int pos = 0; bool phase = false;
+        void reset() { for (auto& v : buf) v = 0.f; pos = 0; phase = false; }
+        bool push (float x, float& out);
     };
 
     struct Voice
@@ -132,7 +159,9 @@ private:
         float lfoFade = 0.f;
         float lfoFadeInc = 0.f;
         Env fEnv, aEnv;
-        Ladder ladder;
+        Filt filt;
+        double phase2 = 0.0;      // second oscillator (DCO osc2, sync slave, FM modulator)
+        int channel = 0;
         float hpState = 0.f;
         float pwSmooth = 0.5f;
     };
@@ -165,6 +194,8 @@ private:
     } chorus;
 
     // note helpers
+    int pendingChannel = 0;
+    float chBend[16] = {}, chPress[16] = {}, chSlide[16] = {};
     void startVoice (Voice& v, int note, float vel, bool retrigger, float detune, float pan, bool glideFromLast);
     Voice* allocate (int note);
     void releaseVoice (Voice& v);
@@ -235,6 +266,10 @@ private:
     bool prevPlaying = false;
     double lastHostPpq = 0.0;
 
+    // oversampling + latency alignment
+    HalfBand hbA[2], hbB[2];
+    float delayBuf[2][32] = {};
+    int delayPos = 0, lastOs = -1;
     float peak = 0.f;
     int ctrlCounter = 0;
     float gCache[kMaxVoices] = {}, cutoffHzCache[kMaxVoices] = {};

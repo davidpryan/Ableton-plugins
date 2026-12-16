@@ -122,7 +122,8 @@ void FilterView::paint (juce::Graphics& g)
     g.setColour (panelEdge); g.drawRoundedRectangle (r, 5.f, 1.f);
     const float fc = apvts.getRawParameterValue (pid::cutoff)->load(), res = apvts.getRawParameterValue (pid::res)->load();
     const int hp = (int) apvts.getRawParameterValue (pid::hpf)->load();
-    const float k = res * 4.1f;
+    const int model = (int) apvts.getRawParameterValue (pid::filterModel)->load();
+    const float morph = apvts.getRawParameterValue (pid::fMorph)->load();
     auto in = r.reduced (6.f, 6.f);
     juce::Path p;
     const int N = 120;
@@ -130,9 +131,24 @@ void FilterView::paint (juce::Graphics& g)
     {
         const float f = 20.f * std::pow (1000.f, (float) i / (float) (N - 1)); // 20 Hz .. 20 kHz
         const float w = f / fc;
-        // (1 + jw)^4 + k  -> magnitude
-        std::complex<float> one (1.f, w), den = one * one * one * one + k;
-        float mag = 1.f / std::abs (den) * (1.f + res * 0.5f);
+        const std::complex<float> jw (0.f, w), one (1.f, 0.f);
+        float mag = 1.f;
+        switch (model)
+        {
+            case 0: { auto d = (one + jw) * (one + jw) * (one + jw) * (one + jw) + res * 4.1f; mag = (1.f + res * 0.5f) / std::abs (d); break; }
+            case 1: { auto d = (one + jw) * (one + jw) * (one + jw) + res * 8.2f; mag = (1.f + res * 0.5f) / std::abs (d); break; }
+            case 2: { auto d = (one + jw) * (one + jw) + res * 3.6f; mag = (1.f + res * 0.5f) / std::abs (d); break; }
+            default:
+            {
+                const float kk = model == 4 ? std::max (0.02f, 2.f - 2.f * res) : 2.f - 2.f * res * 0.97f;
+                auto d = jw * jw + kk * jw + one;
+                const auto lp = one / d, bp = jw / d * std::min (kk, 1.f) * 1.4f, hpv = jw * jw / d;
+                std::complex<float> m = lp;
+                if (model == 3) m = morph < 0.5f ? lp + (bp - lp) * (morph * 2.f) : bp + (hpv - bp) * ((morph - 0.5f) * 2.f);
+                mag = std::abs (m);
+                break;
+            }
+        }
         if (hp == 2 || hp == 3)
         {
             const float f0 = hp == 2 ? 250.f : 700.f, x = f / f0;
@@ -210,6 +226,8 @@ DreamPolyEditor::DreamPolyEditor (DreamPolyProcessor& p)
     addKnob (pid::pw, "PW", "Pulse width.", cDco);
     addKnob (pid::pwm, "PWM", "LFO modulation of the pulse width.", cDco);
     addKnob (pid::tune, "TUNE", "Fine tune in cents.", cDco);
+    addCombo (pid::oscModel, "Oscillator model: DCO (Juno), VCO (analog curve + triangle), Sync (hard sync) or Digital FM.");
+    addKnob (pid::oscShape, "SHAPE", "Model control. DCO: second detuned saw. VCO: triangle. Sync: slave ratio. Digital FM: FM depth.", cDco);
     // VCF
     addKnob (pid::cutoff, "CUTOFF", "Low-pass filter cutoff (24 dB/oct).", cVcf);
     addKnob (pid::res, "RES", "Resonance. Turn it all the way up and the filter self-oscillates.", cVcf);
@@ -217,6 +235,8 @@ DreamPolyEditor::DreamPolyEditor (DreamPolyProcessor& p)
     addKnob (pid::key, "KEY", "Keyboard tracking of the cutoff.", cVcf);
     addKnob (pid::velF, "VEL", "Velocity opens the filter.", cVcf);
     addKnob (pid::drive, "DRIVE", "Filter input saturation.", cVcf);
+    addCombo (pid::filterModel, "Filter model: 24 dB ladder, 18 dB diode ladder, 12 dB OTA, state-variable, or MS-20 style.");
+    addKnob (pid::fMorph, "MORPH", "State-variable filter only: morph low-pass to band-pass to high-pass.", cVcf);
     // envelopes
     addKnob (pid::fA, "ATTACK", "Filter envelope attack.", cEnv);
     addKnob (pid::fD, "DECAY", "Filter envelope decay.", cEnv);
@@ -250,6 +270,12 @@ DreamPolyEditor::DreamPolyEditor (DreamPolyProcessor& p)
     addKnob (pid::glide, "GLIDE", "Portamento time.", cVoice);
     addKnob (pid::drift, "DRIFT", "Analog instability: slow random pitch drift per voice.", cVoice);
     addKnob (pid::bend, "BEND", "Pitch bend range in semitones.", cVoice);
+    // mpe / quality
+    addToggle (pid::mpe, "MPE", "MPE: per-note pitch bend, pressure and slide (CC74) from an MPE controller. Poly mode only.", cOut);
+    addCombo (pid::os, "Oversampling of the oscillator and filter. Higher is cleaner, costs more CPU.");
+    addKnob (pid::mpeBend, "BEND", "MPE per-note pitch bend range in semitones (MPE default is 48).", cOut);
+    addKnob (pid::mpePress, "PRESS", "MPE pressure opens the filter by this many octaves.", cOut);
+    addKnob (pid::mpeSlide, "SLIDE", "MPE slide (CC74) moves the cutoff by this many octaves around the centre.", cOut);
 
     for (auto* v : { &fEnvView, &aEnvView })
         addAndMakeVisible (*v);
@@ -291,7 +317,7 @@ DreamPolyEditor::DreamPolyEditor (DreamPolyProcessor& p)
     addAndMakeVisible (keyboard);
 
     refreshPresetText();
-    setSize (1280, 614);
+    setSize (1480, 614);
     startTimerHz (25);
 }
 
@@ -439,14 +465,16 @@ void DreamPolyEditor::resized()
         combos[pid::lfoWave]->cb.setBounds (lfo.getRight() - 96, lfo.getY() + 6, 86, 20);
         placeKnobs (c, { pid::lfoRate, pid::lfoDelay, pid::lfoPitch, pid::lfoFilter, pid::lfoAmp });
         row.removeFromLeft (gap);
-        auto dco = row.removeFromLeft (7 * kCell + 20);
-        c = section (dco, "DCO", cDco);
+        auto dco = row.removeFromLeft (8 * kCell + 20);
+        c = section (dco, "OSCILLATOR", cDco);
+        combos[pid::oscModel]->cb.setBounds (dco.getRight() - 170, dco.getY() + 6, 98, 20);
         combos[pid::range]->cb.setBounds (dco.getRight() - 66, dco.getY() + 6, 56, 20);
-        placeKnobs (c, { pid::saw, pid::pulse, pid::sub, pid::noise, pid::pw, pid::pwm, pid::tune });
+        placeKnobs (c, { pid::saw, pid::pulse, pid::sub, pid::noise, pid::pw, pid::pwm, pid::tune, pid::oscShape });
         row.removeFromLeft (gap);
         auto vcf = row;
-        c = section (vcf, "VCF  24 dB LADDER", cVcf);
-        placeKnobs (c, { pid::cutoff, pid::res, pid::fenv, pid::key, pid::velF, pid::drive });
+        c = section (vcf, "FILTER", cVcf);
+        combos[pid::filterModel]->cb.setBounds (vcf.getRight() - 110, vcf.getY() + 6, 100, 20);
+        placeKnobs (c, { pid::cutoff, pid::res, pid::fenv, pid::key, pid::velF, pid::drive, pid::fMorph });
     }
     area.removeFromTop (gap);
     // row B: filter env | amp env | chorus/out | arp
@@ -494,6 +522,12 @@ void DreamPolyEditor::resized()
         learnBtn.setBounds (c.getX(), c.getY() + 2, 104, 26);
         clearCcBtn.setBounds (c.getX() + 112, c.getY() + 2, 96, 26);
         learnStatus.setBounds (c.getX() - 2, c.getY() + 34, ml.getWidth() - 16, 36);
+        row.removeFromLeft (gap);
+        auto mp = row.removeFromLeft (3 * kCell + 20);
+        c = section (mp, "MPE / OS", cOut);
+        toggles[pid::mpe]->b.setBounds (mp.getRight() - 120, mp.getY() + 6, 48, 20);
+        combos[pid::os]->cb.setBounds (mp.getRight() - 66, mp.getY() + 6, 56, 20);
+        placeKnobs (c, { pid::mpeBend, pid::mpePress, pid::mpeSlide });
         row.removeFromLeft (gap);
         auto fl = row.removeFromLeft (250);
         c = section (fl, "FILTER RESPONSE", cVcf);
