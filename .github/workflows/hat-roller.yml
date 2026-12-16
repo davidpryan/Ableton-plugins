@@ -1,8 +1,14 @@
-name: build
+name: hat-roller
 on:
   push:
+    paths: ['plugins/hat-roller/**', '.github/workflows/hat-roller.yml']
   pull_request:
+    paths: ['plugins/hat-roller/**', '.github/workflows/hat-roller.yml']
   workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: plugins/hat-roller
 
 jobs:
   windows:
@@ -31,21 +37,17 @@ jobs:
       - name: pluginval (strictness 5)
         shell: bash
         run: ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process --output-dir pluginval-logs "$VST3_PATH"
-      - name: Install Inno Setup and build installer
+      - name: Build installer
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVst3Dir=$env:GITHUB_WORKSPACE\$env:VST3_PATH" installer\HatRoller.iss
-      - uses: actions/upload-artifact@v4
-        with:
-          name: HatRoller-vst3
-          path: ${{ env.VST3_PATH }}
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVst3Dir=$env:GITHUB_WORKSPACE\plugins\hat-roller\$env:VST3_PATH" installer\HatRoller.iss
       - uses: actions/upload-artifact@v4
         with:
           name: HatRoller-installer
-          path: installer/Output/*.exe
+          path: plugins/hat-roller/installer/Output/*.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pluginval-logs
-          path: pluginval-logs
+          path: plugins/hat-roller/pluginval-logs
