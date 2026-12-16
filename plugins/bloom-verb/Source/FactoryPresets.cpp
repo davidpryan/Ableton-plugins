@@ -90,6 +90,71 @@ namespace bloom
             add ("Eighth Note Flutter", R, { {"mode",5}, {"mix",.3f}, {"decay",2}, {"swellSync",1}, {"swellDiv",0}, {"swellShape",.3f}, {"lowCut",200} });
             add ("Vocal Pre-Verb", R, { {"mode",5}, {"mix",.25f}, {"decay",3}, {"swellTime",600}, {"swellShape",.4f}, {"lowCut",200}, {"highCut",14000}, {"duck",.3f} });
 
+            // ================= Wave 2 classics =================
+            // ---------------- Plate (mode 6) ----------------
+            const char* Pl = "Plate";
+            add ("Gold Foil Vocal", Pl, { {"mode",6}, {"mix",.22f}, {"decay",2.0f}, {"size",.5f}, {"predelay",30}, {"character",.7f}, {"lowCut",180}, {"duck",.25f} });
+            add ("Steel Snare Plate", Pl, { {"mode",6}, {"mix",.3f}, {"decay",1.5f}, {"size",.4f}, {"predelay",5}, {"character",.85f}, {"lowCut",250}, {"diffusion",.9f} });
+            add ("Dark Sixties Plate", Pl, { {"mode",6}, {"mix",.28f}, {"decay",3.2f}, {"size",.6f}, {"predelay",15}, {"character",.15f}, {"hiDamp",5500}, {"modDepth",.2f} });
+            add ("Long Ballad Plate", Pl, { {"mode",6}, {"mix",.3f}, {"decay",4.5f}, {"size",.75f}, {"predelay",45}, {"character",.55f}, {"lowCut",150}, {"modDepth",.35f}, {"output",-1} });
+            add ("Plate Send (100% wet)", Pl, { {"mode",6}, {"mix",1.0f}, {"decay",2.6f}, {"size",.55f}, {"predelay",20}, {"character",.6f}, {"lowCut",200}, {"highCut",14000}, {"output",-4} });
+
+            // ---------------- Room (mode 7) ----------------
+            const char* Rm = "Room";
+            add ("Small Live Room", Rm, { {"mode",7}, {"mix",.2f}, {"decay",.6f}, {"size",.25f}, {"character",.55f}, {"erLevel",.7f} });
+            add ("Kit Room Smash", Rm, { {"mode",7}, {"mix",.35f}, {"decay",.9f}, {"size",.4f}, {"character",.85f}, {"erLevel",.9f}, {"lowCut",90}, {"width",1.3f} });
+            add ("Carpeted Den", Rm, { {"mode",7}, {"mix",.18f}, {"decay",.45f}, {"size",.2f}, {"character",.1f}, {"erLevel",.6f}, {"hiDamp",5000} });
+            add ("Big Wooden Room", Rm, { {"mode",7}, {"mix",.25f}, {"decay",1.4f}, {"size",.7f}, {"predelay",8}, {"character",.45f}, {"erLevel",.6f} });
+            add ("Garage Band", Rm, { {"mode",7}, {"mix",.3f}, {"decay",1.1f}, {"size",.5f}, {"character",.95f}, {"erLevel",.8f}, {"hiDamp",12000}, {"bassMult",1.2f} });
+
+            // ---------------- Chamber (mode 8) ----------------
+            const char* Ch = "Chamber";
+            add ("Basement Echo Chamber", Ch, { {"mode",8}, {"mix",.28f}, {"decay",2.4f}, {"size",.5f}, {"predelay",20}, {"character",.4f}, {"erLevel",.5f} });
+            add ("Tiled Vocal Chamber", Ch, { {"mode",8}, {"mix",.24f}, {"decay",1.9f}, {"size",.4f}, {"predelay",35}, {"character",.8f}, {"erLevel",.4f}, {"lowCut",160} });
+            add ("Concrete Stairwell", Ch, { {"mode",8}, {"mix",.32f}, {"decay",3.6f}, {"size",.75f}, {"character",.6f}, {"erLevel",.7f}, {"hiDamp",11000} });
+            add ("Warm Strings Chamber", Ch, { {"mode",8}, {"mix",.3f}, {"decay",2.8f}, {"size",.65f}, {"predelay",25}, {"character",.2f}, {"erLevel",.45f}, {"hiDamp",6500}, {"bassMult",1.15f} });
+            add ("Motown Style Chamber", Ch, { {"mode",8}, {"mix",.26f}, {"decay",2.2f}, {"size",.55f}, {"predelay",15}, {"character",.55f}, {"erLevel",.55f}, {"lowCut",120}, {"highCut",12000} });
+
+            // ---------------- Spring (mode 9) ----------------
+            const char* Spr = "Spring";
+            add ("Surf Drip", Spr, { {"mode",9}, {"mix",.4f}, {"decay",2.8f}, {"size",.5f}, {"springs",1}, {"springTension",.35f}, {"springDrip",.9f} });
+            add ("Amp Spring Tank", Spr, { {"mode",9}, {"mix",.25f}, {"decay",2.0f}, {"size",.5f}, {"springs",2}, {"springTension",.5f}, {"springDrip",.5f} });
+            add ("Single Spring Twang", Spr, { {"mode",9}, {"mix",.3f}, {"decay",1.6f}, {"size",.4f}, {"springs",0}, {"springTension",.7f}, {"springDrip",.6f} });
+            add ("Dub Spring Splash", Spr, { {"mode",9}, {"mix",.45f}, {"decay",4.5f}, {"size",.7f}, {"springs",2}, {"springTension",.25f}, {"springDrip",1.0f}, {"modDepth",.5f}, {"lowCut",150} });
+            add ("Tight Studio Spring", Spr, { {"mode",9}, {"mix",.2f}, {"decay",1.2f}, {"size",.3f}, {"springs",1}, {"springTension",.85f}, {"springDrip",.2f}, {"modDepth",.1f} });
+
+            // ---------------- Gated (mode 10) ----------------
+            const char* Gt = "Gated";
+            add ("Eighties Gated Snare", Gt, { {"mode",10}, {"mix",.4f}, {"decay",2.5f}, {"size",.6f}, {"gateShape",0}, {"gateTime",320}, {"gateThresh",-28}, {"lowCut",150} });
+            add ("Huge Tom Gate", Gt, { {"mode",10}, {"mix",.45f}, {"decay",3.5f}, {"size",.8f}, {"gateShape",0}, {"gateTime",450}, {"gateThresh",-32}, {"width",1.4f} });
+            add ("Nonlinear Burst", Gt, { {"mode",10}, {"mix",.4f}, {"size",.6f}, {"gateShape",1}, {"gateTime",280}, {"gateThresh",-30} });
+            add ("Reverse Gate Snare", Gt, { {"mode",10}, {"mix",.45f}, {"size",.6f}, {"gateShape",2}, {"gateTime",350}, {"gateThresh",-30}, {"lowCut",200} });
+            add ("Short Clap Gate", Gt, { {"mode",10}, {"mix",.35f}, {"decay",1.5f}, {"size",.4f}, {"gateShape",0}, {"gateTime",160}, {"gateThresh",-24}, {"lowCut",250} });
+
+            // ---------------- 80s Digital (mode 11) ----------------
+            const char* Dg = "80s Digital";
+            add ("Digital Concert Hall", Dg, { {"mode",11}, {"mix",.3f}, {"decay",3.2f}, {"size",.7f}, {"predelay",30}, {"digiType",0}, {"age",.2f} });
+            add ("Rich Digital Plate", Dg, { {"mode",11}, {"mix",.25f}, {"decay",2.2f}, {"size",.5f}, {"predelay",15}, {"digiType",1}, {"age",.15f}, {"lowCut",150} });
+            add ("Small Digital Room", Dg, { {"mode",11}, {"mix",.22f}, {"decay",.9f}, {"size",.4f}, {"digiType",2}, {"age",.3f} });
+            add ("Chorus Space Pads", Dg, { {"mode",11}, {"mix",.4f}, {"decay",6}, {"size",.8f}, {"predelay",40}, {"digiType",3}, {"modDepth",.8f}, {"modRate",.4f}, {"age",.2f}, {"output",-2} });
+            add ("Crunchy Early Digital", Dg, { {"mode",11}, {"mix",.35f}, {"decay",2.8f}, {"size",.6f}, {"digiType",0}, {"age",.9f}, {"hiDamp",7000} });
+
+            // ---------------- Huge Space (mode 12) ----------------
+            const char* Hg = "Huge Space";
+            add ("Endless Horizon", Hg, { {"mode",12}, {"mix",.45f}, {"decay",25}, {"size",.95f}, {"predelay",40}, {"character",.6f}, {"modDepth",.5f}, {"output",-3} });
+            add ("Event Horizon", Hg, { {"mode",12}, {"mix",.55f}, {"decay",50}, {"size",1.0f}, {"character",.9f}, {"gravity",.4f}, {"hiDamp",5000}, {"width",1.6f}, {"output",-5} });
+            add ("Blooming Galaxy", Hg, { {"mode",12}, {"mix",.5f}, {"decay",30}, {"size",.9f}, {"character",.7f}, {"gravity",-.6f}, {"modDepth",.6f}, {"output",-4} });
+            add ("Ambient Cloud Send", Hg, { {"mode",12}, {"mix",1.0f}, {"decay",18}, {"size",.85f}, {"predelay",60}, {"character",.5f}, {"lowCut",250}, {"highCut",11000}, {"output",-6} });
+            add ("Frozen Continent", Hg, { {"mode",12}, {"mix",.6f}, {"decay",60}, {"size",1.0f}, {"character",.8f}, {"freeze",1}, {"modDepth",.7f}, {"width",1.8f}, {"output",-6} });
+
+            // ---------------- Auto-Swell (mode 13) ----------------
+            const char* As = "Auto-Swell";
+            add ("Volume Pedal Swells", As, { {"mode",13}, {"mix",.35f}, {"decay",5}, {"size",.7f}, {"autoRise",500}, {"autoSens",-40}, {"autoDry",1.0f} });
+            add ("Slow Violin Bow", As, { {"mode",13}, {"mix",.4f}, {"decay",7}, {"size",.8f}, {"autoRise",1200}, {"autoSens",-42}, {"autoDry",1.0f}, {"modDepth",.5f} });
+            add ("Ambient Guitar Wash", As, { {"mode",13}, {"mix",.55f}, {"decay",12}, {"size",.9f}, {"predelay",30}, {"autoRise",800}, {"autoSens",-45}, {"autoDry",.8f}, {"width",1.5f}, {"output",-2} });
+            add ("Swell Only The Verb", As, { {"mode",13}, {"mix",.4f}, {"decay",6}, {"size",.75f}, {"autoRise",700}, {"autoSens",-40}, {"autoDry",0.0f} });
+            add ("Quick Fade-In Keys", As, { {"mode",13}, {"mix",.3f}, {"decay",4}, {"size",.6f}, {"autoRise",180}, {"autoSens",-38}, {"autoDry",1.0f}, {"lowCut",150} });
+
             // ---------------- Sound Design ----------------
             const char* D = "Sound Design";
             add ("Infinite Shimmer Storm", D, { {"mode",0}, {"mix",.6f}, {"decay",60}, {"size",1.0f}, {"shim1",.8f}, {"shim2",.6f}, {"pitch1",24}, {"pitch2",12}, {"modDepth",.9f}, {"modRate",.5f}, {"width",2.0f}, {"output",-6} });

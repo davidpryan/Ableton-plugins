@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 
 using namespace bloom;
+static_assert (bloom::numModes == (int) bloom::NumModes, "modeNames and the engine Mode enum must match");
 
 struct BloomVerbAudioProcessor::Raw
 {
@@ -16,10 +17,14 @@ struct BloomVerbAudioProcessor::Raw
         vintType = g (ids::vintType); age = g (ids::age); roomType = g (ids::roomType); erLevel = g (ids::erLevel);
         gravity = g (ids::gravity); irSelect = g (ids::irSelect); irStretch = g (ids::irStretch); irLength = g (ids::irLength);
         swellTime = g (ids::swellTime); swellSync = g (ids::swellSync); swellDiv = g (ids::swellDiv); swellShape = g (ids::swellShape);
+        character = g (ids::character); springs = g (ids::springs); springTension = g (ids::springTension); springDrip = g (ids::springDrip);
+        gateShape = g (ids::gateShape); gateTime = g (ids::gateTime); gateThresh = g (ids::gateThresh); digiType = g (ids::digiType);
+        autoRise = g (ids::autoRise); autoSens = g (ids::autoSens); autoDry = g (ids::autoDry);
     }
     std::atomic<float> *mode, *mix, *decay, *size, *predelay, *shim1, *bloom, *freeze, *diffusion, *modDepth, *modRate, *hiDamp, *bassMult,
         *lowCut, *highCut, *duck, *width, *output, *kill, *pitch1, *pitch2, *shim2, *shimTone, *vintType, *age, *roomType, *erLevel,
-        *gravity, *irSelect, *irStretch, *irLength, *swellTime, *swellSync, *swellDiv, *swellShape;
+        *gravity, *irSelect, *irStretch, *irLength, *swellTime, *swellSync, *swellDiv, *swellShape,
+        *character, *springs, *springTension, *springDrip, *gateShape, *gateTime, *gateThresh, *digiType, *autoRise, *autoSens, *autoDry;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -179,7 +184,7 @@ void BloomVerbAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     // Build the engine parameter block
     EngineParams p;
     const auto& r = *raw;
-    p.mode = std::max (0, std::min (5, juce::roundToInt (r.mode->load())));
+    p.mode = std::max (0, std::min ((int) NumModes - 1, juce::roundToInt (r.mode->load())));
     p.mix = r.mix->load(); p.decay = r.decay->load(); p.size = r.size->load(); p.predelayMs = r.predelay->load();
     p.shim1 = r.shim1->load(); p.bloom = r.bloom->load(); p.freeze = r.freeze->load() > 0.5f; p.kill = r.kill->load() > 0.5f;
     p.diffusion = r.diffusion->load(); p.modDepth = r.modDepth->load(); p.modRate = r.modRate->load();
@@ -190,6 +195,11 @@ void BloomVerbAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     p.roomType = juce::roundToInt (r.roomType->load()); p.erLevel = r.erLevel->load(); p.gravity = r.gravity->load();
     p.swellMs = r.swellTime->load(); p.swellShape = r.swellShape->load(); p.swellSync = r.swellSync->load() > 0.5f;
     p.swellQuarters = swellDivQuarters[std::max (0, std::min (4, juce::roundToInt (r.swellDiv->load())))];
+    p.character = r.character->load(); p.springs = 1 + juce::roundToInt (r.springs->load());
+    p.springTension = r.springTension->load(); p.springDrip = r.springDrip->load();
+    p.gateShape = juce::roundToInt (r.gateShape->load()); p.gateTimeMs = r.gateTime->load(); p.gateThreshDb = r.gateThresh->load();
+    p.digiType = juce::roundToInt (r.digiType->load());
+    p.autoRiseMs = r.autoRise->load(); p.autoSensDb = r.autoSens->load(); p.autoDry = r.autoDry->load();
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {

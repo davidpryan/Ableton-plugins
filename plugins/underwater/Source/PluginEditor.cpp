@@ -53,6 +53,14 @@ UnderwaterEditor::UnderwaterEditor (UnderwaterProcessor& p) : AudioProcessorEdit
     addKnob (smear, "smear", "SMEAR", "Chorus-like blur: blends in a second, oppositely modulated delay tap.");
     addKnob (output, "output", "OUTPUT", "Output level in dB.");
 
+    addKnob (speed, "speed", "SPEED", "Varispeed for the Slowed and Fog modes. 0.80x is a classic slowed edit; lower drops pitch further (shown in semitones).");
+    addKnob (space, "space", "SPACE", "Reverb amount for the Slowed and Fog modes.");
+    addKnob (decay, "decay", "DECAY", "Reverb length, 1 to 20 seconds (Fog stretches it further).");
+    addKnob (grit, "grit", "GRIT", "Soft saturation into the reverb. Higher = dirtier, murkier tails.");
+    modeBox.addItemList ({ "Classic", "Slowed + Reverb", "Witch-House Fog" }, 1);
+    modeBox.setTooltip ("Classic = the original drifting underwater filter. Slowed + Reverb adds varispeed and a big reverb. Witch-House Fog goes darker, longer and grittier.");
+    modeAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "mode", modeBox);
+    addAndMakeVisible (modeBox);
     addAndMakeVisible (presetBox); addAndMakeVisible (prev); addAndMakeVisible (next); addAndMakeVisible (save);
     refreshPresetMenu();
     presetBox.onChange = [this]
@@ -75,12 +83,12 @@ UnderwaterEditor::UnderwaterEditor (UnderwaterProcessor& p) : AudioProcessorEdit
     };
     help.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.55f)); help.setFont (juce::FontOptions (12.f));
     help.setJustificationType (juce::Justification::centred);
-    help.setText ("Hover a control for help. Double-click a knob to reset. Try Depth first.", juce::dontSendNotification);
+    help.setText ("Hover a control for help. Double-click a knob to reset. Pick a Mode, then try Speed and Space.", juce::dontSendNotification);
     addAndMakeVisible (help);
 
-    setResizable (true, true); setResizeLimits (560, 380, 1400, 950);
-    getConstrainer()->setFixedAspectRatio (1.5);
-    setSize (720, 480);
+    setResizable (true, true); setResizeLimits (560, 460, 1400, 1170);
+    getConstrainer()->setFixedAspectRatio (1.2);
+    setSize (720, 600);
     startTimerHz (30);
 }
 
@@ -125,7 +133,7 @@ void UnderwaterEditor::paint (juce::Graphics& g)
     g.setGradientFill (juce::ColourGradient (bgTop, 0, 0, bgBot, 0, (float) getHeight(), false)); g.fillAll();
     float s = getWidth() / 720.f;
     g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (22.f * s, juce::Font::bold));
-    g.drawText ("UNDERWATER", (int) (20 * s), (int) (10 * s), (int) (260 * s), (int) (30 * s), juce::Justification::left);
+    g.drawText ("UNDERWATER", (int) (20 * s), (int) (10 * s), (int) (200 * s), (int) (30 * s), juce::Justification::left);
 
     // live display: filter response + drifting cutoff + waves
     auto d = display.toFloat();
@@ -172,19 +180,24 @@ void UnderwaterEditor::resized()
     save.setBounds (top.removeFromRight ((int) (60 * s))); top.removeFromRight (4);
     next.setBounds (top.removeFromRight ((int) (30 * s))); prev.setBounds (top.removeFromRight ((int) (30 * s)));
     presetBox.setBounds (top.removeFromRight ((int) (220 * s)).reduced (4, 0));
+    modeBox.setBounds (top.removeFromRight ((int) (170 * s)).reduced (4, 0));
     auto area = getLocalBounds().withTrimmedTop ((int) (52 * s)).withTrimmedBottom ((int) (28 * s)).reduced ((int) (14 * s));
-    display = area.removeFromTop ((int) (area.getHeight() * 0.32f)).reduced (0, 2);
+    display = area.removeFromTop ((int) (area.getHeight() * 0.26f)).reduced (0, 2);
     area.removeFromTop ((int) (6 * s));
     auto place = [&] (Knob& k, juce::Rectangle<int> r)
     {
         k.name.setBounds (r.removeFromTop ((int) (18 * s))); k.value.setBounds (r.removeFromBottom ((int) (18 * s))); k.s.setBounds (r);
         k.name.setFont (juce::FontOptions (12.f * s, juce::Font::bold)); k.value.setFont (juce::FontOptions (12.f * s));
     };
-    auto row1 = area.removeFromTop (area.getHeight() / 2);
+    auto row1 = area.removeFromTop (area.getHeight() / 3);
+    auto row2 = area.removeFromTop (area.getHeight() / 2);
     Knob* r1[] = { &depth, &current, &turbulence, &wobble, &resonance };
     Knob* r2[] = { &tone, &width, &smear, &mix, &output };
     int cw = row1.getWidth() / 5;
     for (auto* k : r1) place (*k, row1.removeFromLeft (cw));
-    for (auto* k : r2) place (*k, area.removeFromLeft (cw));
+    for (auto* k : r2) place (*k, row2.removeFromLeft (cw));
+    Knob* r3[] = { &speed, &space, &decay, &grit };
+    area.removeFromLeft (cw / 2);
+    for (auto* k : r3) place (*k, area.removeFromLeft (cw));
     help.setBounds (getLocalBounds().removeFromBottom ((int) (26 * s)));
 }

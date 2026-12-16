@@ -32,6 +32,7 @@ void BloomEngine::prepare (double sampleRate, int maxBlockSize)
     nat.fdn.prepare (sr, kNatBases, 7.2f);
     nat.er.init ((int) (1.0 * sr)); nat.lateIn.init ((int) (0.3 * sr));
     rev.fdn.prepare (sr, kRevBases, 2.6f);
+    classic.prepare (sr);
 
     // vintage plate
     const float f = fs / kVf, ms = 4.7f;
@@ -97,7 +98,7 @@ void BloomEngine::resetMode (int m)
             rev.idx = 0; rev.playLen = 0; rev.fdn.clear();
             for (auto& r : rev.diff) for (auto& a : r) a.clear();
             break;
-        default: break;
+        default: classic.reset (m); break;
     }
 }
 
@@ -180,7 +181,7 @@ void BloomEngine::configureMode (int m, const EngineParams& p, int n)
             for (auto& r : rev.diff) for (auto& a : r) a.g = 0.3f + 0.3f * p.diffusion;
             break;
         }
-        default: break;
+        default: classic.configure (m, p, n, killGain, inEnv.env); break;
     }
 }
 
@@ -306,7 +307,7 @@ void BloomEngine::tickMode (int m, float l, float r, float& oL, float& oR)
             }
             break;
         }
-        default: oL = oR = 0;
+        default: classic.tick (m, l, r, oL, oR); break;
     }
 }
 
@@ -324,6 +325,7 @@ void BloomEngine::process (const float* inL, const float* inR, const float* scL,
         if (curMode == Reverse) { rev.segLen = (int) (0.5 * sr); }
         vint.curScale = vint.tgtScale = kVintTypeScale[std::max (0, std::min (3, p.vintType))] * (0.5f + p.size);
         nat.curScale = nat.tgtScale = kRoomMul[std::max (0, std::min (3, p.roomType))] * sizeScale (p.size);
+        classic.snap (p);
     }
     // mode switching with equal-power crossfade
     if (p.mode != curMode)
@@ -364,7 +366,7 @@ void BloomEngine::process (const float* inL, const float* inR, const float* scL,
     }
     const bool useLc = p.lowCutHz > 21.0f, useHc = p.highCutHz < 19500.0f;
     const float tgtOut = dbToGain (p.outputDb);
-    const float bloomSec = std::max (p.bloom * 4.0f, (curMode == Space && p.gravity < 0) ? -p.gravity * 4.0f : 0.0f);
+    const float bloomSec = std::max (p.bloom * 4.0f, ((curMode == Space || curMode == HugeSpace) && p.gravity < 0) ? -p.gravity * 4.0f : 0.0f);
     const float xfStep = 1.0f / (0.05f * (float) sr);
     float pkIn = 0, pkOut = 0;
 
@@ -381,7 +383,16 @@ void BloomEngine::process (const float* inL, const float* inR, const float* scL,
         swellPos += 1.0f;
         float swellGain = 1.0f;
         if (bloomSec > 0.001f) { const float u = std::min (1.0f, swellPos / (bloomSec * (float) sr)); swellGain = u * u * (3.0f - 2.0f * u); }
-        const float gin = swellGain * sFreezeIn.tick (p.freeze ? 0.0f : 1.0f);
+        // Auto-Swell: a volume swell on every new note (dry too, by Dry Swell), weighted by the mode crossfade
+        float autoG = 1.0f;
+        if (curMode == AutoSwell || prevMode == AutoSwell)
+        {
+            const float g = classic.swellGain (xl, xr);
+            const float w = prevMode < 0 ? 1.0f : (curMode == AutoSwell ? std::sin (xfade * 1.5707963f) : std::cos (xfade * 1.5707963f));
+            autoG = 1.0f - w * (1.0f - g);
+        }
+        const float dryAuto = 1.0f - p.autoDry * (1.0f - autoG);
+        const float gin = swellGain * autoG * sFreezeIn.tick (p.freeze ? 0.0f : 1.0f);
         pd[0].push (xl * gin); pd[1].push (xr * gin);
         const float pre = sPre.tick (p.predelayMs * 0.001f * (float) sr);
         float dl, dr;
@@ -418,7 +429,7 @@ void BloomEngine::process (const float* inL, const float* inR, const float* scL,
         const float mx = sMix.tick (p.mix);
         const float wetG = std::sin (mx * 1.5707963f), dryG = std::cos (mx * 1.5707963f);
         const float og = sOut.tick (tgtOut);
-        const float ol = (xl * dryG + wl * wetG) * og, orr = (xr * dryG + wr * wetG) * og;
+        const float ol = (xl * dryG * dryAuto + wl * wetG) * og, orr = (xr * dryG * dryAuto + wr * wetG) * og;
         outL[i] = ol; outR[i] = orr;
         pkOut = std::max (pkOut, std::max (std::fabs (ol), std::fabs (orr)));
     }
