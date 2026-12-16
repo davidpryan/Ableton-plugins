@@ -1,8 +1,10 @@
-name: Build
+name: Formant Space
 
 on:
   push:
+    paths: ['plugins/formant-space/**', '.github/workflows/formant-space.yml']
   pull_request:
+    paths: ['plugins/formant-space/**', '.github/workflows/formant-space.yml']
   workflow_dispatch:
 
 jobs:
@@ -31,7 +33,7 @@ jobs:
       - name: Configure
         run: cmake -S plugins/formant-space -B build -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build
+      - name: Formant Space
         run: cmake --build build --config Release --target FormantSpace_VST3 --parallel
 
       - name: Locate VST3

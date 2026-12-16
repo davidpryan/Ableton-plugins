@@ -25,7 +25,7 @@ public:
     {
         inBuf.assign (kFFT, 0.f); outBuf.assign (kFFT * 2, 0.f);
         pos = 0; outRead = 0;
-        work.assign (kFFT * 2, 0.f); cep.assign (kFFT * 2, 0.f); env.assign (kBins, 1.f);
+        work.assign (kFFT * 2, 0.f); scratch.assign (kFFT * 2, 0.f); cep.assign (kFFT * 2, 0.f); env.assign (kBins, 1.f);
     }
 
     void setShiftSemitones (float st) { ratio = std::pow (2.0f, st / 12.0f); }
@@ -48,7 +48,7 @@ private:
         // gather latest kFFT samples in order
         for (int i = 0; i < kFFT; ++i)
             work[(size_t) (2 * i)] = inBuf[(size_t) ((pos + i) % kFFT)] * window[(size_t) i], work[(size_t) (2 * i + 1)] = 0.f;
-        fft.perform (reinterpret_cast<juce::dsp::Complex<float>*> (work.data()), reinterpret_cast<juce::dsp::Complex<float>*> (work.data()), false);
+        run (work, false);
 
         // log magnitude -> cepstrum
         for (int i = 0; i < kFFT; ++i)
@@ -58,7 +58,7 @@ private:
             cep[(size_t) (2 * i)] = std::log (std::sqrt (re * re + im * im) + 1e-7f);
             cep[(size_t) (2 * i + 1)] = 0.f;
         }
-        fft.perform (reinterpret_cast<juce::dsp::Complex<float>*> (cep.data()), reinterpret_cast<juce::dsp::Complex<float>*> (cep.data()), true);
+        run (cep, true);
         // lifter (keep low quefrencies, symmetric), scale by 1/N applied by JUCE inverse
         for (int i = 0; i < kFFT; ++i)
         {
@@ -66,7 +66,7 @@ private:
             float w = q < lifter ? 1.f : (q < lifter + 8 ? 0.5f + 0.5f * std::cos (juce::MathConstants<float>::pi * (float) (q - lifter) / 8.f) : 0.f);
             cep[(size_t) (2 * i)] *= w; cep[(size_t) (2 * i + 1)] = 0.f;
         }
-        fft.perform (reinterpret_cast<juce::dsp::Complex<float>*> (cep.data()), reinterpret_cast<juce::dsp::Complex<float>*> (cep.data()), false);
+        run (cep, false);
         for (int k = 0; k < kBins; ++k) env[(size_t) k] = std::exp (cep[(size_t) (2 * k)]);
 
         // warp envelope: Y(k) = X(k)/E(k) * E(k/ratio)
@@ -90,7 +90,7 @@ private:
             tmp[(size_t) (2 * (kFFT - k) + 1)] = -tmp[(size_t) (2 * k + 1)];
         }
         tmp[1] = 0.f; tmp[(size_t) (2 * (kFFT / 2) + 1)] = 0.f;
-        fft.perform (reinterpret_cast<juce::dsp::Complex<float>*> (tmp.data()), reinterpret_cast<juce::dsp::Complex<float>*> (tmp.data()), true);
+        run (tmp, true);
 
         // overlap-add; output frame starts at outRead (aligned so total latency == kFFT)
         int n = (int) outBuf.size();
@@ -98,6 +98,14 @@ private:
             outBuf[(size_t) ((outRead + i) % n)] += tmp[(size_t) (2 * i)] * window[(size_t) i] * norm;
     }
 
+    // JUCE's fallback FFT does not support in-place transforms, so go through a scratch buffer.
+    void run (std::vector<float>& d, bool inverse)
+    {
+        scratch.resize (d.size());
+        fft.perform (reinterpret_cast<const juce::dsp::Complex<float>*> (d.data()), reinterpret_cast<juce::dsp::Complex<float>*> (scratch.data()), inverse);
+        std::copy (scratch.begin(), scratch.begin() + (long) (2 * kFFT), d.begin());
+    }
+    std::vector<float> scratch;
     juce::dsp::FFT fft;
     std::vector<float> window, inBuf, outBuf, work, cep, env, tmpSpec;
     int pos = 0, outRead = 0, lifter = 40;

@@ -84,7 +84,7 @@ void FormantSpaceProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::M
 
     auto* d0 = buf.getWritePointer (0);
     auto* d1 = ch > 1 ? buf.getWritePointer (1) : d0;
-    float peak = 0.f, rpeak = 0.f;
+    float peak = 0.f, rpeak = 0.f, chk = 0.f;
     for (int i = 0; i < n; ++i)
     {
         const float st = sFormant.getNextValue(), mix = sMix.getNextValue(), og = sOut.getNextValue(), w = sWidth.getNextValue();
@@ -97,7 +97,15 @@ void FormantSpaceProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::M
         rpeak = juce::jmax (rpeak, std::abs (rl));
         float oL = (fl + rl * mix * 1.5f) * og, oR = (fr + rr * mix * 1.5f) * og;
         d0[i] = oL; if (ch > 1) d1[i] = oR;
-        peak = juce::jmax (peak, std::abs (oL), std::abs (oR));
+        peak = juce::jmax (peak, std::abs (oL), std::abs (oR)); chk += oL * 0.f + oR * 0.f + oL;
+    }
+    if (! std::isfinite (chk) || ! std::isfinite (peak) || ! std::isfinite (rpeak))
+    {   // safety net: never emit NaN/Inf; rebuild DSP state
+        buf.clear();
+        for (auto& s : shifter) s.reset();
+        reverb.prepare (sr); lastSize = -1;
+        for (auto& h : hp) h.reset();
+        peak = rpeak = 0.f;
     }
     outLevel.store (peak); reverbLevel.store (rpeak);
 }
