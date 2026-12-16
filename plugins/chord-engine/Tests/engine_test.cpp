@@ -74,6 +74,18 @@ static void testTheory() {
     CHECK(parseNumeral("V7sus4", off, type)); CHECK_EQ(type, 22);
     CHECK(parseNumeral("ii\xC3\xB8", off, type)); CHECK_EQ(type, 11);
     CHECK(!parseNumeral("xyz", off, type));
+    // minor keys: plain III / VI / VII are the flattened degrees
+    CHECK(parseNumeral("VI", off, type, true)); CHECK_EQ(off, 8);
+    CHECK(parseNumeral("III", off, type, true)); CHECK_EQ(off, 3);
+    CHECK(parseNumeral("VII", off, type, true)); CHECK_EQ(off, 10);
+    CHECK(parseNumeral("VI", off, type, false)); CHECK_EQ(off, 9);
+    for (uint32_t seed = 1; seed < 40; ++seed)
+        for (int genre = 0; genre < numGenres(); ++genre) {
+            GenParams gp; gp.genre = genre; gp.scale = 1; gp.length = 4; gp.seed = seed; gp.complexity = 0.f;
+            std::array<ProgSlot, kMaxProgSlots> slots {};
+            generateProgression(gp, slots);
+            for (int i = 0; i < 4; ++i) { const int r = slots[(size_t) i].rootOffset; CHECK(inScale(r, 0, 1) || r == 1 || r == 6 || r == 11); }
+        }
     // all genre progressions parse
     for (int g = 1; g < numGenres(); ++g)
         for (int sc : { 0, 1 }) {
