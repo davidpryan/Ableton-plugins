@@ -17,7 +17,7 @@ enum Gp
     Click, Mono, Glide, BendRange, Spread,
     LfoRate, LfoShape, LfoFade, LfoPitch, LfoFm, LfoFilt, LfoAmp,
     FltType, FltRes, FltEnv, FltKey, FltVel, FltA, FltD, FltS, FltR,
-    ChorusMix, ChorusRate, ChorusDepth, DelayMix, DelayTime, DelayFb, RevSize, RevDamp,
+    ChorusMix, ChorusRate, ChorusDepth, DelayMix, DelayTime, DelayFb, RevSize, RevDamp, PEnvAmt, PEnvTime,
     NumGlobal
 };
 
@@ -121,6 +121,8 @@ inline const std::vector<ParamSpec>& specs()
         F (DelayFb, "delay_fb", "Delay Feedback", 0, 0.9f, 0.35f);
         F (RevSize, "rev_size", "Reverb Size", 0, 1, 0.6f);
         F (RevDamp, "rev_damp", "Reverb Damp", 0, 1, 0.5f);
+        F (PEnvAmt, "penv_amt", "Pitch Env", -24, 24, 0, " st");
+        F (PEnvTime, "penv_time", "Pitch Env Time", 0.005f, 4, 0.12f, " s", 0.3f);
 
         for (int o = 0; o < kNumOps; ++o)
         {

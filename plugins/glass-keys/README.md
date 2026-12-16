@@ -4,7 +4,8 @@ A four-operator FM synth for bells, plucks, electric pianos and glassy pads (Win
 
 ## Sound engine
 - 4 operators (A-D), 11 algorithms drawn live in the UI (click the diagram to cycle). A is the main carrier; higher operators modulate lower ones.
-- Per operator: Level, Ratio (coarse table 0.25-16) + Fine, Fixed-frequency mode, 8 waveforms (Sine, Half, Abs, Pulse, Even, Triangle, Saw, Square), Velocity, Key Scale, LFO AM, ADSR with a live curve.
+- Per operator: Level, Ratio (coarse table 0.25-16) + Fine, Fixed-frequency mode, 8 waveforms (Sine, Half, Abs, Pulse, Even, Triangle, Band-limited Saw, Band-limited Square), Velocity, Key Scale, LFO AM, ADSR with a live curve.
+- Global pitch envelope (Pitch Env amount in semitones, positive or negative, and its time), used for kick-like zaps and plucky chirps.
 - Feedback on operator D, a Click (noise transient) for plucks, 16 voices, mono/legato mode with glide, pitch bend (range up to 24 st), mod wheel, sustain pedal.
 - Multimode filter (LP12, LP24, HP12, BP12) with its own ADSR, key tracking, velocity and LFO modulation.
 - LFO per voice (sine, triangle, ramp, square, sample and hold) with fade-in to pitch, FM amount, filter and amplitude.
@@ -29,6 +30,6 @@ Copy `Glass Keys.vst3` to `C:\Program Files\Common Files\VST3`, then in Live ena
 
 ## Known limits
 - Not yet listened to or loaded in Live; no audio hardware was available while building. Preset tuning by ear is the next step.
-- Saw and square waveforms are naive (not band-limited), so they alias at high pitch and high modulation. A 2x oversampled mode would fix that.
-- Operator ratios use a stepped table plus Fine; there is no per-operator envelope looping or pitch envelope yet (Operator has both).
+- Saw and square use band-limited tables chosen from each operator's base pitch, so they stay clean as carriers; heavy FM on top still creates some aliasing like any non-oversampled FM synth.
+- Operator ratios use a stepped table plus Fine; there is no per-operator envelope looping or per-operator pitch envelope yet (the pitch envelope is global).
 - No Windows hardware check of the UI scale; the editor is resizable (780 px to 2080 px wide) with a fixed aspect ratio.

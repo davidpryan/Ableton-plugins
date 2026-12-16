@@ -411,11 +411,13 @@ struct GlassKeysEditor::Content : public juce::Component
             K (v, eid[i], enm[i], gx + (i % 3) * 58, ey + 28, kPink);
             if (i % 3 == 0) captions.push_back ({ grp[i / 3], { gx, ey + 18, 100, 12 } });
         }
-        panels.push_back ({ { 578, ey, 452, 104 }, "SOUND" });
-        const auto* tips = "Glass Keys is a 4-operator FM synth. Brightness scales how hard the modulators drive the carriers; Glass detunes the modulators into inharmonic, bell-like ratios; Decay stretches every envelope.";
+        panels.push_back ({ { 578, ey, 452, 104 }, "PITCH ENVELOPE" });
+        K (v, "penv_amt", "Pitch Env", 588, ey + 22, kAmber);
+        K (v, "penv_time", "Env Time", 648, ey + 22, kAmber);
+        const auto* tips = "Brightness drives the modulators harder, Glass detunes them into bell ratios, Decay stretches every envelope. Pitch Env sweeps each note from an offset down to pitch.";
         auto* tip = new juce::Label ({}, tips);
         tip->setFont (juce::Font (juce::FontOptions (11.5f))); tip->setColour (juce::Label::textColourId, kDim);
-        tip->setJustificationType (juce::Justification::topLeft); tip->setBounds (588, ey + 26, 430, 70); addAndMakeVisible (tip);
+        tip->setJustificationType (juce::Justification::topLeft); tip->setBounds (716, ey + 26, 304, 70); addAndMakeVisible (tip);
         tipLabel.reset (tip);
 
         // ---- keyboard

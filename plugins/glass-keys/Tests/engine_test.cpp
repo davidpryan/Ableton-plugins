@@ -149,6 +149,50 @@ int main()
         std::printf ("CPU: 16 voices, 5 s of audio in %.3f s (%.1f%% of one core)\n", sec, sec / 5.0 * 100.0);
         CHECK (sec < 4.0, "16 voices too slow: %g s for 5 s of audio", sec);
     }
+    // 10b. band-limited saw/square: a high note must carry far less alias energy than a naive wave
+    {
+        Patch p = presets.back().patch;
+        p.g (Algo) = 9.f; p.op (0, OWave) = 6.f; p.op (0, OLevel) = 0.5f; p.op (0, OS) = 1.f; p.op (1, OLevel) = 0.f;
+        for (int w : { 6, 7 })
+        {
+            p.op (0, OWave) = (float) w;
+            Engine e; e.prepare (48000); std::vector<float> L (4096), R (4096);
+            e.noteOn (100, 1.f, p); // ~2.6 kHz fundamental: harmonics above 24 kHz must be absent
+            e.render (p, L.data(), R.data(), 4096); e.render (p, L.data(), R.data(), 4096);
+            // energy at non-harmonic bins via DFT of the second block: sum power at frequencies midway between harmonics
+            const double f0 = 440.0 * std::pow (2.0, (100 - 69) / 12.0);
+            double harm = 0, between = 0;
+            for (int h = 1; h <= 8; ++h)
+                for (int mid = 0; mid < 2; ++mid)
+                {
+                    const double f = f0 * (h + (mid ? 0.5 : 0.0)); double re = 0, im = 0;
+                    for (int i = 0; i < 4096; ++i) { const double ph = 6.283185307179586 * f * i / 48000.0; re += L[(size_t) i] * std::cos (ph); im += L[(size_t) i] * std::sin (ph); }
+                    (mid ? between : harm) += re * re + im * im;
+                }
+            CHECK (between < harm * 1e-3, "wave %d leaks energy between harmonics (%g vs %g)", w, between, harm);
+            float pk = 0; for (float x : L) pk = std::max (pk, std::fabs (x));
+            std::printf ("wave %d peak %.3f\n", w, (double) pk); CHECK (pk > 0.05f && pk < 1.2f, "wave %d level off (%g)", w, (double) pk);
+        }
+    }
+    // 10c. pitch envelope: first moments are higher in pitch than the settled tail
+    {
+        Patch p = presets.back().patch; p.g (Algo) = 9.f; p.op (1, OLevel) = 0.f; p.op (0, OS) = 1.f;
+        auto zc = [&] (const Patch& pp, int skipBlocks)
+        {
+            Engine e; e.prepare (48000); std::vector<float> L (2400), R (2400);
+            e.noteOn (60, 1.f, pp);
+            for (int i = 0; i < skipBlocks; ++i) e.render (pp, L.data(), R.data(), 2400);
+            e.render (pp, L.data(), R.data(), 2400);
+            int z = 0; for (int i = 1; i < 2400; ++i) if ((L[(size_t) i - 1] < 0) != (L[(size_t) i] < 0)) ++z;
+            return z;
+        };
+        const int base = zc (p, 0);
+        p.g (PEnvAmt) = 12.f; p.g (PEnvTime) = 0.5f;
+        const int early = zc (p, 0), late = zc (p, 30);
+        std::printf ("pitch env zero crossings: base %d early %d late %d\n", base, early, late);
+        CHECK (early > base * 1.5f, "pitch envelope did not raise initial pitch");
+        CHECK (std::abs (late - base) <= base / 8 + 2, "pitch envelope did not settle");
+    }
     // 11. parameter table integrity
     {
         for (int i = 0; i < kNumParams; ++i)
