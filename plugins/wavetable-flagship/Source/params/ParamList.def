@@ -1,0 +1,246 @@
+// Tessera parameter table (X-macro).
+//
+// NEVER change or reorder IDs after release: Live sets store parameters by ID.
+// New parameters may be appended anywhere (IDs are strings), but IDs are frozen.
+//
+// X(enumName, "id", "Display name", kind, min, max, default, skewCentre, choices, unit, group)
+//   kind:   Float, Int, Bool, Choice
+//   skewCentre: 0 = linear, otherwise value that sits at the knob's 12 o'clock
+//   choices: name of a Choices:: list (Choice kind only), otherwise None
+//   group:   used for Live's parameter groups and the UI help system
+
+// ---- Oscillators A/B/C --------------------------------------------------------
+#define TESSERA_OSC_PARAMS(X, P, p, label, onDef)                                                                         \
+    X(osc##P##On,        "osc" p "_on",       label " On",            Bool,   0, 1, onDef, 0, None, "", label)              \
+    X(osc##P##Engine,    "osc" p "_engine",   label " Engine",        Choice, 0, 2, 0, 0, OscEngines, "", label)        \
+    X(osc##P##Level,     "osc" p "_level",    label " Level",         Float,  0, 1, 0.75, 0, None, "", label)           \
+    X(osc##P##Pan,       "osc" p "_pan",      label " Pan",           Float, -1, 1, 0, 0, None, "", label)              \
+    X(osc##P##Octave,    "osc" p "_oct",      label " Octave",        Int,   -4, 4, 0, 0, None, "oct", label)           \
+    X(osc##P##Semi,      "osc" p "_semi",     label " Semitone",      Int,  -12, 12, 0, 0, None, "st", label)           \
+    X(osc##P##Fine,      "osc" p "_fine",     label " Fine",          Float, -100, 100, 0, 0, None, "ct", label)        \
+    X(osc##P##Pos,       "osc" p "_pos",      label " Position",      Float,  0, 1, 0, 0, None, "", label)              \
+    X(osc##P##WarpMode,  "osc" p "_warp",     label " Warp Mode",     Choice, 0, 15, 0, 0, WarpModes, "", label)        \
+    X(osc##P##WarpAmt,   "osc" p "_warpamt",  label " Warp Amount",   Float,  0, 1, 0, 0, None, "", label)              \
+    X(osc##P##WarpSrc,   "osc" p "_warpsrc",  label " Warp Source",   Choice, 0, 4, 0, 0, WarpSources, "", label)       \
+    X(osc##P##Warp2Mode, "osc" p "_warp2",    label " Warp 2 Mode",   Choice, 0, 15, 0, 0, WarpModes, "", label)        \
+    X(osc##P##Warp2Amt,  "osc" p "_warp2amt", label " Warp 2 Amount", Float,  0, 1, 0, 0, None, "", label)              \
+    X(osc##P##Phase,     "osc" p "_phase",    label " Phase",         Float,  0, 1, 0, 0, None, "", label)              \
+    X(osc##P##RandPhase, "osc" p "_rand",     label " Random Phase",  Float,  0, 1, 1, 0, None, "", label)              \
+    X(osc##P##Voices,    "osc" p "_uni",      label " Unison",        Int,    1, 16, 1, 0, None, "", label)             \
+    X(osc##P##Detune,    "osc" p "_detune",   label " Detune",        Float,  0, 1, 0.2, 0, None, "", label)            \
+    X(osc##P##Blend,     "osc" p "_blend",    label " Unison Blend",  Float,  0, 1, 0.75, 0, None, "", label)           \
+    X(osc##P##Width,     "osc" p "_width",    label " Unison Width",  Float,  0, 1, 1, 0, None, "", label)              \
+    X(osc##P##Route,     "osc" p "_route",    label " Filter Route",  Choice, 0, 3, 0, 0, FilterRoutes, "", label)      \
+    X(osc##P##GrainSize, "osc" p "_gsize",    label " Grain Size",    Float,  0.005, 0.5, 0.08, 0.06, None, "s", label) \
+    X(osc##P##GrainDens, "osc" p "_gdens",    label " Grain Density", Float,  0, 1, 0.5, 0, None, "", label)            \
+    X(osc##P##GrainSpray,"osc" p "_gspray",   label " Grain Spray",   Float,  0, 1, 0.1, 0, None, "", label)            \
+    X(osc##P##KeyTrack,  "osc" p "_keytrk",   label " Key Track",     Bool,   0, 1, 1, 0, None, "", label)
+
+TESSERA_OSC_PARAMS(X, A, "a", "Osc A", 1)
+TESSERA_OSC_PARAMS(X, B, "b", "Osc B", 0)
+TESSERA_OSC_PARAMS(X, C, "c", "Osc C", 0)
+
+// ---- Sub and noise -----------------------------------------------------------------
+X(subOn,       "sub_on",     "Sub On",          Bool,   0, 1, 0, 0, None, "", "Sub")
+X(subShape,    "sub_shape",  "Sub Shape",       Choice, 0, 5, 0, 0, SubShapes, "", "Sub")
+X(subOctave,   "sub_oct",    "Sub Octave",      Int,   -3, 1, -1, 0, None, "oct", "Sub")
+X(subLevel,    "sub_level",  "Sub Level",       Float,  0, 1, 0.6, 0, None, "", "Sub")
+X(subPan,      "sub_pan",    "Sub Pan",         Float, -1, 1, 0, 0, None, "", "Sub")
+X(subRoute,    "sub_route",  "Sub Filter Route",Choice, 0, 3, 3, 0, FilterRoutes, "", "Sub")
+
+X(noiseOn,     "noise_on",   "Noise On",        Bool,   0, 1, 0, 0, None, "", "Noise")
+X(noiseType,   "noise_type", "Noise Type",      Choice, 0, 7, 0, 0, NoiseTypes, "", "Noise")
+X(noiseLevel,  "noise_level","Noise Level",     Float,  0, 1, 0.3, 0, None, "", "Noise")
+X(noisePan,    "noise_pan",  "Noise Pan",       Float, -1, 1, 0, 0, None, "", "Noise")
+X(noiseColor,  "noise_color","Noise Color",     Float,  0, 1, 0.5, 0, None, "", "Noise")
+X(noiseKey,    "noise_key",  "Noise Key Track", Bool,   0, 1, 0, 0, None, "", "Noise")
+X(noiseRoute,  "noise_route","Noise Filter Route",Choice,0, 3, 0, 0, FilterRoutes, "", "Noise")
+
+// ---- Filters ------------------------------------------------------------------------
+#define TESSERA_FILTER_PARAMS(X, N, n, label)                                                                     \
+    X(flt##N##On,      "flt" n "_on",     label " On",        Bool,   0, 1, 0, 0, None, "", label)                     \
+    X(flt##N##Type,    "flt" n "_type",   label " Type",      Choice, 0, 17, 1, 0, FilterTypes, "", label)             \
+    X(flt##N##Cutoff,  "flt" n "_cutoff", label " Cutoff",    Float,  20, 20000, 20000, 1000, None, "Hz", label)       \
+    X(flt##N##Res,     "flt" n "_res",    label " Resonance", Float,  0, 1, 0.1, 0, None, "", label)                   \
+    X(flt##N##Drive,   "flt" n "_drive",  label " Drive",     Float,  0, 1, 0, 0, None, "", label)                     \
+    X(flt##N##Var,     "flt" n "_var",    label " Morph",     Float,  0, 1, 0.5, 0, None, "", label)                   \
+    X(flt##N##Key,     "flt" n "_key",    label " Key Track", Float,  0, 1, 0, 0, None, "", label)                     \
+    X(flt##N##Mix,     "flt" n "_mix",    label " Mix",       Float,  0, 1, 1, 0, None, "", label)                     \
+    X(flt##N##Pan,     "flt" n "_pan",    label " Pan",       Float, -1, 1, 0, 0, None, "", label)                     \
+    X(flt##N##Level,   "flt" n "_level",  label " Level",     Float,  0, 2, 1, 0, None, "", label)
+
+TESSERA_FILTER_PARAMS(X, 1, "1", "Filter 1")
+TESSERA_FILTER_PARAMS(X, 2, "2", "Filter 2")
+X(filterRouting, "flt_routing", "Filter Routing", Choice, 0, 1, 0, 0, FilterRouting, "", "Filter 1")
+
+// ---- Envelopes (Env 1 is hard-wired to amplitude) ---------------------------------
+#define TESSERA_ENV_PARAMS(X, N, n, label)                                                                       \
+    X(env##N##Attack,  "env" n "_a",  label " Attack",        Float, 0, 20, 0.002, 1.0, None, "s", label)         \
+    X(env##N##Hold,    "env" n "_h",  label " Hold",          Float, 0, 10, 0, 1.0, None, "s", label)             \
+    X(env##N##Decay,   "env" n "_d",  label " Decay",         Float, 0, 20, 0.6, 1.0, None, "s", label)           \
+    X(env##N##Sustain, "env" n "_s",  label " Sustain",       Float, 0, 1, 0.8, 0, None, "", label)               \
+    X(env##N##Release, "env" n "_r",  label " Release",       Float, 0, 20, 0.25, 1.0, None, "s", label)          \
+    X(env##N##ACurve,  "env" n "_ac", label " Attack Curve",  Float, -1, 1, 0, 0, None, "", label)                \
+    X(env##N##DCurve,  "env" n "_dc", label " Decay Curve",   Float, -1, 1, 0.5, 0, None, "", label)              \
+    X(env##N##RCurve,  "env" n "_rc", label " Release Curve", Float, -1, 1, 0.5, 0, None, "", label)
+
+TESSERA_ENV_PARAMS(X, 1, "1", "Env 1")
+TESSERA_ENV_PARAMS(X, 2, "2", "Env 2")
+TESSERA_ENV_PARAMS(X, 3, "3", "Env 3")
+TESSERA_ENV_PARAMS(X, 4, "4", "Env 4")
+
+// ---- LFOs (shapes are drawn curves stored in plug-in state) -------------------------
+#define TESSERA_LFO_PARAMS(X, N, n, label)                                                                          \
+    X(lfo##N##Rate,    "lfo" n "_rate",  label " Rate",        Float, 0.01, 40, 2, 2, None, "Hz", label)          \
+    X(lfo##N##Sync,    "lfo" n "_sync",  label " Tempo Sync",  Bool,  0, 1, 1, 0, None, "", label)                \
+    X(lfo##N##Div,     "lfo" n "_div",   label " Sync Rate",   Choice, 0, 20, 10, 0, SyncDivisions, "", label)    \
+    X(lfo##N##Mode,    "lfo" n "_mode",  label " Trigger",     Choice, 0, 2, 0, 0, LfoModes, "", label)           \
+    X(lfo##N##Delay,   "lfo" n "_delay", label " Delay",       Float, 0, 10, 0, 1, None, "s", label)              \
+    X(lfo##N##Rise,    "lfo" n "_rise",  label " Rise",        Float, 0, 10, 0, 1, None, "s", label)              \
+    X(lfo##N##Phase,   "lfo" n "_phase", label " Phase",       Float, 0, 1, 0, 0, None, "", label)                \
+    X(lfo##N##Smooth,  "lfo" n "_smooth",label " Smooth",      Float, 0, 1, 0, 0, None, "", label)
+
+TESSERA_LFO_PARAMS(X, 1, "1", "LFO 1")
+TESSERA_LFO_PARAMS(X, 2, "2", "LFO 2")
+TESSERA_LFO_PARAMS(X, 3, "3", "LFO 3")
+TESSERA_LFO_PARAMS(X, 4, "4", "LFO 4")
+TESSERA_LFO_PARAMS(X, 5, "5", "LFO 5")
+TESSERA_LFO_PARAMS(X, 6, "6", "LFO 6")
+TESSERA_LFO_PARAMS(X, 7, "7", "LFO 7")
+TESSERA_LFO_PARAMS(X, 8, "8", "LFO 8")
+
+// ---- Macros -------------------------------------------------------------------------
+X(macro1, "macro1", "Macro 1", Float, 0, 1, 0, 0, None, "", "Macros")
+X(macro2, "macro2", "Macro 2", Float, 0, 1, 0, 0, None, "", "Macros")
+X(macro3, "macro3", "Macro 3", Float, 0, 1, 0, 0, None, "", "Macros")
+X(macro4, "macro4", "Macro 4", Float, 0, 1, 0, 0, None, "", "Macros")
+X(macro5, "macro5", "Macro 5", Float, 0, 1, 0, 0, None, "", "Macros")
+X(macro6, "macro6", "Macro 6", Float, 0, 1, 0, 0, None, "", "Macros")
+X(macro7, "macro7", "Macro 7", Float, 0, 1, 0, 0, None, "", "Macros")
+X(macro8, "macro8", "Macro 8", Float, 0, 1, 0, 0, None, "", "Macros")
+
+// ---- Voicing and master -------------------------------------------------------------
+X(masterVolume,  "master_vol",   "Master Volume",     Float, -48, 6, -6, -9, None, "dB", "Master")
+X(masterTune,    "master_tune",  "Master Tune",       Float, -100, 100, 0, 0, None, "ct", "Master")
+X(polyphony,     "polyphony",    "Polyphony",         Int,   1, 32, 16, 0, None, "", "Voicing")
+X(monoMode,      "mono",         "Mono",              Bool,  0, 1, 0, 0, None, "", "Voicing")
+X(legato,        "legato",       "Legato",            Bool,  0, 1, 0, 0, None, "", "Voicing")
+X(portaTime,     "porta_time",   "Glide Time",        Float, 0, 5, 0, 0.5, None, "s", "Voicing")
+X(portaAlways,   "porta_always", "Glide Always",      Bool,  0, 1, 0, 0, None, "", "Voicing")
+X(portaCurve,    "porta_curve",  "Glide Curve",       Float, -1, 1, 0, 0, None, "", "Voicing")
+X(bendUp,        "bend_up",      "Pitch Bend Up",     Int,   0, 48, 2, 0, None, "st", "Voicing")
+X(bendDown,      "bend_down",    "Pitch Bend Down",   Int,   0, 48, 2, 0, None, "st", "Voicing")
+X(velToAmp,      "vel_amp",      "Velocity to Amp",   Float, 0, 1, 0.4, 0, None, "", "Voicing")
+X(mpeEnabled,    "mpe",          "MPE",               Bool,  0, 1, 0, 0, None, "", "Voicing")
+X(quality,       "quality",      "Quality",           Choice,0, 2, 1, 0, Qualities, "", "Master")
+X(voiceSpread,   "voice_drift",  "Analog Drift",      Float, 0, 1, 0, 0, None, "", "Voicing")
+
+// ---- Arpeggiator --------------------------------------------------------------------
+X(arpOn,        "arp_on",     "Arp On",        Bool,   0, 1, 0, 0, None, "", "Arp")
+X(arpMode,      "arp_mode",   "Arp Mode",      Choice, 0, 7, 0, 0, ArpModes, "", "Arp")
+X(arpDiv,       "arp_div",    "Arp Rate",      Choice, 0, 20, 4, 0, SyncDivisions, "", "Arp")
+X(arpOctaves,   "arp_oct",    "Arp Octaves",   Int,    1, 4, 1, 0, None, "", "Arp")
+X(arpGate,      "arp_gate",   "Arp Gate",      Float,  0.05, 1, 0.6, 0, None, "", "Arp")
+X(arpSwing,     "arp_swing",  "Arp Swing",     Float,  0, 0.75, 0, 0, None, "", "Arp")
+X(arpLatch,     "arp_latch",  "Arp Latch",     Bool,   0, 1, 0, 0, None, "", "Arp")
+X(arpVelMode,   "arp_vel",    "Arp Velocity",  Choice, 0, 2, 0, 0, ArpVelModes, "", "Arp")
+X(arpSteps,     "arp_steps",  "Arp Pattern Length", Int, 1, 16, 16, 0, None, "", "Arp")
+
+// ---- Effects ------------------------------------------------------------------------
+X(fxDistOn,     "fx_dist_on",    "Distortion On",     Bool,   0, 1, 0, 0, None, "", "Distortion")
+X(fxDistMode,   "fx_dist_mode",  "Distortion Mode",   Choice, 0, 9, 0, 0, DistModes, "", "Distortion")
+X(fxDistDrive,  "fx_dist_drive", "Distortion Drive",  Float,  0, 1, 0.3, 0, None, "", "Distortion")
+X(fxDistTone,   "fx_dist_tone",  "Distortion Tone",   Float,  0, 1, 0.5, 0, None, "", "Distortion")
+X(fxDistBias,   "fx_dist_bias",  "Distortion Bias",   Float, -1, 1, 0, 0, None, "", "Distortion")
+X(fxDistMix,    "fx_dist_mix",   "Distortion Mix",    Float,  0, 1, 1, 0, None, "", "Distortion")
+X(fxDistOut,    "fx_dist_out",   "Distortion Output", Float, -24, 12, 0, 0, None, "dB", "Distortion")
+
+X(fxCompOn,     "fx_comp_on",    "Compressor On",       Bool,   0, 1, 0, 0, None, "", "Compressor")
+X(fxCompMode,   "fx_comp_mode",  "Compressor Mode",     Choice, 0, 1, 0, 0, CompModes, "", "Compressor")
+X(fxCompThresh, "fx_comp_thr",   "Compressor Threshold",Float, -60, 0, -18, 0, None, "dB", "Compressor")
+X(fxCompRatio,  "fx_comp_ratio", "Compressor Ratio",    Float,  1, 20, 4, 4, None, ":1", "Compressor")
+X(fxCompAttack, "fx_comp_att",   "Compressor Attack",   Float,  0.1, 100, 5, 10, None, "ms", "Compressor")
+X(fxCompRelease,"fx_comp_rel",   "Compressor Release",  Float,  5, 1000, 120, 100, None, "ms", "Compressor")
+X(fxCompGain,   "fx_comp_gain",  "Compressor Makeup",   Float,  0, 30, 0, 0, None, "dB", "Compressor")
+X(fxCompDepth,  "fx_comp_depth", "Compressor Depth",    Float,  0, 1, 1, 0, None, "", "Compressor")
+X(fxCompMix,    "fx_comp_mix",   "Compressor Mix",      Float,  0, 1, 1, 0, None, "", "Compressor")
+
+X(fxEqOn,       "fx_eq_on",      "EQ On",            Bool,  0, 1, 0, 0, None, "", "EQ")
+X(fxEqLowFreq,  "fx_eq_lf",      "EQ Low Freq",      Float, 20, 2000, 120, 200, None, "Hz", "EQ")
+X(fxEqLowGain,  "fx_eq_lg",      "EQ Low Gain",      Float, -18, 18, 0, 0, None, "dB", "EQ")
+X(fxEqMidFreq,  "fx_eq_mf",      "EQ Mid Freq",      Float, 100, 10000, 1000, 1000, None, "Hz", "EQ")
+X(fxEqMidGain,  "fx_eq_mg",      "EQ Mid Gain",      Float, -18, 18, 0, 0, None, "dB", "EQ")
+X(fxEqMidQ,     "fx_eq_mq",      "EQ Mid Q",         Float, 0.2, 10, 0.9, 1.5, None, "", "EQ")
+X(fxEqHighFreq, "fx_eq_hf",      "EQ High Freq",     Float, 1000, 20000, 6000, 5000, None, "Hz", "EQ")
+X(fxEqHighGain, "fx_eq_hg",      "EQ High Gain",     Float, -18, 18, 0, 0, None, "dB", "EQ")
+
+X(fxChorusOn,    "fx_cho_on",    "Chorus On",        Bool,  0, 1, 0, 0, None, "", "Chorus")
+X(fxChorusRate,  "fx_cho_rate",  "Chorus Rate",      Float, 0.01, 10, 0.6, 1, None, "Hz", "Chorus")
+X(fxChorusDepth, "fx_cho_depth", "Chorus Depth",     Float, 0, 1, 0.4, 0, None, "", "Chorus")
+X(fxChorusDelay, "fx_cho_delay", "Chorus Delay",     Float, 1, 40, 8, 10, None, "ms", "Chorus")
+X(fxChorusFb,    "fx_cho_fb",    "Chorus Feedback",  Float, 0, 0.95, 0.1, 0, None, "", "Chorus")
+X(fxChorusVoices,"fx_cho_voices","Chorus Voices",    Int,   1, 4, 2, 0, None, "", "Chorus")
+X(fxChorusLpf,   "fx_cho_lpf",   "Chorus Tone",      Float, 1000, 20000, 12000, 5000, None, "Hz", "Chorus")
+X(fxChorusMix,   "fx_cho_mix",   "Chorus Mix",       Float, 0, 1, 0.5, 0, None, "", "Chorus")
+
+X(fxFlangerOn,   "fx_fla_on",    "Flanger On",       Bool,  0, 1, 0, 0, None, "", "Flanger")
+X(fxFlangerRate, "fx_fla_rate",  "Flanger Rate",     Float, 0.01, 10, 0.25, 1, None, "Hz", "Flanger")
+X(fxFlangerDepth,"fx_fla_depth", "Flanger Depth",    Float, 0, 1, 0.7, 0, None, "", "Flanger")
+X(fxFlangerFb,   "fx_fla_fb",    "Flanger Feedback", Float, -0.95, 0.95, 0.5, 0, None, "", "Flanger")
+X(fxFlangerSpread,"fx_fla_spread","Flanger Stereo",  Float, 0, 1, 0.5, 0, None, "", "Flanger")
+X(fxFlangerMix,  "fx_fla_mix",   "Flanger Mix",      Float, 0, 1, 0.5, 0, None, "", "Flanger")
+
+X(fxPhaserOn,    "fx_pha_on",    "Phaser On",        Bool,  0, 1, 0, 0, None, "", "Phaser")
+X(fxPhaserRate,  "fx_pha_rate",  "Phaser Rate",      Float, 0.01, 10, 0.3, 1, None, "Hz", "Phaser")
+X(fxPhaserDepth, "fx_pha_depth", "Phaser Depth",     Float, 0, 1, 0.6, 0, None, "", "Phaser")
+X(fxPhaserFreq,  "fx_pha_freq",  "Phaser Frequency", Float, 50, 10000, 800, 800, None, "Hz", "Phaser")
+X(fxPhaserFb,    "fx_pha_fb",    "Phaser Feedback",  Float, -0.95, 0.95, 0.4, 0, None, "", "Phaser")
+X(fxPhaserStages,"fx_pha_stages","Phaser Stages",    Int,   2, 12, 6, 0, None, "", "Phaser")
+X(fxPhaserSpread,"fx_pha_spread","Phaser Stereo",    Float, 0, 1, 0.5, 0, None, "", "Phaser")
+X(fxPhaserMix,   "fx_pha_mix",   "Phaser Mix",       Float, 0, 1, 0.5, 0, None, "", "Phaser")
+
+X(fxDelayOn,     "fx_dly_on",    "Delay On",         Bool,   0, 1, 0, 0, None, "", "Delay")
+X(fxDelayMode,   "fx_dly_mode",  "Delay Mode",       Choice, 0, 2, 0, 0, DelayModes, "", "Delay")
+X(fxDelaySync,   "fx_dly_sync",  "Delay Sync",       Bool,   0, 1, 1, 0, None, "", "Delay")
+X(fxDelayDivL,   "fx_dly_divl",  "Delay Left Sync",  Choice, 0, 20, 8, 0, SyncDivisions, "", "Delay")
+X(fxDelayDivR,   "fx_dly_divr",  "Delay Right Sync", Choice, 0, 20, 10, 0, SyncDivisions, "", "Delay")
+X(fxDelayTimeL,  "fx_dly_timel", "Delay Left Time",  Float,  1, 2000, 375, 300, None, "ms", "Delay")
+X(fxDelayTimeR,  "fx_dly_timer", "Delay Right Time", Float,  1, 2000, 500, 300, None, "ms", "Delay")
+X(fxDelayFb,     "fx_dly_fb",    "Delay Feedback",   Float,  0, 1.0, 0.4, 0, None, "", "Delay")
+X(fxDelayLow,    "fx_dly_low",   "Delay Low Cut",    Float,  20, 2000, 150, 200, None, "Hz", "Delay")
+X(fxDelayHigh,   "fx_dly_high",  "Delay High Cut",   Float,  1000, 20000, 8000, 5000, None, "Hz", "Delay")
+X(fxDelayMod,    "fx_dly_mod",   "Delay Wobble",     Float,  0, 1, 0, 0, None, "", "Delay")
+X(fxDelayMix,    "fx_dly_mix",   "Delay Mix",        Float,  0, 1, 0.3, 0, None, "", "Delay")
+
+X(fxReverbOn,    "fx_rev_on",    "Reverb On",        Bool,  0, 1, 0, 0, None, "", "Reverb")
+X(fxReverbSize,  "fx_rev_size",  "Reverb Size",      Float, 0, 1, 0.6, 0, None, "", "Reverb")
+X(fxReverbDecay, "fx_rev_decay", "Reverb Decay",     Float, 0.1, 30, 2.5, 3, None, "s", "Reverb")
+X(fxReverbPre,   "fx_rev_pre",   "Reverb Pre-delay", Float, 0, 250, 10, 40, None, "ms", "Reverb")
+X(fxReverbDamp,  "fx_rev_damp",  "Reverb Damping",   Float, 0, 1, 0.5, 0, None, "", "Reverb")
+X(fxReverbLow,   "fx_rev_low",   "Reverb Low Cut",   Float, 20, 1000, 100, 150, None, "Hz", "Reverb")
+X(fxReverbWidth, "fx_rev_width", "Reverb Width",     Float, 0, 1, 1, 0, None, "", "Reverb")
+X(fxReverbMod,   "fx_rev_mod",   "Reverb Modulation",Float, 0, 1, 0.3, 0, None, "", "Reverb")
+X(fxReverbFreeze,"fx_rev_freeze","Reverb Freeze",    Bool,  0, 1, 0, 0, None, "", "Reverb")
+X(fxReverbMix,   "fx_rev_mix",   "Reverb Mix",       Float, 0, 1, 0.25, 0, None, "", "Reverb")
+
+X(fxFilterOn,    "fx_flt_on",    "FX Filter On",       Bool,   0, 1, 0, 0, None, "", "FX Filter")
+X(fxFilterType,  "fx_flt_type",  "FX Filter Type",     Choice, 0, 17, 0, 0, FilterTypes, "", "FX Filter")
+X(fxFilterCutoff,"fx_flt_cutoff","FX Filter Cutoff",   Float,  20, 20000, 2000, 1000, None, "Hz", "FX Filter")
+X(fxFilterRes,   "fx_flt_res",   "FX Filter Resonance",Float,  0, 1, 0.2, 0, None, "", "FX Filter")
+X(fxFilterDrive, "fx_flt_drive", "FX Filter Drive",    Float,  0, 1, 0, 0, None, "", "FX Filter")
+X(fxFilterVar,   "fx_flt_var",   "FX Filter Morph",    Float,  0, 1, 0.5, 0, None, "", "FX Filter")
+X(fxFilterMix,   "fx_flt_mix",   "FX Filter Mix",      Float,  0, 1, 1, 0, None, "", "FX Filter")
+
+X(fxHyperOn,     "fx_hyp_on",    "Hyper On",           Bool,  0, 1, 0, 0, None, "", "Hyper")
+X(fxHyperRate,   "fx_hyp_rate",  "Hyper Rate",         Float, 0, 1, 0.4, 0, None, "", "Hyper")
+X(fxHyperDetune, "fx_hyp_detune","Hyper Detune",       Float, 0, 1, 0.3, 0, None, "", "Hyper")
+X(fxHyperVoices, "fx_hyp_voices","Hyper Voices",       Int,   2, 8, 4, 0, None, "", "Hyper")
+X(fxHyperDim,    "fx_hyp_dim",   "Hyper Dimension",    Float, 0, 1, 0.5, 0, None, "", "Hyper")
+X(fxHyperMix,    "fx_hyp_mix",   "Hyper Mix",          Float, 0, 1, 0.5, 0, None, "", "Hyper")
+
+X(fxLofiOn,      "fx_lofi_on",   "Lo-Fi On",           Bool,  0, 1, 0, 0, None, "", "Lo-Fi")
+X(fxLofiBits,    "fx_lofi_bits", "Lo-Fi Bit Depth",    Float, 1, 16, 12, 8, None, "bit", "Lo-Fi")
+X(fxLofiRate,    "fx_lofi_rate", "Lo-Fi Sample Rate",  Float, 500, 48000, 22050, 8000, None, "Hz", "Lo-Fi")
+X(fxLofiNoise,   "fx_lofi_noise","Lo-Fi Noise",        Float, 0, 1, 0, 0, None, "", "Lo-Fi")
+X(fxLofiWow,     "fx_lofi_wow",  "Lo-Fi Wow",          Float, 0, 1, 0, 0, None, "", "Lo-Fi")
+X(fxLofiMix,     "fx_lofi_mix",  "Lo-Fi Mix",          Float, 0, 1, 1, 0, None, "", "Lo-Fi")
