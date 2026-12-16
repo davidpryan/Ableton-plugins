@@ -1,0 +1,53 @@
+name: riff-and-step
+on:
+  push:
+    paths: ['plugins/riff-and-step/**', '.github/workflows/riff-and-step.yml']
+  pull_request:
+    paths: ['plugins/riff-and-step/**', '.github/workflows/riff-and-step.yml']
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: plugins/riff-and-step
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Engine tests (no JUCE)
+        run: |
+          cmake -S . -B build-tests -DRS_BUILD_TESTS=ON -DRS_TESTS_ONLY=ON
+          cmake --build build-tests --config Release
+          ctest --test-dir build-tests -C Release --output-on-failure
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Locate VST3
+        shell: bash
+        run: |
+          p=$(find build -type d -name "Riff and Step.vst3" | head -1)
+          echo "VST3_PATH=$p" >> "$GITHUB_ENV"
+      - name: Download pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+      - name: pluginval (strictness 5)
+        shell: bash
+        run: ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process --output-dir pluginval-logs "$VST3_PATH"
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVst3Dir=$env:GITHUB_WORKSPACE\plugins\riff-and-step\$env:VST3_PATH" installer\RiffAndStep.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RiffAndStep-installer
+          path: plugins/riff-and-step/installer/Output/*.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pluginval-logs
+          path: plugins/riff-and-step/pluginval-logs

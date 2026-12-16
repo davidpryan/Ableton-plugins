@@ -1,0 +1,24 @@
+#pragma once
+#include "PluginProcessor.h"
+
+namespace vs
+{
+class VocalSuiteEditor : public juce::AudioProcessorEditor
+{
+public:
+    explicit VocalSuiteEditor (VocalSuiteProcessor&);
+    ~VocalSuiteEditor() override;
+
+    void paint (juce::Graphics&) override {}
+    void resized() override;
+
+    static constexpr int baseW = 1000, baseH = 650;
+
+private:
+    class Content;
+    VocalSuiteProcessor& proc;
+    std::unique_ptr<Content> content;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VocalSuiteEditor)
+};
+} // namespace vs

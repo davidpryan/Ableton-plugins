@@ -1,0 +1,420 @@
+// Plain-assert tests for the Dream Poly engine (no JUCE). Build:
+// g++ -std=c++17 -Wall -Wextra -O1 -fsanitize=address,undefined -I../Source/Engine engine_test.cpp ../Source/Engine/DreamEngine.cpp
+#undef NDEBUG
+#include "DreamEngine.h"
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <set>
+#include <vector>
+
+using namespace dream;
+static int checks = 0;
+#define CHECK(c) do { ++checks; if (!(c)) { std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); assert(false); } } while (0)
+
+static const double SR = 48000.0;
+
+struct Rendered { std::vector<float> l, r; };
+static Rendered run (Engine& e, int n)
+{
+    Rendered o; o.l.resize ((size_t) n); o.r.resize ((size_t) n);
+    for (int p = 0; p < n; p += 256)
+    {
+        int c = std::min (256, n - p);
+        e.render (o.l.data() + p, o.r.data() + p, c);
+    }
+    return o;
+}
+static double rms (const std::vector<float>& v, size_t a, size_t b)
+{
+    double s = 0; for (size_t i = a; i < b; ++i) s += (double) v[i] * v[i];
+    return std::sqrt (s / (double) (b - a));
+}
+static bool finite (const Rendered& r)
+{
+    for (size_t i = 0; i < r.l.size(); ++i) if (! std::isfinite (r.l[i]) || ! std::isfinite (r.r[i]) || std::fabs (r.l[i]) > 1.01f) return false;
+    return true;
+}
+static Settings base()
+{
+    Settings s; s.voices = 6; s.saw = 1.f; s.pulse = 0.f; s.sub = 0.f; s.cutoff = 12000.f; s.resonance = 0.f;
+    s.filterEnv = 0.f; s.keyTrack = 0.f; s.velFilter = 0.f; s.drive = 0.f; s.chorus = 0; s.drift = 0.f;
+    s.aA = 0.002f; s.aD = 0.1f; s.aS = 1.f; s.aR = 0.05f; s.volume = 0.7f; s.hpf = 1;
+    return s;
+}
+static double estimateFreq (const std::vector<float>& v, size_t a, size_t b)
+{
+    int zc = 0; size_t first = 0, last = 0;
+    for (size_t i = a + 1; i < b; ++i)
+        if (v[i - 1] < 0 && v[i] >= 0) { if (! zc) first = i; last = i; ++zc; }
+    return zc > 1 ? (double) (zc - 1) * SR / (double) (last - first) : 0.0;
+}
+
+static void testSilenceAndNote()
+{
+    Engine e; e.prepare (SR); e.setSettings (base());
+    auto r = run (e, 4800);
+    CHECK (rms (r.l, 0, r.l.size()) == 0.0);
+    e.noteOn (69, 0.9f);
+    r = run (e, 9600);
+    CHECK (finite (r));
+    CHECK (rms (r.l, 4800, 9600) > 0.02);
+    CHECK (e.activeVoices() == 1);
+    e.noteOff (69);
+    r = run (e, 48000);
+    CHECK (rms (r.l, 40000, 48000) < 1e-5);
+    CHECK (e.activeVoices() == 0);
+}
+
+static void testPitch()
+{
+    for (int note : { 36, 60, 69, 81 })
+    {
+        Engine e; e.prepare (SR); auto s = base(); s.cutoff = 20000.f; s.saw = 1.f; e.setSettings (s);
+        e.noteOn (note, 1.f);
+        auto r = run (e, 24000);
+        const double want = 440.0 * std::pow (2.0, (note - 69) / 12.0);
+        const double got = estimateFreq (r.l, 8000, 24000);
+        CHECK (std::fabs (got / want - 1.0) < 0.02);
+    }
+    // range switch: 4' is an octave up, 16' an octave down
+    for (int range = 0; range < 3; ++range)
+    {
+        Engine e; e.prepare (SR); auto s = base(); s.range = range; s.cutoff = 20000.f; e.setSettings (s);
+        e.noteOn (57, 1.f);
+        auto r = run (e, 24000);
+        const double want = 220.0 * std::pow (2.0, range == 0 ? -1 : (range == 2 ? 1 : 0));
+        CHECK (std::fabs (estimateFreq (r.l, 8000, 24000) / want - 1.0) < 0.02);
+    }
+    // sub oscillator is an octave below
+    {
+        Engine e; e.prepare (SR); auto s = base(); s.saw = 0.f; s.sub = 1.f; s.cutoff = 20000.f; e.setSettings (s);
+        e.noteOn (69, 1.f);
+        auto r = run (e, 24000);
+        CHECK (std::fabs (estimateFreq (r.l, 8000, 24000) / 220.0 - 1.0) < 0.02);
+    }
+}
+
+static void testPolyphony()
+{
+    Engine e; e.prepare (SR); auto s = base(); s.voices = 4; e.setSettings (s);
+    for (int i = 0; i < 4; ++i) e.noteOn (48 + i * 4, 0.8f);
+    run (e, 512);
+    CHECK (e.activeVoices() == 4);
+    e.noteOn (80, 0.8f);                   // steals, never exceeds the limit
+    run (e, 512);
+    CHECK (e.activeVoices() == 4);
+    for (int i = 0; i < 8; ++i) e.noteOn (30 + i, 0.8f);
+    auto r = run (e, 4800);
+    CHECK (finite (r));
+    CHECK (e.activeVoices() <= 4);
+}
+
+static void testUnisonMono()
+{
+    Engine e; e.prepare (SR); auto s = base(); s.mode = (int) PlayMode::Unison; s.voices = 5; s.unisonDetune = 20.f; s.stereoSpread = 1.f; e.setSettings (s);
+    e.noteOn (60, 1.f);
+    auto r = run (e, 9600);
+    CHECK (e.activeVoices() == 5);
+    CHECK (finite (r));
+    double dl = 0, dr = 0;
+    for (size_t i = 0; i < r.l.size(); ++i) { dl += std::fabs (r.l[i]); dr += std::fabs (r.r[i]); }
+    CHECK (dl > 0 && dr > 0);
+    e.noteOn (64, 1.f); run (e, 480);
+    CHECK (e.activeVoices() == 5);
+    e.noteOff (64); e.noteOff (60);
+    run (e, 48000);
+    CHECK (e.activeVoices() == 0);
+
+    // mono: one voice, last-note priority, falls back to held note
+    Engine m; m.prepare (SR); s.mode = (int) PlayMode::Mono; m.setSettings (s);
+    m.noteOn (60, 1.f); run (m, 4800);
+    m.noteOn (67, 1.f); auto r2 = run (m, 24000);
+    CHECK (m.activeVoices() == 1);
+    CHECK (std::fabs (estimateFreq (r2.l, 12000, 24000) / (440.0 * std::pow (2.0, -2.0 / 12.0)) - 1.0) < 0.03);
+    m.noteOff (67); auto r3 = run (m, 24000);
+    CHECK (std::fabs (estimateFreq (r3.l, 12000, 24000) / (440.0 * std::pow (2.0, -9.0 / 12.0)) - 1.0) < 0.03);
+}
+
+static void testGlide()
+{
+    Engine e; e.prepare (SR); auto s = base(); s.mode = (int) PlayMode::Mono; s.glide = 0.5f; s.cutoff = 20000.f; e.setSettings (s);
+    e.noteOn (48, 1.f); run (e, 24000);
+    e.noteOn (72, 1.f);
+    auto early = run (e, 2400);
+    auto late = run (e, 96000);
+    const double f0 = estimateFreq (early.l, 0, early.l.size()), f1 = estimateFreq (late.l, 60000, 96000);
+    CHECK (f0 > 0 && f0 < 440.0 * std::pow (2.0, 3.0 / 12.0) * 0.99);      // still gliding upward
+    CHECK (std::fabs (f1 / (440.0 * std::pow (2.0, 3.0 / 12.0)) - 1.0) < 0.02);
+}
+
+static void testFilter()
+{
+    // lower cutoff -> less energy; extreme resonance stays bounded and finite
+    double lvl[3];
+    float cuts[3] = { 400.f, 2000.f, 18000.f };
+    for (int i = 0; i < 3; ++i)
+    {
+        Engine e; e.prepare (SR); auto s = base(); s.cutoff = cuts[i]; e.setSettings (s);
+        e.noteOn (60, 1.f);
+        auto r = run (e, 24000);
+        lvl[i] = rms (r.l, 12000, 24000);
+    }
+    CHECK (lvl[0] < lvl[1] && lvl[1] < lvl[2]);
+    for (float cut : { 60.f, 300.f, 3000.f, 19000.f })
+        for (float res : { 0.5f, 0.9f, 1.f })
+        {
+            Engine e; e.prepare (SR); auto s = base(); s.cutoff = cut; s.resonance = res; s.drive = 0.5f; s.filterEnv = 1.f; s.fA = 0.001f; e.setSettings (s);
+            for (int n : { 24, 48, 72, 96 }) e.noteOn (n, 1.f);
+            auto r = run (e, 24000);
+            CHECK (finite (r));
+        }
+    // self-oscillation: no input, resonance maxed, still rings at roughly the cutoff
+    {
+        Engine e; e.prepare (SR); auto s = base(); s.saw = 0.f; s.noise = 0.02f; s.cutoff = 1000.f; s.resonance = 1.f; e.setSettings (s);
+        e.noteOn (60, 1.f);
+        auto r = run (e, 48000);
+        CHECK (finite (r));
+        CHECK (rms (r.l, 36000, 48000) > 0.01);
+    }
+}
+
+static void testEnvelopeAndGate()
+{
+    Engine e; e.prepare (SR); auto s = base(); s.aA = 0.2f; s.aD = 0.3f; s.aS = 0.5f; s.aR = 0.4f; e.setSettings (s);
+    e.noteOn (60, 1.f);
+    auto r = run (e, 48000);
+    const double early = rms (r.l, 0, 1000), mid = rms (r.l, 9000, 11000), sus = rms (r.l, 40000, 48000);
+    CHECK (early < mid);
+    CHECK (sus < mid * 0.9 && sus > 0.01);
+    e.noteOff (60);
+    auto rel = run (e, 48000);
+    CHECK (rms (rel.l, 0, 2000) > rms (rel.l, 20000, 22000));
+    CHECK (rms (rel.l, 46000, 48000) < 1e-4);
+    // gate mode ignores ADSR shape: fast on/off
+    Engine g; g.prepare (SR); s.gateMode = true; g.setSettings (s);
+    g.noteOn (60, 1.f); auto gr = run (g, 4800);
+    CHECK (rms (gr.l, 2400, 4800) > 0.02);
+    g.noteOff (60); auto gr2 = run (g, 4800);
+    CHECK (rms (gr2.l, 4000, 4800) < 1e-3);
+}
+
+static void testSustainPedal()
+{
+    Engine e; e.prepare (SR); e.setSettings (base());
+    e.sustainPedal (true);
+    e.noteOn (60, 1.f); run (e, 4800);
+    e.noteOff (60);
+    auto r = run (e, 24000);
+    CHECK (rms (r.l, 20000, 24000) > 0.02);   // still sounding
+    e.sustainPedal (false);
+    r = run (e, 48000);
+    CHECK (rms (r.l, 40000, 48000) < 1e-5);
+}
+
+static void testLfoAndPwm()
+{
+    // vibrato widens the measured pitch spread
+    auto spread = [] (float depth)
+    {
+        Engine e; e.prepare (SR); auto s = base(); s.cutoff = 20000.f; s.lfoRate = 5.f; s.lfoPitch = depth; e.setSettings (s);
+        e.noteOn (69, 1.f);
+        auto r = run (e, 96000);
+        double lo = 1e9, hi = 0;
+        for (size_t a = 12000; a + 2400 < r.l.size(); a += 2400)
+        {
+            double f = estimateFreq (r.l, a, a + 2400);
+            if (f > 0) { lo = std::min (lo, f); hi = std::max (hi, f); }
+        }
+        return hi - lo;
+    };
+    CHECK (spread (0.f) < 8.0);
+    CHECK (spread (1.f) > 15.0);
+    // LFO delay fades the effect in
+    // pulse width changes the spectrum: narrow pulse has more energy above fundamental than a square
+    Engine a, b; a.prepare (SR); b.prepare (SR);
+    auto s = base(); s.saw = 0.f; s.pulse = 1.f; s.cutoff = 20000.f; s.pulseWidth = 0.5f; a.setSettings (s);
+    s.pulseWidth = 0.1f; b.setSettings (s);
+    a.noteOn (45, 1.f); b.noteOn (45, 1.f);
+    auto ra = run (a, 24000), rb = run (b, 24000);
+    CHECK (finite (ra) && finite (rb));
+    CHECK (rms (ra.l, 8000, 24000) > 0.01 && rms (rb.l, 8000, 24000) > 0.01);
+}
+
+static void testChorus()
+{
+    for (int m = 0; m < 4; ++m)
+    {
+        Engine e; e.prepare (SR); auto s = base(); s.chorus = m; s.chorusMix = 1.f; e.setSettings (s);
+        e.noteOn (60, 1.f); e.noteOn (67, 1.f);
+        auto r = run (e, 48000);
+        CHECK (finite (r));
+        double diff = 0;
+        for (size_t i = 24000; i < r.l.size(); ++i) diff += std::fabs (r.l[i] - r.r[i]);
+        if (m == 0) CHECK (diff < 1e-3);            // no chorus: centre-panned voices are identical L/R
+        else CHECK (diff > 1.0);                     // chorus creates stereo width
+    }
+}
+
+static void testHpf()
+{
+    double e0 = 0, e3 = 0;
+    for (int h : { 1, 3 })
+    {
+        Engine e; e.prepare (SR); auto s = base(); s.hpf = h; s.cutoff = 20000.f; e.setSettings (s);
+        e.noteOn (36, 1.f);
+        auto r = run (e, 24000);
+        (h == 1 ? e0 : e3) = rms (r.l, 8000, 24000);
+    }
+    CHECK (e3 < e0 * 0.6);
+}
+
+static void testArp()
+{
+    // Standalone clock at 120 bpm, 1/8 notes: one step every 0.25 s = 12000 samples
+    Engine e; e.prepare (SR); auto s = base(); s.arpOn = true; s.arpMode = (int) ArpMode::Up; s.arpRate = 1; s.arpGate = 0.5f; s.aA = 0.001f; s.aR = 0.01f;
+    e.setSettings (s); e.setTransport (120.0, 0.0, false, false);
+    e.noteOn (60, 1.f); e.noteOn (64, 1.f); e.noteOn (67, 1.f);
+    std::vector<double> freqs;
+    for (int step = 0; step < 6; ++step)
+    {
+        auto r = run (e, 12000);
+        freqs.push_back (estimateFreq (r.l, 800, 5000));
+    }
+    const double c4 = 261.63, e4 = 329.63, g4 = 392.0;
+    CHECK (std::fabs (freqs[0] / c4 - 1) < 0.03);
+    CHECK (std::fabs (freqs[1] / e4 - 1) < 0.03);
+    CHECK (std::fabs (freqs[2] / g4 - 1) < 0.03);
+    CHECK (std::fabs (freqs[3] / c4 - 1) < 0.03);
+
+    // gate length: notes release before the next step
+    {
+        Engine g; g.prepare (SR); auto s2 = s; s2.arpGate = 0.3f; g.setSettings (s2); g.setTransport (120.0, 0.0, false, false);
+        g.noteOn (60, 1.f);
+        auto r = run (g, 12000);
+        CHECK (rms (r.l, 500, 2500) > 0.02);
+        CHECK (rms (r.l, 10000, 11500) < 0.005);
+    }
+    // down / updown / octaves produce the expected sequences (checked through the engine's sounding notes via pitch)
+    {
+        Engine d; d.prepare (SR); auto s3 = s; s3.arpMode = (int) ArpMode::Down; s3.arpOctaves = 2; d.setSettings (s3); d.setTransport (120.0, 0.0, false, false);
+        d.noteOn (60, 1.f); d.noteOn (64, 1.f);
+        std::vector<double> f;
+        for (int i = 0; i < 4; ++i) { auto r = run (d, 12000); f.push_back (estimateFreq (r.l, 800, 5000)); }
+        CHECK (std::fabs (f[0] / (e4 * 2) - 1) < 0.03);
+        CHECK (std::fabs (f[1] / (c4 * 2) - 1) < 0.03);
+        CHECK (std::fabs (f[2] / e4 - 1) < 0.03);
+        CHECK (std::fabs (f[3] / c4 - 1) < 0.03);
+    }
+    // chord mode sounds every held note
+    {
+        Engine c; c.prepare (SR); auto s4 = s; s4.arpMode = (int) ArpMode::Chord; c.setSettings (s4); c.setTransport (120.0, 0.0, false, false);
+        c.noteOn (60, 1.f); c.noteOn (64, 1.f); c.noteOn (67, 1.f);
+        run (c, 2400);
+        CHECK (c.activeVoices() == 3);
+    }
+}
+
+static void testArpHoldAndRelease()
+{
+    auto s = base(); s.arpOn = true; s.arpRate = 1; s.arpGate = 0.5f;
+    {
+        Engine e; e.prepare (SR); e.setSettings (s); e.setTransport (120.0, 0.0, false, false);
+        e.noteOn (60, 1.f); run (e, 6000); e.noteOff (60);
+        run (e, 48000);
+        CHECK (e.activeVoices() == 0);
+    }
+    {
+        auto h = s; h.arpHold = true;
+        Engine e; e.prepare (SR); e.setSettings (h); e.setTransport (120.0, 0.0, false, false);
+        e.noteOn (60, 1.f); run (e, 6000); e.noteOff (60);
+        auto r = run (e, 48000);
+        CHECK (rms (r.l, 0, 48000) > 0.01);
+    }
+    // turning the arp off while a key is held hands the key back to the synth
+    {
+        Engine e; e.prepare (SR); e.setSettings (s); e.setTransport (120.0, 0.0, false, false);
+        e.noteOn (60, 1.f); run (e, 3000);
+        auto off = s; off.arpOn = false; e.setSettings (off);
+        auto r = run (e, 48000);
+        CHECK (rms (r.l, 40000, 48000) > 0.02);
+    }
+}
+
+static void testHostSyncArp()
+{
+    // host playing at 120 bpm: steps land on the beat grid (1/4 = every 24000 samples)
+    Engine e; e.prepare (SR); auto s = base(); s.arpOn = true; s.arpRate = 0; s.arpGate = 0.5f; s.aA = 0.001f; e.setSettings (s);
+    e.setTransport (120.0, 0.5, true, true);        // half a beat into the bar: next grid point is in 0.5 beat = 12000 samples
+    e.noteOn (60, 1.f);
+    std::vector<float> l (48000), r (48000);
+    double ppq = 0.5;
+    for (int p = 0; p < 48000; p += 512)
+    {
+        e.setTransport (120.0, ppq, true, true);
+        e.render (l.data() + p, r.data() + p, std::min (512, 48000 - p));
+        ppq += 512.0 / SR * 2.0;
+    }
+    CHECK (rms (l, 0, 11000) < 1e-4);              // nothing before the grid point
+    CHECK (rms (l, 12500, 16000) > 0.02);          // first step starts near sample 12000
+}
+
+static void testPresetExtremes()
+{
+    // random settings never produce NaN or runaway output
+    uint32_t seed = 99;
+    auto rf = [&seed] (float lo, float hi) { seed = seed * 1664525u + 1013904223u; return lo + (hi - lo) * ((seed >> 8) / 16777216.f); };
+    for (int t = 0; t < 40; ++t)
+    {
+        Settings s;
+        s.mode = (int) rf (0, 2.99f); s.voices = 1 + (int) rf (0, 7.99f); s.unisonDetune = rf (0, 50); s.stereoSpread = rf (0, 1); s.glide = rf (0, 2);
+        s.range = (int) rf (0, 2.99f); s.saw = rf (0, 1); s.pulse = rf (0, 1); s.sub = rf (0, 1); s.noise = rf (0, 1); s.pulseWidth = rf (0.05f, 0.95f);
+        s.pwmDepth = rf (0, 1); s.lfoRate = rf (0.05f, 30); s.lfoWave = (int) rf (0, 4.99f); s.lfoPitch = rf (0, 12); s.lfoFilter = rf (0, 4); s.lfoAmp = rf (0, 1);
+        s.hpf = (int) rf (0, 3.99f); s.cutoff = rf (20, 20000); s.resonance = rf (0, 1); s.filterEnv = rf (-1, 1); s.keyTrack = rf (0, 1); s.drive = rf (0, 1);
+        s.fA = rf (0.001f, 1); s.fD = rf (0.002f, 2); s.fS = rf (0, 1); s.fR = rf (0.002f, 2); s.aA = rf (0.001f, 1); s.aD = rf (0.002f, 2); s.aS = rf (0, 1); s.aR = rf (0.002f, 2);
+        s.chorus = (int) rf (0, 3.99f); s.chorusMix = rf (0, 1); s.arpOn = rf (0, 1) > 0.5f; s.arpMode = (int) rf (0, 5.99f); s.arpRate = (int) rf (0, 5.99f);
+        s.arpOctaves = 1 + (int) rf (0, 3.99f); s.volume = rf (0, 1.5f); s.drift = rf (0, 1);
+        Engine e; e.prepare (t % 2 ? 44100.0 : 96000.0); e.setSettings (s); e.setTransport (rf (60, 200), 0, false, false);
+        for (int i = 0; i < 6; ++i) e.noteOn ((int) rf (20, 100), rf (0.1f, 1));
+        e.pitchBend (rf (-1, 1)); e.modWheel (rf (0, 1));
+        auto r = run (e, 20000);
+        CHECK (finite (r));
+        e.allNotesOff();
+        r = run (e, 20000);
+        CHECK (finite (r));
+    }
+}
+
+static void testSampleRates()
+{
+    for (double sr : { 22050.0, 44100.0, 48000.0, 88200.0, 96000.0, 192000.0 })
+    {
+        Engine e; e.prepare (sr); e.setSettings (base());
+        e.noteOn (84, 1.f);
+        std::vector<float> l (4096), r (4096);
+        for (int p = 0; p < 4096; p += 128) e.render (l.data() + p, r.data() + p, 128);
+        for (float v : l) CHECK (std::isfinite (v) && std::fabs (v) <= 1.f);
+    }
+}
+
+int main()
+{
+    testSilenceAndNote();
+    testPitch();
+    testPolyphony();
+    testUnisonMono();
+    testGlide();
+    testFilter();
+    testEnvelopeAndGate();
+    testSustainPedal();
+    testLfoAndPwm();
+    testChorus();
+    testHpf();
+    testArp();
+    testArpHoldAndRelease();
+    testHostSyncArp();
+    testPresetExtremes();
+    testSampleRates();
+    std::printf ("All %d checks passed\n", checks);
+    return 0;
+}

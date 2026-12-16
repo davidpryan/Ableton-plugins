@@ -1,0 +1,96 @@
+name: Granular Mist
+
+on:
+  push:
+    paths: ['plugins/granular-mist/**', '.github/workflows/granular-mist.yml']
+  pull_request:
+    paths: ['plugins/granular-mist/**', '.github/workflows/granular-mist.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxinerama-dev libxrandr-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -S plugins/granular-mist -B build-gm -DCMAKE_BUILD_TYPE=Release -DMIST_BUILD_TESTS=ON
+
+      - name: Build plug-in and DSP tests
+        run: cmake --build build-gm --config Release --target GranularMist_VST3 mist_engine_test --parallel
+
+      - name: DSP tests
+        shell: bash
+        run: |
+          T=$(find build-gm -type f \( -name mist_engine_test -o -name mist_engine_test.exe \) | head -n 1)
+          "$T"
+
+      - name: Locate VST3
+        shell: bash
+        run: |
+          P=$(find build-gm -type d -name "Granular Mist.vst3" | head -n 1)
+          echo "VST3_PATH=$P" >> "$GITHUB_ENV"
+          echo "Found: $P"
+          test -n "$P"
+
+      - name: Download pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+
+      - name: Download pluginval (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip -o pluginval.zip
+          unzip pluginval.zip -d pluginval
+          chmod +x pluginval/pluginval
+
+      - name: pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process --timeout-ms 180000 "$env:VST3_PATH"
+
+      - name: pluginval (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ./pluginval/pluginval --strictness-level 5 --validate-in-process --timeout-ms 180000 "$VST3_PATH"
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: GranularMist-${{ runner.os }}-vst3
+          path: ${{ env.VST3_PATH }}
+          if-no-files-found: error
+
+      - name: Install Inno Setup (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install innosetup -y
+
+      - name: Build installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $iscc "/DBuildDir=$env:GITHUB_WORKSPACE\build-gm" plugins/granular-mist/installer/GranularMist.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+      - name: Upload installer (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GranularMist-Setup
+          path: plugins/granular-mist/installer/Output/GranularMist-1.0.0-Setup.exe
+          if-no-files-found: error
