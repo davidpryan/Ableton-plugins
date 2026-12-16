@@ -1,0 +1,9 @@
+# CMake / build output (VST3, Standalone, tests)
+build/
+
+# Inno Setup compiled installers
+installer/Output/
+
+# Visual Studio per-user settings
+*.user
+.vs/

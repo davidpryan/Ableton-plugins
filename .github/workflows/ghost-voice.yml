@@ -1,0 +1,170 @@
+# Ghost Voice CI
+#
+# Job 1 (windows-latest): build Release VST3 + Standalone + tests, run tests,
+#                         validate with pluginval (strictness 10), build the
+#                         Inno Setup installer, upload artifacts.
+# Job 2 (ubuntu-latest):  build and run the DSP tests only (no JUCE plug-in).
+#
+# Only runs when the Ghost Voice plug-in or this workflow file changes.
+
+name: Ghost Voice CI
+
+on:
+  push:
+    paths:
+      - 'plugins/ghost-voice/**'
+      - '.github/workflows/ghost-voice.yml'
+  pull_request:
+    paths:
+      - 'plugins/ghost-voice/**'
+      - '.github/workflows/ghost-voice.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  # ------------------------------------------------------------------ Windows
+  windows:
+    name: Windows x64 (build, test, pluginval, installer)
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    env:
+      PLUGIN_DIR: plugins/ghost-voice
+      BUILD_DIR: plugins/ghost-voice/build
+      VST3_BUNDLE: plugins/ghost-voice/build/GhostVoice_artefacts/Release/VST3/Ghost Voice.vst3
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # JUCE 8 is fetched by CMake (FetchContent) because GV_JUCE_DIR is not set.
+      # No -G: use the runner's newest Visual Studio generator (the image moves between VS versions).
+      - name: Configure (Visual Studio, x64)
+        shell: pwsh
+        run: cmake -S "$env:PLUGIN_DIR" -B "$env:BUILD_DIR" -A x64
+
+      - name: Build Release (VST3, Standalone, tests)
+        shell: pwsh
+        run: cmake --build "$env:BUILD_DIR" --config Release --target GhostVoice_VST3 GhostVoice_Standalone GhostVoiceTests --parallel
+
+      - name: Run tests
+        shell: pwsh
+        run: ctest --test-dir "$env:BUILD_DIR" -C Release --output-on-failure
+
+      # Download pluginval, then locate pluginval.exe in the archive.
+      - name: Download pluginval
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+          $dir = Join-Path $env:RUNNER_TEMP 'pluginval'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $dir 'pluginval_Windows.zip'
+          Invoke-WebRequest -Uri 'https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip' -OutFile $zip -UseBasicParsing
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          $exe = Get-ChildItem -LiteralPath $dir -Filter 'pluginval.exe' -Recurse | Select-Object -First 1
+          if (-not $exe) { throw 'pluginval.exe not found in the downloaded archive' }
+          "PLUGINVAL_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # pluginval exits non-zero when validation fails.
+      - name: Validate VST3 with pluginval (strictness 10)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vst3 = Join-Path $env:GITHUB_WORKSPACE $env:VST3_BUNDLE
+          if (-not (Test-Path -LiteralPath $vst3)) { throw "VST3 bundle not found: $vst3" }
+          # pluginval.exe is a GUI-subsystem app, so `&` would not wait for it: use Start-Process -Wait.
+          $p = Start-Process -FilePath $env:PLUGINVAL_EXE -NoNewWindow -Wait -PassThru -ArgumentList @(
+            '--strictness-level', '10', '--validate-in-process', '--timeout-ms', '600000', '--validate', "`"$vst3`"")
+          if ($p.ExitCode -ne 0) { throw "pluginval failed with exit code $($p.ExitCode)" }
+          Write-Host 'pluginval passed'
+
+      # Inno Setup 6 is preinstalled on some runner images. Install it with Chocolatey if missing.
+      - name: Ensure Inno Setup (iscc)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Find-Iscc {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            foreach ($p in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")) {
+              if (Test-Path -LiteralPath $p) { return $p }
+            }
+            return $null
+          }
+          $iscc = Find-Iscc
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed with exit code $LASTEXITCODE" }
+            $iscc = Find-Iscc
+          }
+          if (-not $iscc) { throw 'ISCC.exe (Inno Setup) was not found after installation' }
+          "ISCC_EXE=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Using $iscc"
+
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iss = Join-Path $env:GITHUB_WORKSPACE "$env:PLUGIN_DIR/installer/GhostVoice.iss"
+          & $env:ISCC_EXE /Q $iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          $setup = Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE "$env:PLUGIN_DIR/installer/Output") -Filter '*.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'Installer exe was not produced' }
+          Write-Host "Installer: $($setup.FullName)"
+
+      - name: Upload VST3 bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: GhostVoice-VST3-Windows
+          path: plugins/ghost-voice/build/GhostVoice_artefacts/Release/VST3/Ghost Voice.vst3
+          if-no-files-found: error
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: GhostVoice-Installer-Windows
+          path: plugins/ghost-voice/installer/Output/*.exe
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------ Linux
+  # Builds and runs only the DSP test harness. The JUCE plug-in is off here,
+  # which avoids the audio/GUI dependency chain for the plug-in itself.
+  linux-tests:
+    name: Linux (DSP tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install JUCE Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev \
+            libx11-dev \
+            libxrandr-dev \
+            libxinerama-dev \
+            libxcursor-dev \
+            libxcomposite-dev \
+            libxext-dev \
+            libfreetype-dev \
+            libfontconfig1-dev \
+            libgl1-mesa-dev \
+            libcurl4-openssl-dev
+
+      - name: Configure (tests only)
+        run: >
+          cmake -S plugins/ghost-voice -B plugins/ghost-voice/build
+          -DCMAKE_BUILD_TYPE=Release
+          -DGV_BUILD_PLUGIN=OFF
+          -DGV_BUILD_TESTS=ON
+
+      - name: Build tests
+        run: cmake --build plugins/ghost-voice/build --config Release --target GhostVoiceTests --parallel
+
+      - name: Run tests
+        run: ctest --test-dir plugins/ghost-voice/build -C Release --output-on-failure
