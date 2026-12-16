@@ -1,0 +1,163 @@
+name: Sample Map
+
+on:
+  push:
+    paths: ['plugins/sample-map/**', '.github/workflows/sample-map.yml']
+  pull_request:
+    paths: ['plugins/sample-map/**', '.github/workflows/sample-map.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -S plugins/sample-map -B build-sm -DCMAKE_BUILD_TYPE=Release -DSAMPLEMAP_BUILD_TESTS=ON
+
+      - name: Build plug-in and engine tests
+        run: cmake --build build-sm --config Release --target SampleMap_VST3 samplemap_engine_test --parallel
+
+      - name: Engine tests (analysis, classifier, generator, map layout, similarity, pads, sequencer, MIDI, presets)
+        shell: bash
+        run: |
+          T=$(find build-sm -type f \( -name samplemap_engine_test -o -name samplemap_engine_test.exe \) | head -n 1)
+          "$T"
+
+      - name: Locate VST3
+        shell: bash
+        run: |
+          P=$(find build-sm -type d -name "Sample Map.vst3" | head -n 1)
+          echo "VST3_PATH=$P" >> "$GITHUB_ENV"
+          echo "Found: $P"
+          test -n "$P"
+
+      - name: Download pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+
+      - name: Download pluginval (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip -o pluginval.zip
+          unzip pluginval.zip -d pluginval
+          chmod +x pluginval/pluginval
+
+      - name: pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./pluginval/pluginval.exe --strictness-level 8 --validate-in-process --timeout-ms 300000 "$env:VST3_PATH"
+
+      - name: pluginval (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ./pluginval/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 "$VST3_PATH"
+
+      - name: Build installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: plugins/sample-map
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVst3Dir=$env:GITHUB_WORKSPACE\$env:VST3_PATH" installer\SampleMap.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SampleMap-Windows-installer
+          path: plugins/sample-map/installer/Output/*.exe
+          if-no-files-found: error
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: SampleMap-${{ runner.os }}-vst3
+          path: ${{ env.VST3_PATH }}
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (universal arm64 + x86_64)
+        run: |
+          cmake -S plugins/sample-map -B build-mac -G Xcode \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 \
+            -DSAMPLEMAP_BUILD_TESTS=ON
+
+      - name: Build VST3, AU and engine tests
+        run: cmake --build build-mac --config Release --target SampleMap_VST3 SampleMap_AU samplemap_engine_test -- -quiet
+
+      - name: Engine tests
+        run: ./build-mac/Release/samplemap_engine_test
+
+      - name: Check universal binaries and ad-hoc sign
+        run: |
+          VST3="build-mac/SampleMap_artefacts/Release/VST3/Sample Map.vst3"
+          AU="build-mac/SampleMap_artefacts/Release/AU/Sample Map.component"
+          lipo -info "$VST3/Contents/MacOS/Sample Map"
+          lipo -info "$AU/Contents/MacOS/Sample Map"
+          lipo "$VST3/Contents/MacOS/Sample Map" -verify_arch arm64 x86_64
+          lipo "$AU/Contents/MacOS/Sample Map" -verify_arch arm64 x86_64
+          codesign --force --deep --sign - "$VST3"
+          codesign --force --deep --sign - "$AU"
+
+      - name: Download pluginval
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip -o pluginval.zip
+          unzip -q pluginval.zip -d pluginval
+
+      - name: pluginval (VST3)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 "build-mac/SampleMap_artefacts/Release/VST3/Sample Map.vst3"
+
+      - name: Install AU and run auval
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build-mac/SampleMap_artefacts/Release/AU/Sample Map.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i olau || true
+          auval -strict -v aumu Smap Olau
+
+      - name: pluginval (AU)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 "$HOME/Library/Audio/Plug-Ins/Components/Sample Map.component"
+
+      - name: Build macOS installer (.pkg)
+        run: |
+          ROOT=$(mktemp -d)
+          mkdir -p "$ROOT/vst3" "$ROOT/au"
+          cp -R "build-mac/SampleMap_artefacts/Release/VST3/Sample Map.vst3" "$ROOT/vst3/"
+          cp -R "build-mac/SampleMap_artefacts/Release/AU/Sample Map.component" "$ROOT/au/"
+          pkgbuild --root "$ROOT/vst3" --identifier com.olaudio.samplemap.vst3 --version 1.0.0 \
+            --install-location /Library/Audio/Plug-Ins/VST3 SampleMap-VST3.pkg
+          pkgbuild --root "$ROOT/au" --identifier com.olaudio.samplemap.au --version 1.0.0 \
+            --install-location /Library/Audio/Plug-Ins/Components SampleMap-AU.pkg
+          productbuild --package SampleMap-VST3.pkg --package SampleMap-AU.pkg SampleMap-1.0.0-macOS.pkg
+          mkdir -p mac-out
+          mv SampleMap-1.0.0-macOS.pkg mac-out/
+          (cd build-mac/SampleMap_artefacts/Release && zip -qry "$GITHUB_WORKSPACE/mac-out/SampleMap-macOS-VST3-AU.zip" "VST3/Sample Map.vst3" "AU/Sample Map.component")
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SampleMap-macOS-universal
+          path: mac-out/*
+          if-no-files-found: error
