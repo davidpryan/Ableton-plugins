@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "../Core/Advisor.h"
+#include "../Core/Energy.h"
 #include "../ReferenceTrack.h"
 
 namespace sc::ui
@@ -134,5 +135,38 @@ private:
     juce::Range<double> region;
     double playhead = 0, dragStart = 0;
     bool playing = false, dragging = false;
+};
+
+/** Arrangement energy curve (0 to 100) over the song, with sections, the genre template behind it and a hover read-out. */
+class EnergyView : public juce::Component
+{
+public:
+    void setData (const ArrangementReport& r, const GenreTemplate* t);
+    void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent&) override { hoverX = (float) getMouseXYRelative().x; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hoverX = -1; repaint(); }
+
+private:
+    ArrangementReport rep;
+    GenreTemplate tpl;
+    bool hasTpl = false;
+    float hoverX = -1;
+};
+
+/** Checklist of the mix-mistake alerts: green when clear, red while active, amber when seen earlier. */
+class AlertsView : public juce::Component
+{
+public:
+    void setData (const AlertEngine& a, double now, bool hasAudio);
+    void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent& e) override { hover = rowAt (e.y); repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
+
+private:
+    int rowAt (int y) const;
+    std::array<AlertState, kNumAlerts> st {};
+    double now = 0;
+    bool audio = false;
+    int hover = -1;
 };
 }

@@ -64,7 +64,7 @@ StyleCoachEditor::StyleCoachEditor (StyleCoachProcessor& p) : AudioProcessorEdit
 
     // ---- tabs
     int tabIdx = 0;
-    for (auto* b : { &toneTab, &levelsTab, &refsTab, &aiTab })
+    for (auto* b : { &toneTab, &levelsTab, &energyTab, &alertsTab, &refsTab, &aiTab })
     {
         addAndMakeVisible (b);
         b->setClickingTogglesState (true);
@@ -92,6 +92,16 @@ StyleCoachEditor::StyleCoachEditor (StyleCoachProcessor& p) : AudioProcessorEdit
     // ---- levels
     addAndMakeVisible (loudness);
     addAndMakeVisible (width);
+
+    // ---- energy map and alerts
+    addAndMakeVisible (energy);
+    addAndMakeVisible (alertsView);
+    setupCombo (templateBox, sc::pTemplate, templateAtt);
+    templateBox.setTooltip ("The usual energy shape of a song in this genre, drawn behind your curve. Follow target picks the template that goes with the Target.");
+    addAndMakeVisible (energyNotes);
+    energyNotes.setFont (font (12.f));
+    energyNotes.setColour (juce::Label::textColourId, text);
+    energyNotes.setJustificationType (juce::Justification::topLeft);
 
     // ---- references
     for (int i = 0; i < 4; ++i)
@@ -239,7 +249,10 @@ void StyleCoachEditor::savePresetDialog()
 void StyleCoachEditor::showPage (Page p)
 {
     page = p;
-    const bool tone = p == TonePage, lev = p == LevelsPage, refs = p == RefsPage, ai = p == AiPage;
+    const bool tone = p == TonePage, lev = p == LevelsPage, refs = p == RefsPage, ai = p == AiPage, en = p == EnergyPage, al = p == AlertsPage;
+    energy.setVisible (en); templateBox.setVisible (en); energyNotes.setVisible (en);
+    alertsView.setVisible (al);
+    if (en || al) lastEnergyVer = -1;
     for (juce::Component* c : std::initializer_list<juce::Component*> { &spectrum, &fineBtn, &broadBtn, &diffBtn }) c->setVisible (tone);
     loudness.setVisible (lev); width.setVisible (lev);
     for (auto& b : slotBtns) b.setVisible (refs);
@@ -268,6 +281,13 @@ void StyleCoachEditor::paint (juce::Graphics& g)
     g.setColour (text);
     g.setFont (font (20.f, true));
     g.drawText ("STYLE COACH", 16, 9, 200, 28, juce::Justification::centredLeft);
+
+    if (page == EnergyPage)
+    {
+        g.setColour (dim);
+        g.setFont (font (11.f));
+        g.drawText ("GENRE TEMPLATE", templateBox.getX(), templateBox.getY() - 14, 140, 12, juce::Justification::centredLeft);
+    }
 
     const char* labels[] = { "Target", "Compare to", "Stage", "Loudness goal", "Window", "Listen" };
     juce::ComboBox* boxes[] = { &targetBox, &compareBox, &stageBox, &goalBox, &windowBox, &listenBox };
@@ -343,7 +363,7 @@ void StyleCoachEditor::resized()
     auto left = r.reduced (12, 10);
     {
         auto tabs = left.removeFromTop (30);
-        for (auto* b : { &toneTab, &levelsTab, &refsTab, &aiTab }) { b->setBounds (tabs.removeFromLeft (130)); tabs.removeFromLeft (6); }
+        for (auto* b : { &toneTab, &levelsTab, &energyTab, &alertsTab, &refsTab, &aiTab }) { b->setBounds (tabs.removeFromLeft (118)); tabs.removeFromLeft (6); }
         left.removeFromTop (10);
     }
 
@@ -360,6 +380,18 @@ void StyleCoachEditor::resized()
         auto l = left;
         loudness.setBounds (l.removeFromLeft (l.getWidth() / 2 + 20).withTrimmedRight (6));
         width.setBounds (l.withTrimmedLeft (6));
+    }
+    // energy map and alerts
+    {
+        auto e = left;
+        auto top = e.removeFromTop (28).withTrimmedTop (0);
+        e.removeFromTop (0);
+        templateBox.setBounds (top.removeFromLeft (220).withTrimmedTop (0));
+        e.removeFromTop (6);
+        energyNotes.setBounds (e.removeFromBottom (150));
+        e.removeFromBottom (6);
+        energy.setBounds (e);
+        alertsView.setBounds (left);
     }
     // references
     {
@@ -435,6 +467,7 @@ void StyleCoachEditor::timerCallback()
         width.setData (mix, target, hasRef ? &ref : nullptr);
     }
     if (page == RefsPage) refreshReferencePage();
+    refreshEnergy();
 
     const auto in = proc.advisorInput();
     scores.setScores (sc::score (in), mix.valid);
@@ -451,6 +484,41 @@ void StyleCoachEditor::timerCallback()
 
     const double now = juce::Time::getMillisecondCounterHiRes();
     if (! showTop3 && now - lastTipsTime > 2000) refreshTips (false);
+}
+
+void StyleCoachEditor::refreshEnergy()
+{
+    const auto* t = proc.activeTemplate();
+    const int tpl = t != nullptr ? (int) (t - sc::genreTemplates().data()) : -1;
+    const int ver = proc.energyVersion();
+    if (ver == lastEnergyVer && tpl == lastTemplate) return;
+    lastEnergyVer = ver; lastTemplate = tpl;
+
+    const auto alerts = proc.alerts();
+    alertsTab.setButtonText (alerts.activeCount() > 0 ? "Alerts (" + juce::String (alerts.activeCount()) + ")" : juce::String ("Alerts"));
+    alertsTab.setColour (juce::TextButton::textColourOffId, alerts.activeCount() > 0 ? bad : text);
+    if (page == AlertsPage) alertsView.setData (alerts, 0, proc.arrangementReport().seconds > 0);
+    if (page == EnergyPage)
+    {
+        const auto rep = proc.arrangementReport();
+        energy.setData (rep, t);
+        juce::String s;
+        if (rep.valid && ! rep.sections.empty())
+        {
+            s << "Sections:  ";
+            for (auto& sec : rep.sections)
+                s << juce::String (juce::roundToInt (sec.start) / 60) << ":" << juce::String (juce::roundToInt (sec.start) % 60).paddedLeft ('0', 2)
+                  << " " << juce::String (sec.label).toLowerCase() << " (" << juce::roundToInt (sec.energy) << ")   ";
+            s << "\n\n";
+        }
+        int shown = 0;
+        for (auto& tip : rep.tips)
+        {
+            if (shown++ >= 3) break;
+            s << juce::String (sc::severityName (tip.severity)).toUpperCase() << ": " << juce::String (tip.title) << "\n    " << juce::String (tip.how) << "\n";
+        }
+        energyNotes.setText (s, juce::dontSendNotification);
+    }
 }
 
 void StyleCoachEditor::refreshTips (bool force)

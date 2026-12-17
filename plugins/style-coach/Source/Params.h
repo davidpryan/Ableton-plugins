@@ -7,7 +7,7 @@ namespace sc
 enum ParamIndex
 {
     pMonitor, pRefSlot, pLevelMatch, pRefTrim, pLoop, pFollow, pTarget, pCompareTo, pStage, pGoal,
-    pWindow, pListen, pResetOnPlay, pBypass, kNumParams
+    pWindow, pListen, pResetOnPlay, pBypass, pTemplate, kNumParams
 };
 
 enum Kind { kFloat, kBool, kChoice };
@@ -38,6 +38,8 @@ inline const ParamDef kParamDefs[kNumParams] = {
     { "listen",     "Listen",           kChoice, 0, 5, 0, "", "Stereo|Mono|Side|Lows < 150 Hz|Mids|Highs > 4 kHz" },
     { "resetOnPlay","Reset On Play",    kBool,   0, 1, 0, "", "" },
     { "bypass",     "Bypass",           kBool,   0, 1, 0, "", "" },
+    { "template",   "Genre Template",   kChoice, 0, 10, 0, "",
+      "Follow target|Off|Pop|Hip-Hop / Trap|EDM / Dance|Rock|Lo-fi / Chill|Ambient / Cinematic|Singer-Songwriter|R&B / Neo-Soul|House / Techno" },
 };
 
 inline int indexOfId (const juce::String& id)

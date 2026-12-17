@@ -45,6 +45,8 @@ Style Coach features you can point them to
 - Reference slots A-D with level-matched A/B and a loop region; Compare To: Reference shows the difference curve against the loaded reference.
 - Targets for genres and artist styles, plus Custom targets built from their own reference tracks.
 - Stage (Mixing vs Mastering) and Loudness Goal change what's checked.
+- Energy Map tab: a 0-100 energy curve for the whole song (level, brightness, low end and width), detected sections, and a ghost curve from a genre template (Pop, Hip-Hop, EDM, Rock, Lo-fi, Ambient, Singer-Songwriter, R&B, House/Techno). The JSON has an "arrangement" block. Suggest builds, drop-outs and risers by name from it.
+- Alerts tab: live mix-mistake checks (clipping, inter-sample peaks, phase, mono loss, DC, imbalance, wide bass, sub rumble, mud, boxiness, harshness, sibilance, squashed dynamics). The JSON "mixAlerts" lists the ones that have fired.
 - Window: Long-term (since Reset) or Last 10 s. Tell them to press Reset and play the loudest section when numbers look stale.
 
 Never claim endorsement by any engineer, artist or company. Don't recommend paid third-party plug-ins unless asked; Live's built-in devices are enough for every fix above.)KB";

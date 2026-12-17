@@ -21,13 +21,23 @@ public:
         while (! threadShouldExit())
         {
             const double want = wantedRate.load();
-            if (std::abs (want - rate) > 0.5) { rate = want; analyzer.prepare (rate); hist.clear(); lastHistory = 0; }
-            if (owner.resetRequested.exchange (false)) { analyzer.reset(); hist.clear(); lastHistory = 0; }
+            if (std::abs (want - rate) > 0.5) { rate = want; analyzer.prepare (rate); meter.prepare (rate); hist.clear(); lastHistory = 0; clearEnergy(); }
+            if (owner.resetRequested.exchange (false)) { analyzer.reset(); meter.reset(); hist.clear(); lastHistory = 0; clearEnergy(); }
 
             int got = 0;
             while ((got = owner.ring.pop (L.data(), R.data(), (int) L.size())) > 0 && ! threadShouldExit())
             {
                 analyzer.process (L.data(), R.data(), got);
+                slices.clear();
+                meter.process (L.data(), R.data(), got, slices);
+                if (! slices.empty())
+                {
+                    const auto recent = analyzer.snapshot (true);
+                    const auto target = owner.selectedStyleTarget();
+                    const juce::ScopedLock sl (owner.energyLock);
+                    for (auto& slc : slices) { owner.energyMap.add (slc); owner.alertEngine.add (slc, recent, target); }
+                    ++owner.energyVer;
+                }
                 const double secs = analyzer.secondsAnalysed();
                 while (secs - lastHistory >= 0.1)
                 {
@@ -54,8 +64,18 @@ public:
     }
 
 private:
+    void clearEnergy()
+    {
+        const juce::ScopedLock sl (owner.energyLock);
+        owner.energyMap.reset();
+        owner.alertEngine.reset();
+        ++owner.energyVer;
+    }
+
     StyleCoachProcessor& owner;
     sc::Analyzer analyzer;
+    sc::SliceMeter meter;
+    std::vector<sc::Slice> slices;
     std::vector<float> L, R, hist;
 };
 
@@ -280,6 +300,36 @@ std::vector<float> StyleCoachProcessor::loudnessHistory() const
     return history;
 }
 
+const sc::GenreTemplate* StyleCoachProcessor::activeTemplate() const
+{
+    const int choice = param (sc::pTemplate);
+    if (choice == 1) return nullptr;
+    const auto& all = sc::genreTemplates();
+    int idx = choice >= 2 ? choice - 2 : sc::templateForTarget (param (sc::pTarget));
+    if (idx < 0 || idx >= (int) all.size()) return nullptr;
+    return &all[(size_t) idx];
+}
+
+sc::ArrangementReport StyleCoachProcessor::arrangementReport() const
+{
+    const auto* t = activeTemplate();
+    const int tpl = t != nullptr ? (int) (t - sc::genreTemplates().data()) : -1;
+    const juce::ScopedLock sl (energyLock);
+    const int ver = energyVer.load();
+    if (ver != cachedVer || tpl != cachedTemplate)
+    {
+        cachedReport = energyMap.report (t);
+        cachedVer = ver; cachedTemplate = tpl;
+    }
+    return cachedReport;
+}
+
+sc::AlertEngine StyleCoachProcessor::alerts() const
+{
+    const juce::ScopedLock sl (energyLock);
+    return alertEngine;
+}
+
 sc::Target StyleCoachProcessor::selectedStyleTarget() const
 {
     const int idx = param (sc::pTarget);
@@ -380,6 +430,53 @@ juce::String StyleCoachProcessor::analysisJson() const
     tg->setProperty ("widthRangePercent", juce::String (juce::roundToInt (t.widthLo)) + " to " + juce::String (juce::roundToInt (t.widthHi)));
     tg->setProperty ("lowWidthMaxPercent", r1 (t.lowWidthMax));
     root->setProperty ("target", juce::var (tg));
+
+    {
+        const auto rep = arrangementReport();
+        auto* ar = o();
+        ar->setProperty ("secondsPlayed", r1 (rep.seconds));
+        if (rep.valid)
+        {
+            ar->setProperty ("energyRange0to100", r1 (rep.range));
+            ar->setProperty ("peakAtSeconds", r1 (rep.peakTime));
+            if (auto* gt = activeTemplate())
+            {
+                ar->setProperty ("genreTemplate", juce::String (gt->name));
+                ar->setProperty ("templateMatch0to100", r1 (rep.match));
+            }
+            juce::Array<juce::var> secs;
+            for (auto& sec : rep.sections)
+            {
+                auto* so = o();
+                so->setProperty ("fromSeconds", r1 (sec.start));
+                so->setProperty ("toSeconds", r1 (sec.end));
+                so->setProperty ("energy", r1 (sec.energy));
+                so->setProperty ("level", juce::String (sec.label));
+                secs.add (juce::var (so));
+            }
+            ar->setProperty ("sections", secs);
+        }
+        juce::Array<juce::var> tt;
+        for (auto& t2 : rep.tips) tt.add (juce::String (t2.title));
+        ar->setProperty ("arrangementNotes", tt);
+        root->setProperty ("arrangement", juce::var (ar));
+
+        const auto al = alerts();
+        juce::Array<juce::var> list;
+        for (int k = 0; k < sc::kNumAlerts; ++k)
+        {
+            const auto& a = al.states()[(size_t) k];
+            if (a.count == 0) continue;
+            auto* ao = o();
+            ao->setProperty ("alert", juce::String (sc::alertInfo (k).name));
+            ao->setProperty ("activeNow", a.active);
+            ao->setProperty ("occurrences", a.count);
+            ao->setProperty ("lastSeenAtSeconds", r1 (a.lastTime));
+            ao->setProperty ("detail", juce::String (a.detail));
+            list.add (juce::var (ao));
+        }
+        root->setProperty ("mixAlerts", list);
+    }
 
     juce::Array<juce::var> broad;
     for (int g = 0; g < sc::kNumBroad; ++g)

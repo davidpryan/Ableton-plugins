@@ -13,12 +13,13 @@ public:
     void resized() override;
 
 private:
-    enum Page { TonePage, LevelsPage, RefsPage, AiPage };
+    enum Page { TonePage, LevelsPage, EnergyPage, AlertsPage, RefsPage, AiPage };
     void timerCallback() override;
     void showPage (Page p);
     void refreshPresetBox();
     void savePresetDialog();
     void refreshTips (bool force);
+    void refreshEnergy();
     void refreshReferencePage();
     void loadReference();
     void buildCustomTarget();
@@ -41,7 +42,8 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt;
 
     // tabs
-    juce::TextButton toneTab { "Tone" }, levelsTab { "Levels & Width" }, refsTab { "References" }, aiTab { "Ask AI" };
+    juce::TextButton toneTab { "Tone" }, levelsTab { "Levels & Width" }, energyTab { "Energy Map" }, alertsTab { "Alerts" },
+                     refsTab { "References" }, aiTab { "Ask AI" };
     Page page = TonePage;
 
     // tone
@@ -51,6 +53,14 @@ private:
     // levels
     sc::ui::LoudnessView loudness;
     sc::ui::WidthView width;
+
+    // energy map and alerts
+    sc::ui::EnergyView energy;
+    sc::ui::AlertsView alertsView;
+    juce::ComboBox templateBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> templateAtt;
+    juce::Label energyNotes;
+    int lastEnergyVer = -1, lastTemplate = -1;
 
     // references
     juce::TextButton slotBtns[4] { juce::TextButton ("A"), juce::TextButton ("B"), juce::TextButton ("C"), juce::TextButton ("D") };

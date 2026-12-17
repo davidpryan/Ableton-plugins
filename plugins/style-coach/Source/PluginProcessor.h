@@ -6,6 +6,7 @@
 #include "AiCoach.h"
 #include "Core/Analyzer.h"
 #include "Core/Advisor.h"
+#include "Core/Energy.h"
 
 class StyleCoachProcessor : public juce::AudioProcessor
 {
@@ -49,6 +50,12 @@ public:
     std::vector<float> loudnessHistory() const;   // short-term LUFS, one value per 100 ms, last 30 s
     void requestReset() noexcept { resetRequested = true; }
 
+    /** Arrangement energy map: the template in use (null when Off or none fits), the report and the live alerts. */
+    const sc::GenreTemplate* activeTemplate() const;
+    sc::ArrangementReport arrangementReport() const;   // cached, recomputed when a slice arrives or the template changes
+    sc::AlertEngine alerts() const;
+    int energyVersion() const noexcept { return energyVer.load(); }
+
     /** The target currently selected (a built-in, the custom one, or the loaded reference). */
     sc::Target currentTarget() const;
     sc::Target selectedStyleTarget() const;       // ignores Compare To
@@ -83,6 +90,13 @@ private:
     mutable juce::SpinLock snapLock;
     sc::Snapshot snapLong, snapRecent;
     std::vector<float> history;
+    mutable juce::CriticalSection energyLock;
+    sc::EnergyMap energyMap;
+    sc::AlertEngine alertEngine;
+    std::atomic<int> energyVer { 0 };
+    mutable sc::ArrangementReport cachedReport;
+    mutable int cachedVer = -1, cachedTemplate = -2;
+
     std::atomic<float> mixLufsLong { -120.f }, mixLufsRecent { -120.f };
 
     mutable juce::CriticalSection customLock;

@@ -2,6 +2,7 @@
 #include "Core/Analyzer.h"
 #include "Core/Targets.h"
 #include "Core/Advisor.h"
+#include "Core/Energy.h"
 #include <cstdio>
 #include <random>
 
@@ -267,6 +268,224 @@ static void testAdvisor()
     CHECK (hasTip (advise (ref), "Ref A"), "reference differences are reported");
 }
 
+//==============================================================================
+// 1.1: energy map, genre templates and mix-mistake alerts
+namespace
+{
+template <typename Gen>
+std::vector<Slice> slicesOf (double seconds, Gen gen)
+{
+    SliceMeter m; m.prepare (fs);
+    std::vector<Slice> out;
+    const int n = (int) (seconds * fs);
+    std::vector<float> L (4096), R (4096);
+    int done = 0;
+    while (done < n)
+    {
+        const int k = std::min (4096, n - done);
+        for (int i = 0; i < k; ++i) gen (done + i, L[(size_t) i], R[(size_t) i]);
+        m.process (L.data(), R.data(), k, out);
+        done += k;
+    }
+    return out;
+}
+
+const Snapshot kNoSnap;
+
+AlertEngine alertsFor (const std::vector<Slice>& v, const Snapshot& snap = kNoSnap)
+{
+    AlertEngine a; a.reset();
+    const auto t = builtInTargets()[0];
+    for (auto& s : v) a.add (s, snap, t);
+    return a;
+}
+
+/** Noise in a song-shaped amplitude envelope: amp(t) is the linear level. */
+template <typename Env>
+std::vector<Slice> songOf (double seconds, Env env, unsigned seed = 3)
+{
+    Pink pl (seed), pr (seed + 1);
+    return slicesOf (seconds, [&] (int i, float& l, float& r)
+    {
+        const double a = env ((double) i / fs);
+        const double c = pl.next();
+        l = (float) (a * c);
+        r = (float) (a * (0.7 * c + 0.3 * pr.next()));
+    });
+}
+}
+
+static void testSliceMeter()
+{
+    auto v = slicesOf (10.0, [] (int i, float& l, float& r) { l = r = (float) (0.1 * std::sin (2 * kPi * 1000.0 * i / fs)); });
+    CHECK (v.size() == 10, "ten 1 s slices, got %d", (int) v.size());
+    NEAR (v[4].rmsDb(), -23.0, 0.1, "slice RMS of a 0.1 sine");
+    NEAR (v[4].peakDb(), -20.0, 0.1, "slice peak");
+    NEAR (v[4].correlation(), 1.0, 0.001, "identical channels correlate");
+    NEAR (v[4].monoLossDb(), 0.0, 0.1, "no mono loss for identical channels");
+    NEAR (v[4].balanceDb(), 0.0, 0.05, "balanced");
+    NEAR (v[4].t0, 4.0, 1e-6, "slice time");
+    CHECK (! v[4].silent(), "not silent");
+
+    auto z = slicesOf (3.0, [] (int, float& l, float& r) { l = r = 0; });
+    CHECK (z.size() == 3 && z[1].silent(), "silence is flagged");
+
+    auto hi = slicesOf (3.0, [] (int i, float& l, float& r) { l = r = (float) (0.2 * std::sin (2 * kPi * 8000.0 * i / fs)); });
+    CHECK (hi[1].highShare() > 0.9 && hi[1].lowShare() < 0.01, "8 kHz tone is all high band");
+    auto lo = slicesOf (3.0, [] (int i, float& l, float& r) { l = r = (float) (0.2 * std::sin (2 * kPi * 60.0 * i / fs)); });
+    CHECK (lo[1].lowShare() > 0.9 && lo[1].highShare() < 0.001, "60 Hz tone is all low band");
+}
+
+static void testAlerts()
+{
+    // clean signal: nothing fires
+    auto clean = slicesOf (12.0, [] (int i, float& l, float& r) { l = (float) (0.2 * std::sin (2 * kPi * 440.0 * i / fs)); r = (float) (0.2 * std::sin (2 * kPi * 660.0 * i / fs)); });
+    auto a0 = alertsFor (clean);
+    CHECK (a0.totalCount() == 0, "a clean stereo signal raises no alerts (got %d)", a0.totalCount());
+
+    auto clip = slicesOf (6.0, [] (int i, float& l, float& r) { l = r = (float) std::clamp (2.0 * std::sin (2 * kPi * 100.0 * i / fs), -1.0, 1.0); });
+    auto a1 = alertsFor (clip);
+    CHECK (a1.states()[aClip].active && a1.states()[aClip].count == 1, "clipping detected once");
+
+    auto phase = slicesOf (8.0, [] (int i, float& l, float& r) { l = (float) (0.2 * std::sin (2 * kPi * 440.0 * i / fs)); r = -l; });
+    auto a2 = alertsFor (phase);
+    CHECK (a2.states()[aPhase].active, "inverted channels are out of phase");
+    CHECK (! a2.states()[aMonoLoss].active, "phase takes the place of the mono-loss alert");
+
+    auto dc = slicesOf (8.0, [] (int i, float& l, float& r) { l = r = (float) (0.05 + 0.1 * std::sin (2 * kPi * 440.0 * i / fs)); });
+    CHECK (alertsFor (dc).states()[aDc].active, "DC offset detected");
+
+    auto bal = slicesOf (8.0, [] (int i, float& l, float& r) { l = (float) (0.2 * std::sin (2 * kPi * 440.0 * i / fs)); r = 0.35f * l; });
+    auto a3 = alertsFor (bal);
+    CHECK (a3.states()[aBalance].active, "left-heavy mix flagged");
+    CHECK (a3.states()[aBalance].detail.find ("left") != std::string::npos, "says which side: %s", a3.states()[aBalance].detail.c_str());
+
+    auto sub = slicesOf (8.0, [] (int i, float& l, float& r) { l = r = (float) (0.3 * std::sin (2 * kPi * 20.0 * i / fs)); });
+    CHECK (alertsFor (sub).states()[aSubRumble].active, "20 Hz tone is sub rumble");
+    auto kick = slicesOf (8.0, [] (int i, float& l, float& r) { l = r = (float) (0.3 * std::sin (2 * kPi * 55.0 * i / fs)); });
+    CHECK (! alertsFor (kick).states()[aSubRumble].active, "a 55 Hz kick-style tone is not sub rumble");
+
+    auto wide = slicesOf (8.0, [] (int i, float& l, float& r) { l = (float) (0.3 * std::sin (2 * kPi * 80.0 * i / fs)); r = (float) (0.3 * std::cos (2 * kPi * 80.0 * i / fs)); });
+    CHECK (alertsFor (wide).states()[aWideBass].active, "wide bass flagged");
+
+    // an alert needs a few quiet slices to clear, and counts separate occurrences
+    std::vector<Slice> two;
+    for (int rep = 0; rep < 2; ++rep)
+    {
+        auto c = slicesOf (3.0, [] (int i, float& l, float& r) { l = r = (float) std::clamp (2.0 * std::sin (2 * kPi * 100.0 * i / fs), -1.0, 1.0); });
+        auto ok = slicesOf (6.0, [] (int i, float& l, float& r) { l = r = (float) (0.1 * std::sin (2 * kPi * 440.0 * i / fs)); });
+        for (auto& s : c) { s.t0 += rep * 9.0; two.push_back (s); }
+        for (auto& s : ok) { s.t0 += 3.0 + rep * 9.0; two.push_back (s); }
+    }
+    auto a4 = alertsFor (two);
+    CHECK (a4.states()[aClip].count == 2 && ! a4.states()[aClip].active, "two separate clip events, now cleared (count %d)", a4.states()[aClip].count);
+
+    // spectral alerts from the 10 s snapshot
+    const auto pop = builtInTargets()[0];
+    Snapshot snap; snap.valid = true; snap.bands = pop.curve; snap.plr = 8;
+    auto s0 = alertsFor (clean, snap);
+    CHECK (! s0.states()[aMud].active && ! s0.states()[aHarsh].active && ! s0.states()[aSquashed].active, "on-target spectrum raises nothing");
+    for (int b = 0; b < kNumBands; ++b)
+    {
+        const double f = bandCentreHz (b);
+        if (f >= 160 && f <= 400) snap.bands[(size_t) b] += 6;
+        if (f >= 2000 && f <= 5000) snap.bands[(size_t) b] += 6;
+    }
+    snap.plr = pop.plrLo - 5;
+    auto s1 = alertsFor (clean, snap);
+    CHECK (s1.states()[aMud].active && s1.states()[aHarsh].active && s1.states()[aSquashed].active, "mud, harshness and squash flagged");
+    CHECK (! s1.states()[aSibilance].active && ! s1.states()[aBoxy].active, "neighbouring regions are not");
+    CHECK (s1.activeCount() == 3, "three alerts active, got %d", s1.activeCount());
+    for (int k = 0; k < kNumAlerts; ++k) CHECK (alertInfo (k).name != nullptr && std::string (alertInfo (k).how).size() > 20, "alert %d has text", k);
+}
+
+static void testEnergyMap()
+{
+    // quiet intro, loud middle, quiet outro
+    auto env = [] (double t) { return t < 30 ? 0.03 : (t < 60 ? 0.5 : 0.03); };
+    auto song = songOf (90.0, env);
+    EnergyMap map;
+    for (auto& s : song) map.add (s);
+    auto rep = map.report (nullptr);
+    CHECK (rep.valid && rep.curve.size() == 90, "curve has a value per second (%d)", (int) rep.curve.size());
+    CHECK (rep.range > 40, "range %.1f", rep.range);
+    CHECK (rep.peakTime > 30 && rep.peakTime < 60, "peak in the loud middle (%.1f s)", rep.peakTime);
+    CHECK (rep.sections.size() == 3, "three sections (got %d)", (int) rep.sections.size());
+    if (rep.sections.size() == 3)
+    {
+        CHECK (rep.sections[0].level < rep.sections[1].level && rep.sections[2].level < rep.sections[1].level, "low, high, low");
+        NEAR (rep.sections[1].start, 30.0, 4.0, "section boundary near 30 s");
+        NEAR (rep.sections[1].end, 60.0, 4.0, "section boundary near 60 s");
+    }
+    bool jump = false;
+    for (auto& t : rep.tips) if (t.title.find ("Sudden jump") != std::string::npos) jump = true;
+    CHECK (jump, "the hard jump at 0:30 is reported");
+
+    // flat arrangement
+    auto flat = songOf (80.0, [] (double) { return 0.2; });
+    EnergyMap fm;
+    for (auto& s : flat) fm.add (s);
+    auto fr = fm.report (nullptr);
+    bool flatTip = false;
+    for (auto& t : fr.tips) if (t.title.find ("flat") != std::string::npos) flatTip = true;
+    CHECK (flatTip && fr.tips.front().severity == Tip::Important, "a constant-level song is flagged as flat");
+    CHECK (fr.sections.size() == 1, "one section for a flat song (%d)", (int) fr.sections.size());
+
+    // too short
+    EnergyMap sh;
+    for (size_t i = 0; i < 5; ++i) sh.add (song[i]);
+    CHECK (! sh.report (nullptr).valid && ! sh.report (nullptr).tips.empty(), "short audio asks for more");
+
+    // silence gap inside the song
+    auto gap = songOf (60.0, [] (double t) { return 0.25 + 0.15 * std::sin (t * 0.3); });
+    for (size_t i = 26; i < 31; ++i) { gap[i].ms = gap[i].mid = gap[i].side = gap[i].LL = gap[i].RR = gap[i].LR = gap[i].lowMs = gap[i].highMs = 0; }
+    EnergyMap gm;
+    for (auto& s : gap) gm.add (s);
+    bool gapTip = false;
+    for (auto& t : gm.report (nullptr).tips) if (t.title.find ("Silent gap") != std::string::npos) gapTip = true;
+    CHECK (gapTip, "silent gap reported");
+
+    // long songs fold into coarser slices
+    EnergyMap longMap;
+    Slice s = song[40];
+    for (int i = 0; i < 1500; ++i) { s.t0 = i; longMap.add (s); }
+    CHECK (longMap.size() < 1200 && longMap.sliceSeconds() == 2.0, "slices merged for long songs (%d slices, hop %.0f)", longMap.size(), longMap.sliceSeconds());
+    NEAR (longMap.seconds(), 1500.0, 2.0, "total time is kept after merging");
+}
+
+static void testTemplates()
+{
+    const auto& t = genreTemplates();
+    CHECK (t.size() == 9, "nine templates");
+    for (auto& g : t)
+    {
+        CHECK (g.parts.size() >= 5, "%s has sections", g.name.c_str());
+        for (double x = 0; x <= 1.0; x += 0.05) CHECK (g.at (x) >= 0 && g.at (x) <= 100, "%s energy in range", g.name.c_str());
+        CHECK (! g.partAt (0.5).empty(), "%s names its sections", g.name.c_str());
+    }
+    const auto& edm = t[2];
+    CHECK (edm.at (0.02) < 40 && edm.at (0.35) > 85, "EDM: quiet intro, big drop");
+    CHECK (edm.partAt (0.02) == "Intro", "EDM starts with an intro");
+    for (int i = 0; i < 14; ++i) CHECK (templateForTarget (i) >= 0 && templateForTarget (i) < (int) t.size(), "target %d maps to a template", i);
+    CHECK (templateForTarget (14) == -1, "custom target has no template");
+
+    // a song shaped like the EDM template matches it better than the lo-fi template
+    auto song = songOf (180.0, [&] (double s) { return 0.5 * std::pow (10.0, -(1.0 - edm.at (s / 180.0) / 100.0) * 1.5); });
+    EnergyMap map;
+    for (auto& s : song) map.add (s);
+    const auto asEdm = map.report (&edm), asLofi = map.report (&t[4]);
+    CHECK (asEdm.match > 65, "EDM-shaped song scores well on EDM (%.0f)", asEdm.match);
+    CHECK (asEdm.match > asLofi.match + 15, "and better than on lo-fi (%.0f vs %.0f)", asEdm.match, asLofi.match);
+
+    // a flat song against EDM gets a template tip about the drop being too small
+    auto flat = songOf (180.0, [] (double) { return 0.1; });
+    EnergyMap fm;
+    for (auto& s : flat) fm.add (s);
+    bool below = false;
+    for (auto& tip : fm.report (&edm).tips) if (tip.title.find ("EDM / Dance template") != std::string::npos) below = true;
+    CHECK (below, "flat song strays from the EDM template");
+}
+
 int main()
 {
     testLoudness();
@@ -277,6 +496,10 @@ int main()
     testClipsAndRing();
     testTargets();
     testAdvisor();
+    testSliceMeter();
+    testAlerts();
+    testEnergyMap();
+    testTemplates();
     std::printf ("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

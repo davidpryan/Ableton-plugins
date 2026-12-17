@@ -1,7 +1,7 @@
 ; Inno Setup script for Style Coach (VST3, 64-bit only)
 ; Build the plugin first (Release, into build/ at the repo root), then compile this script with ISCC.
 #define MyAppName "Style Coach"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "OlAudio"
 #define VstSource "..\..\..\build\StyleCoach_artefacts\Release\VST3\Style Coach.vst3"
 
