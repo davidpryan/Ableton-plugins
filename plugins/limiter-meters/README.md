@@ -1,7 +1,7 @@
 # Limiter and Meters
 
 A true-peak limiter with built-in loudness and mix-check meters, for Ableton Live (VST3, Windows) built with JUCE.
-It is product 22 in the build plan and covers the Pro-L 2-class limiter (Popular 17) and the LEVELS-class mix checker (Learning 17) in one plug-in.
+It is product 22 in the build plan (1.1 adds the streaming normalisation preview, wave 2 product 80) and covers the Pro-L 2-class limiter (Popular 17) and the LEVELS-class mix checker (Learning 17) in one plug-in.
 Linux builds run in CI for validation.
 
 ## Limiter
@@ -41,6 +41,14 @@ The engine tests measure the output with an independent 16x true-peak meter acro
 - **History graph**: momentary and short-term loudness for the last 1, 5, 15 or 60 minutes, with the target line and peaks over the limit.
 - **Stereo field**: goniometer, correlation bar, width and balance. **Spectrum**: 4096-point analyser with peak hold and optional pink-noise tilt.
 - **Meter Source**: measure the limited Output or the unprocessed Input.
+
+- **Streaming page (1.1)**: shows what Spotify, Apple Music, YouTube, Amazon Music, Tidal, Deezer and SoundCloud do to your master. For each service it gives the
+  normalisation level, the gain change (turned down, turned up, or peak-limited), the level and true peak after normalisation, and a tip.
+  Services that only turn loud tracks down (YouTube, Amazon Music, Tidal) leave quiet masters alone; services that also turn up (Spotify, Apple Music, Deezer)
+  stop at the service's peak limit, so a peaky quiet master is only partly lifted. SoundCloud plays the master unchanged.
+  **Preview on** plays your master at the level the chosen service would, smoothed over 150 ms and applied after the meters, so you can A/B a loud and a gentle master
+  at the same playback level. It needs about 3 seconds of audio to measure, is off by default and is not applied in Bypass. Switch it off before you bounce.
+  For the numbers to match the export, keep Meter Source on Output.
 
 Streaming targets are approximate normalisation levels published by the services and may change.
 

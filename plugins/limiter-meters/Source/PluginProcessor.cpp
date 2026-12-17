@@ -47,6 +47,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout LimiterMetersProcessor::crea
         juce::StringArray t; for (auto& x : lm::targets()) t.add (x.name);
         l.add (std::make_unique<APC> (id ("target"), "Loudness Target", t, 0));
     }
+    l.add (std::make_unique<APB> (id ("streampreview"), "Streaming Preview", false));
+    {
+        juce::StringArray t; for (auto& x : lm::streamPlatforms()) t.add (x.name);
+        l.add (std::make_unique<APC> (id ("streamplat"), "Streaming Platform", t, 0));
+    }
     fl ("customlufs", "Custom Target", NR (-36.f, -3.f, 0.1f), -14.f, [] (float v, int) { return juce::String (v, 1) + " LUFS"; });
     fl ("customtp", "Custom Peak Limit", NR (-6.f, 0.f, 0.1f), -1.f, [] (float v, int) { return juce::String (v, 1) + " dBTP"; });
     return l;
@@ -72,7 +77,7 @@ LimiterMetersProcessor::LimiterMetersProcessor()
     auto raw = [this] (const char* i) { return apvts.getRawParameterValue (i); };
     rp = { raw ("gain"), raw ("ceiling"), raw ("lookahead"), raw ("attack"), raw ("release"), raw ("autorelease"), raw ("style"), raw ("oversample"),
            raw ("truepeak"), raw ("linkt"), raw ("linkr"), raw ("midside"), raw ("limiter"), raw ("unity"), raw ("delta"), raw ("dither"),
-           raw ("dithershape"), raw ("bypass"), raw ("source") };
+           raw ("dithershape"), raw ("bypass"), raw ("source"), raw ("streampreview"), raw ("streamplat") };
 }
 
 bool LimiterMetersProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -90,6 +95,7 @@ void LimiterMetersProcessor::prepareToPlay (double rate, int)
     colLen = juce::jmax (1, (int) (rate * 0.01)); colCount = 0;
     loudLen = juce::jmax (1, (int) rate); loudCount = 0;
     colIn = colOut = -120.f; colGr = 0.f; secMom = secTp = -120.f;
+    streamGain = 1.f; streamCoef = 1.f - std::exp (-1.f / (0.15f * (float) rate));   // 150 ms glide, no zipper noise
 }
 
 lm::LimParams LimiterMetersProcessor::readParams() const
@@ -191,6 +197,22 @@ void LimiterMetersProcessor::runChunk (float* l, float* r, int n, const lm::LimP
     const float* sl = spectrum.levels(); const float* sp = spectrum.peaks();
     for (int i = 0; i < UiData::kSpec; ++i) { ui.spec[(size_t) i].store (sl[i], std::memory_order_relaxed); ui.specPeak[(size_t) i].store (sp[i], std::memory_order_relaxed); }
 
+    // ---- streaming preview: play the master at the level the chosen service would play it (meters stay un-normalised)
+    {
+        float targetG = 1.f;
+        if (! bypass && rp.streampreview->load() > 0.5f && loud.seconds() >= 3.0)
+        {
+            const auto& pf = lm::streamPlatforms()[(size_t) juce::jlimit (0, (int) lm::streamPlatforms().size() - 1, (int) rp.streamplat->load())];
+            const auto sr2 = lm::streamPreview (pf, loud.integrated(), loud.truePeakDb());
+            if (sr2.valid) targetG = std::pow (10.f, sr2.gainDb / 20.f);
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            streamGain += (targetG - streamGain) * streamCoef;
+            l[i] *= streamGain; if (r) r[i] *= streamGain;
+        }
+    }
+
     colIn = juce::jmax (colIn, inPk[0], inPk[1]); colOut = juce::jmax (colOut, outPk[0], outPk[1]); colGr = juce::jmin (colGr, gr);
     colCount += n;
     while (colCount >= colLen)
@@ -229,6 +251,7 @@ lm::Measurements LimiterMetersProcessor::measurements() const
 int LimiterMetersProcessor::targetIndex() const { return juce::jlimit (0, (int) lm::targets().size() - 1, (int) apvts.getRawParameterValue ("target")->load()); }
 float LimiterMetersProcessor::targetLufs() const { const int i = targetIndex(); return i == (int) lm::targets().size() - 1 ? apvts.getRawParameterValue ("customlufs")->load() : lm::targets()[(size_t) i].lufs; }
 float LimiterMetersProcessor::targetTp() const { const int i = targetIndex(); return i == (int) lm::targets().size() - 1 ? apvts.getRawParameterValue ("customtp")->load() : lm::targets()[(size_t) i].tp; }
+int LimiterMetersProcessor::streamPlatformIndex() const { return juce::jlimit (0, (int) lm::streamPlatforms().size() - 1, (int) rp.streamplat->load()); }
 float LimiterMetersProcessor::targetMaxLra() const { return lm::targets()[(size_t) targetIndex()].maxLra; }
 
 void LimiterMetersProcessor::applyTarget()

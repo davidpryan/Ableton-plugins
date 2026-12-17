@@ -339,6 +339,52 @@ inline const std::vector<Target>& targets()
     return t;
 }
 
+// ---------------------------------------------------------------- streaming normalisation preview
+// What each service does to a finished master. Approximate published behaviour; services change it from time to time.
+enum class NormMode { DownOnly = 0, UpAndDown = 1, None = 2 };
+struct StreamPlatform { const char* name; float lufs; float tp; NormMode mode; const char* note; };
+inline const std::vector<StreamPlatform>& streamPlatforms()
+{
+    static const std::vector<StreamPlatform> t = {
+        { "Spotify",      -14.f, -1.f, NormMode::UpAndDown, "Normal setting. Quiet tracks are turned up as far as peaks allow; Loud setting is about -11 LUFS." },
+        { "Apple Music",  -16.f, -1.f, NormMode::UpAndDown, "Sound Check, about -16 LUFS. Moves loud and quiet tracks toward the target." },
+        { "YouTube",      -14.f, -1.f, NormMode::DownOnly,  "Turns louder uploads down. Quiet uploads are left alone." },
+        { "Amazon Music", -14.f, -2.f, NormMode::DownOnly,  "About -14 LUFS, peaks to -2 dBTP. Only turns tracks down." },
+        { "Tidal",        -14.f, -1.f, NormMode::DownOnly,  "About -14 LUFS when normalisation is on. Only turns tracks down." },
+        { "Deezer",       -15.f, -1.f, NormMode::UpAndDown, "About -15 LUFS." },
+        { "SoundCloud",   -14.f, -1.f, NormMode::None,      "No fixed loudness normalisation. Your master plays at the level you made it." },
+    };
+    return t;
+}
+
+struct StreamResult
+{
+    float gainDb = 0.f;       // gain the service applies (negative = turned down)
+    float lufsAfter = kSilenceDb, tpAfter = kSilenceDb;
+    bool peakLimited = false; // wanted to turn up, but the true peak stopped it
+    bool valid = false;
+};
+
+inline StreamResult streamPreview (const StreamPlatform& pf, float integrated, float truePeakDb)
+{
+    StreamResult r;
+    if (integrated <= kSilenceDb + 1.f) return r;
+    r.valid = true;
+    const float want = pf.lufs - integrated;
+    float g = 0.f;
+    if (pf.mode == NormMode::UpAndDown) g = want;
+    else if (pf.mode == NormMode::DownOnly) g = std::min (want, 0.f);
+    if (g > 0.f && truePeakDb > kSilenceDb + 1.f)
+    {
+        const float room = std::max (0.f, pf.tp - truePeakDb);   // turn up only until the peak reaches the platform limit
+        if (g > room) { g = room; r.peakLimited = true; }
+    }
+    r.gainDb = g;
+    r.lufsAfter = integrated + g;
+    r.tpAfter = truePeakDb > kSilenceDb + 1.f ? truePeakDb + g : kSilenceDb;
+    return r;
+}
+
 // ---------------------------------------------------------------- mix-check panels
 enum class Status { Waiting = 0, Pass = 1, Warn = 2, Fail = 3 };
 
