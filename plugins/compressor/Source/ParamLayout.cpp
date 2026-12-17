@@ -13,7 +13,8 @@ juce::String formatValue (int i, float v)
     if (d.kind == K_BOOL) return v > 0.5f ? "On" : "Off";
     if (d.kind == K_INT) return juce::String ((int) (v + 0.5f));
     if (i == cpRatio) return v >= 99.5f ? juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x9e:1")) : juce::String (v, v < 10.f ? 2 : 1) + ":1";
-    if (i >= mb1Ratio && (i - mb1Ratio) % kBandStride == 0) return juce::String (v, v < 10.f ? 2 : 1) + ":1";
+    if (i == fetAttack || i == fetRelease) return juce::String (v, 1);
+    if (i >= mb1Ratio && i <= mb8Sc && (i - mb1Ratio) % kBandStride == 0) return juce::String (v, v < 10.f ? 2 : 1) + ":1";
     if (i == opPeak) return juce::String (v, 0);
     if (i == cpLookahead && v < 0.05f) return "Off";
     const juce::String unit (d.unit);
@@ -114,10 +115,34 @@ juce::String getParamHelp (int i)
         case outGain:    return "Output gain after all processing.";
         case msMode:     return "Process Mid and Side instead of Left and Right.";
         case bypass:     return "Bypass the whole plug-in (latency stays compensated).";
+        case cpModel:    return "Compressor model. Style uses the classic styles; FET, Vari-Mu, OTT and Drum Punch are separate engines.";
+        case fetInput:   return "FET: drives the signal into the fixed threshold. More input means more compression. Level is compensated.";
+        case fetOutput:  return "FET: output (make-up) gain.";
+        case fetAttack:  return "FET attack, 1 (slowest, 800 us) to 7 (fastest, 20 us), like the original's reversed knob.";
+        case fetRelease: return "FET release, 1 (slowest, 1.1 s) to 7 (fastest, 50 ms).";
+        case fetRatio:   return "FET ratio buttons. All is the all-buttons-in mode: over-compression, a spiky attack and extra grit.";
+        case vmThresh:   return "Vari-Mu threshold. The ratio rises the harder you push past it.";
+        case vmTime:     return "Vari-Mu time constant. 1 to 4 get slower; 5 and 6 are program-dependent.";
+        case vmDrive:    return "Vari-Mu tube colour. It grows with gain reduction.";
+        case vmOutput:   return "Vari-Mu output (make-up) gain.";
+        case ottDepth:   return "OTT: blend between unprocessed (0%) and fully compressed (100%).";
+        case ottTime:    return "OTT: scales attack and release. Lower is faster and more aggressive.";
+        case ottUp:      return "OTT: amount of upward compression (lifts quiet detail).";
+        case ottDown:    return "OTT: amount of downward compression (pushes loud parts down).";
+        case ottIn:      return "OTT: input gain into the three bands.";
+        case ottOut:     return "OTT: output gain.";
+        case ottLow:     return "OTT: low band output gain.";
+        case ottMid:     return "OTT: mid band output gain.";
+        case ottHigh:    return "OTT: high band output gain.";
+        case ottX1:      return "OTT: low/mid crossover.";
+        case ottX2:      return "OTT: mid/high crossover.";
+        case dpPunch:    return "Drum Punch: lifts the attack of every hit through the compressor.";
+        case dpBody:     return "Drum Punch: lifts (or cuts) the ring and body after each hit.";
+        case dpCrush:    return "Drum Punch: blends in a heavily squashed parallel copy (New York compression)."; 
         default: break;
     }
     if (i >= mbX1 && i <= mbX7) return "Crossover frequency between bands. Drag the lines in the display.";
-    if (i >= mb1Thr)
+    if (i >= mb1Thr && i <= mb8Sc)
     {
         switch ((i - mb1Thr) % kBandStride)
         {

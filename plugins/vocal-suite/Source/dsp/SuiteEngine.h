@@ -1,9 +1,9 @@
 #pragma once
 // Vocal Suite DSP engine. Plain C++17, no JUCE, so it can be tested offline.
 //
-//   in --> input trim --> PitchEngine (auto-tune + 2 harmony voices)
-//       --> low cut --> opto compressor --> de-esser --> warmth (tape) --> mud / presence / air EQ
-//       --> doubler (2 drifting doubles) --> + ping-pong delay + plate reverb sends
+//   in --> input trim --> PitchEngine (auto-tune + up to 4 harmony voices, scale or MIDI chord)
+//       --> low cut --> vocal rider --> opto compressor --> de-esser --> warmth (tape) --> mud / presence / air EQ
+//       --> sheen --> doubler (2 drifting doubles) --> + ping-pong delay + plate reverb sends
 //       --> output gain --> dry/wet mix (dry delayed by the pitch engine's latency)
 //
 // Latency is fixed per sample rate (getLatencySamples) so Live's delay compensation lines up.
@@ -27,6 +27,15 @@ struct SuiteParams
     float sensitivity = 0.5f;
     bool  midiLatch = false;
 
+    // Vocal rider (before the compressor)
+    bool  riderOn = false;
+    float riderTargetDb = -20.0f, riderRangeDb = 6.0f, riderSpeed = 0.5f, riderGateDb = -52.0f;
+
+    // MIDI harmony engine: 0 = scale-step harmonies, 1 = held MIDI chord
+    int   harmSource = 0;
+    int   harmVoicing = 0;       // 0 above, 1 below, 2 spread, 3 closest
+    float harm3Level = 0.0f, harm4Level = 0.0f;
+
     // Halo: harmonies (pitch engine) and doubles
     int   harm1 = 2, harm2 = 4;
     float harm1Level = 0.0f, harm2Level = 0.0f;   // 0..1
@@ -49,6 +58,14 @@ struct SuiteParams
     float delayFeedback = 0.35f;
     float plate = 0.2f, decay = 0.5f, preDelayMs = 15.0f, duck = 0.3f;
 
+    // Ad-lib chain (parallel throw bus) and sheen chain
+    float adlib = 0.0f;          // 0..1 bus level
+    int   adlibStyle = 0;        // Phone, Radio, Bright, Dark
+    float adlibTone = 0.5f, adlibGrit = 0.3f;
+    float adlibBeats = 0.5f, adlibFeedback = 0.4f, adlibWidth = 0.8f, adlibDuck = 0.6f;
+    float sheen = 0.0f;          // 0..1
+    float sheenHz = 6000.0f, sheenShimmer = 0.3f;
+
     float mix = 1.0f;
     float outputDb = 0.0f;
 };
@@ -58,6 +75,8 @@ struct SuiteTelemetry
     float detectedHz = 0.0f, targetHz = 0.0f;
     bool  voiced = false;
     float compGrDb = 0.0f, essGrDb = 0.0f;
+    float riderDb = 0.0f;        // current rider gain (positive = lifting)
+    int   chordMask = 0;         // pitch classes of the MIDI harmony chord
 };
 
 class SuiteEngine

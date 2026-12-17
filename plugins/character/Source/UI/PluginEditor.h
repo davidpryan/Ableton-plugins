@@ -91,6 +91,44 @@ private:
     std::unique_ptr<Knob> drive, tone, level, feedback, dynamics, lfo, mix;
 };
 
+// Colour unit (wave 2): tape, tube, console, inflator or destroy, before or after the bands.
+class ColourPanel : public juce::Component
+{
+public:
+    explicit ColourPanel(CharacterProcessor& p);
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    void refresh(); // from the editor's timer
+    static juce::Colour typeColour(int type);
+
+private:
+    struct Item { juce::Component* comp; int width; };
+    void layoutItems(juce::Rectangle<int> area, const std::vector<Item>& items);
+    juce::ComboBox& makeCombo(juce::ComboBox& box, juce::Label& label, std::unique_ptr<ComboAtt>& att, int param, const juce::String& text);
+    std::unique_ptr<Knob> makeKnob(int param, const juce::String& text, int type);
+
+    CharacterProcessor& proc;
+    int shownType = -1;
+    float activity = 0;
+    std::array<juce::TextButton, kNumColourTypes> typeButtons;
+    juce::ComboBox posBox;
+    juce::Label posLabel;
+    std::unique_ptr<ComboAtt> posAtt;
+    std::unique_ptr<Knob> drive, mix, trim;
+
+    juce::ComboBox tapeMachine, tapeSpeed, tubeModel, conModel;
+    juce::Label tapeMachineLabel, tapeSpeedLabel, tubeModelLabel, conModelLabel;
+    std::unique_ptr<ComboAtt> tapeMachineAtt, tapeSpeedAtt, tubeModelAtt, conModelAtt;
+    std::unique_ptr<Knob> tapeBias, tapeWow, tapeFlutter, tapeNoise, tubeBias, tubeSag, conCrosstalk, conVariance, conNoise,
+        infEffect, infCurve, dstCrush, dstBits, dstRate, dstDark, dstStarve;
+    juce::TextButton infClip { "CLIP 0 dB" }, infSplit { "BAND SPLIT" };
+    std::unique_ptr<ButtonAtt> infClipAtt, infSplitAtt;
+
+    std::vector<Item> perType[kNumColourTypes];
+    std::vector<juce::Component*> allTypeComps;
+    juce::Rectangle<int> curveArea, typeArea;
+};
+
 class CharacterEditor : public juce::AudioProcessorEditor, private juce::Timer, private juce::ChangeListener
 {
 public:
@@ -121,6 +159,7 @@ private:
 
     BandDisplay display;
     CurveView curve;
+    ColourPanel colourPanel;
     std::array<std::unique_ptr<BandStrip>, kMaxBands> strips;
 
     std::unique_ptr<Knob> input, lowCut, thump, highCut, lfoRate, mix, output;

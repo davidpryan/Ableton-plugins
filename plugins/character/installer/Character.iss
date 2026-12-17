@@ -2,7 +2,7 @@
 #ifndef Vst3Dir
   #define Vst3Dir "..\build\Character_artefacts\Release\VST3\Character.vst3"
 #endif
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 
 [Setup]
 AppId={{8C3F2A71-5B6E-4D19-9E27-1A4B7C9D2F63}

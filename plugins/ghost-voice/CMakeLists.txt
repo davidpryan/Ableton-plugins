@@ -38,19 +38,13 @@ if(GV_BUILD_PLUGIN)
         FetchContent_MakeAvailable(JUCE)
     endif()
 
-    # AU only exists on macOS; JUCE skips formats a platform can't build.
-    set(GV_FORMATS VST3 Standalone)
-    if(APPLE)
-        list(APPEND GV_FORMATS AU)
-    endif()
-
     juce_add_plugin(GhostVoice
         COMPANY_NAME "OlAudio"
         COMPANY_WEBSITE "https://github.com/davidpryan/Ableton-plugins"
         BUNDLE_ID com.olaudio.ghostvoice
         PLUGIN_MANUFACTURER_CODE Olau
         PLUGIN_CODE Ghvo
-        FORMATS ${GV_FORMATS}
+        FORMATS AU VST3 Standalone
         AU_MAIN_TYPE kAudioUnitType_Effect
         PRODUCT_NAME "Ghost Voice"
         VERSION ${PROJECT_VERSION}

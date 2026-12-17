@@ -34,7 +34,7 @@ endif()
 juce_add_plugin(GrooveLab
     COMPANY_NAME "GrooveLab"
     PRODUCT_NAME "Groove Lab"
-    FORMATS VST3 Standalone
+    FORMATS AU VST3 Standalone
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT TRUE

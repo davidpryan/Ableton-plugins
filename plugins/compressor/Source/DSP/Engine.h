@@ -14,6 +14,7 @@ struct Meters
     float scPk = 0;                  // linear peak of the sidechain feeding the compressor
     float bandGr[8] {};              // dB signed (negative = reduction), largest magnitude
     float bandLvl[8] {};             // dB band level (peak)
+    float ottGr[3] {};               // OTT: dB signed per band (low, mid, high), largest magnitude
 };
 
 class Engine
@@ -34,6 +35,14 @@ public:
     /** Clipper transfer function, input normalised to the ceiling (1.0 = ceiling), output likewise. */
     static float clipCurve (int shape, float softness01, float v) noexcept;
     static void  busValues (const float* p, float& ratio, float& attackMs, float& releaseMs, bool& autoRel) noexcept;
+    /** Vari-mu static curve: dB over threshold in, dB gain change out (<= 0). Ratio grows with level. */
+    static float variMuCurve (float overDb) noexcept;
+    /** OTT static curve for one band (dB in, dB gain change out), before the band gain. */
+    static float ottCurve (float levelDb, float up01, float down01) noexcept;
+    /** Static gain change (dB) the active compressor model applies to a steady level, for the curve display. */
+    static float modelStaticGain (const float* p, float levelDb) noexcept;
+    /** FET: the fixed internal threshold that the Input control drives into (dBFS). */
+    static constexpr float kFetThreshold = -10.f;
 
 private:
     struct Chunk { float *l, *r; int n; const float *scl, *scr; };
@@ -41,6 +50,19 @@ private:
     void derive();
     void runTransient (float* x[2], int n, const float* sc[2]);
     void runComp (float* x[2], int n, const float* sc[2]);
+    void runFet (float* x[2], int n, const float* sc[2]);
+    void runVariMu (float* x[2], int n, const float* sc[2]);
+    void runOtt (float* x[2], int n);
+    void runDrumPunch (float* x[2], int n, const float* sc[2]);
+    /** Shared detector front end: external or internal source, sidechain filters. Returns the filtered sample. */
+    inline float detectorIn (int ch, float in, const float* const sc[2], int i, bool ext, bool useHp, bool useLp, float fb) noexcept
+    {
+        float v = ext ? sc[ch][i] : in * (1.f - fb + fb * gLin[ch]);
+        if (useHp) v = scHp[ch].process (v);
+        if (useLp) v = scLp[ch].process (v);
+        return v;
+    }
+    void setupScFilters (bool& useHp, bool& useLp, float minHp = 0.f);
     void runMultiband (float* x[2], int n, const float* sc[2]);
     void runClipper (float* x[2], int n);
 
@@ -65,6 +87,12 @@ private:
     dsp::DcBlock compDc[2];
     uint32_t rng = 12345;
     float satHold = 0;
+    // wave 2 models
+    float fetInS = 12, fetOutS = 0, vmOutS = 0;
+    float dpFast = 0, dpSlow = 0, dpTg = 0, crEnv = 0, crG = 0;
+    dsp::Crossover xoOtt;
+    float ottEnv[3] {}, ottG[3] {}, ottInS = 1, ottOutS = 1, ottDepthS = 0.5f;
+    dsp::DcBlock modelDc[2];
     // multiband
     dsp::Crossover xo, xoSc;
     float bandRms[8] {}, bandG[8] {};

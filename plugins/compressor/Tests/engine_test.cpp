@@ -370,6 +370,162 @@ static void testClipper()
     CHECK (firstPeakIndex (L) == 500 + e->latencySamples() && std::fabs (L[(size_t) (500 + e->latencySamples())] - 0.9f) < 1e-5f, "clip mix 0");
 }
 
+// ---------------------------------------------------------------- wave 2 models
+static float steadyPeak (Params& p, double amp, double f = 1000, int n = 48000, int from = 40000)
+{
+    std::unique_ptr<Engine> e (make (p));
+    auto L = sine (f, amp, n), R = L; run (*e, p, L, R);
+    return peakOf (L, from, n);
+}
+static double harmonicRatio (Params& p, double amp)
+{
+    std::unique_ptr<Engine> e (make (p));
+    auto L = sine (500, amp, 48000), R = L; run (*e, p, L, R);
+    const double f0 = goertzel (L, 500, 24000, 48000);
+    return (goertzel (L, 1000, 24000, 48000) + goertzel (L, 1500, 24000, 48000)) / std::max (f0, 1e-9);
+}
+
+static void testModels()
+{
+    // every model reduces a loud sine, stays finite, does not mute
+    for (int m = 1; m <= 4; ++m)
+    {
+        Params p; p[cpEnable] = 1; p[cpModel] = (float) m; p[cpThresh] = -30; p[cpRatio] = 8; p[fetInput] = 24; p[vmThresh] = -30;
+        const float pk = steadyPeak (p, 0.7);
+        CHECK (std::isfinite (pk) && pk < 0.6f && pk > 0.005f, "model %d should reduce level (peak %.3f)", m, pk);
+    }
+    // the model choice is ignored while cpModel is Style, and lookahead latency only applies to the classic styles
+    {
+        Params p; p[cpEnable] = 1; p[cpLookahead] = 5; std::unique_ptr<Engine> e (make (p));
+        CHECK (e->latencySamples() == 240, "style latency %d", e->latencySamples());
+        p[cpModel] = M_Fet; e->setParams (p.v);
+        CHECK (e->latencySamples() == 0, "FET reports no lookahead latency (%d)", e->latencySamples());
+    }
+
+    // ---- FET
+    auto fet = [] (float ratioIdx, float input, float atk = 3, float rel = 5)
+    {
+        Params p; p[cpEnable] = 1; p[cpModel] = M_Fet; p[fetRatio] = ratioIdx; p[fetInput] = input; p[fetAttack] = atk; p[fetRelease] = rel; p[cpChar] = 0;
+        return p;
+    };
+    {
+        Params a = fet (0, 24), b = fet (3, 24);
+        CHECK (steadyPeak (b, 0.5) < steadyPeak (a, 0.5) * 0.8f, "FET 20:1 compresses harder than 4:1");
+        Params c = fet (0, 0), d = fet (0, 30);
+        CHECK (steadyPeak (d, 0.5) < steadyPeak (c, 0.5) * 0.7f, "FET more input = more reduction (level compensated)");
+        // static gain at 4:1 below threshold is unity (Output 0, level compensated)
+        Params u = fet (0, 0);
+        CHECK (std::fabs (db (steadyPeak (u, 0.05)) - db (0.05)) < 0.3, "FET below threshold is unity: %.2f dB", db (steadyPeak (u, 0.05)));
+        // all-buttons: over-compression, output falls as input rises well above threshold
+        Params ab = fet (4, 24), r20 = fet (3, 24);
+        const double abLo = db (steadyPeak (ab, 0.3)), abHi = db (steadyPeak (ab, 0.9));
+        const double rLo = db (steadyPeak (r20, 0.3)), rHi = db (steadyPeak (r20, 0.9));
+        CHECK (abHi < abLo + 0.1 && rHi > rLo, "FET all-buttons slope %.2f -> %.2f, 20:1 %.2f -> %.2f", abLo, abHi, rLo, rHi);
+    }
+    {
+        // attack 7 (20 us) clamps a step faster than attack 1 (800 us)
+        auto firstMs = [&] (float atk)
+        {
+            Params p = fet (3, 30, atk, 5);
+            std::unique_ptr<Engine> e (make (p));
+            std::vector<float> L (4800, 0.f); for (size_t i = 2400; i < L.size(); ++i) L[i] = (i % 2 ? 0.5f : -0.5f) * 0.f + 0.5f * (float) std::sin (2 * dsp::kPi * 3000 * i / SR);
+            auto R = L; run (*e, p, L, R);
+            return peakOf (L, 2400, 2448);   // first millisecond after the step
+        };
+        CHECK (firstMs (7) < firstMs (1) * 0.85f, "FET attack 7 faster than 1 (%.3f vs %.3f)", firstMs (7), firstMs (1));
+        // release 7 (50 ms) recovers faster than release 1 (1.1 s)
+        auto rec = [&] (float rel)
+        {
+            Params p = fet (1, 30, 3, rel);
+            std::unique_ptr<Engine> e (make (p));
+            auto L = sine (1000, 0.5, 48000); for (size_t i = 24000; i < L.size(); ++i) L[i] *= 0.05f;
+            auto R = L, ref = L; run (*e, p, L, R);
+            return db (rmsOf (L, 33600, 36000)) - db (rmsOf (ref, 33600, 36000));
+        };
+        CHECK (rec (7) > rec (1) + 3.0, "FET release 7 recovers faster (%.1f vs %.1f dB)", rec (7), rec (1));
+    }
+    {
+        Params clean = fet (1, 24), dirty = fet (1, 24); dirty[cpChar] = 100;
+        CHECK (harmonicRatio (dirty, 0.5) > harmonicRatio (clean, 0.5) * 2.0 + 1e-4, "FET character adds harmonics (%.5f vs %.5f)", harmonicRatio (dirty, 0.5), harmonicRatio (clean, 0.5));
+    }
+
+    // ---- Vari-mu: the ratio rises with level
+    {
+        auto slope = [] (float a, float b) { return ((b + Engine::variMuCurve (b)) - (a + Engine::variMuCurve (a))) / (b - a); };
+        const float s0 = slope (-2.f, 2.f), s1 = slope (8.f, 12.f), s2 = slope (25.f, 30.f);
+        CHECK (s0 > s1 && s1 > s2 && s0 < 1.f && s2 > 0.1f, "vari-mu slopes %.2f %.2f %.2f", s0, s1, s2);
+        CHECK (Engine::variMuCurve (-30.f) > -0.05f, "vari-mu leaves low levels alone");
+        Params a; a[cpEnable] = 1; a[cpModel] = M_VariMu; a[vmThresh] = -10; a[vmDrive] = 0;
+        Params b = a; b[vmThresh] = -30;
+        CHECK (steadyPeak (b, 0.5, 1000, 96000, 80000) < steadyPeak (a, 0.5, 1000, 96000, 80000) * 0.7f, "vari-mu lower threshold = more reduction");
+        // time 1 (0.3 s) recovers faster than time 4 (5 s)
+        auto rec = [&] (float t)
+        {
+            Params p = b; p[vmTime] = t;
+            std::unique_ptr<Engine> e (make (p));
+            auto L = sine (1000, 0.5, 96000); for (size_t i = 48000; i < L.size(); ++i) L[i] *= 0.03f;
+            auto R = L, ref = L; run (*e, p, L, R);
+            return db (rmsOf (L, 72000, 76800)) - db (rmsOf (ref, 72000, 76800));
+        };
+        CHECK (rec (0) > rec (3) + 3.0, "vari-mu time 1 recovers faster (%.1f vs %.1f dB)", rec (0), rec (3));
+        Params clean = b, tube = b; tube[vmDrive] = 100;
+        CHECK (harmonicRatio (tube, 0.5) > harmonicRatio (clean, 0.5) * 2.0 + 1e-4, "vari-mu drive adds harmonics");
+    }
+
+    // ---- OTT
+    {
+        Params p; p[cpEnable] = 1; p[cpModel] = M_Ott; p[ottDepth] = 0;
+        std::unique_ptr<Engine> e (make (p));
+        std::mt19937 rng (5); std::uniform_real_distribution<float> d (-0.5f, 0.5f);
+        std::vector<float> L (9000), R (9000); for (auto& v : L) v = d (rng); for (auto& v : R) v = d (rng);
+        auto L0 = L; run (*e, p, L, R);
+        CHECK (std::fabs (db (rmsOf (L, 1000, 9000)) - db (rmsOf (L0, 1000, 9000))) < 0.1, "OTT depth 0 keeps the level of noise");
+        for (double f : { 40.0, 300.0, 2500.0, 12000.0 })
+        {
+            std::unique_ptr<Engine> eq (make (p)); auto S = sine (f, 0.3, 24000), Sr = S, S0 = S; run (*eq, p, S, Sr);
+            CHECK (std::fabs (db (rmsOf (S, 12000, 24000)) - db (rmsOf (S0, 12000, 24000))) < 0.1, "OTT depth 0 is flat at %.0f Hz", f);
+        }
+
+        Params o; o[cpEnable] = 1; o[cpModel] = M_Ott; o[ottDepth] = 100; o[ottLow] = 0; o[ottMid] = 0; o[ottHigh] = 0;
+        const double quiet = db (steadyPeak (o, lin (-55))), loud = db (steadyPeak (o, lin (-3)));
+        CHECK (quiet > -55 + 8, "OTT lifts quiet material: %.1f dB", quiet);
+        CHECK (loud < -3 - 8, "OTT pushes loud material down: %.1f dB", loud);
+        Params noUp = o; noUp[ottUp] = 0;
+        CHECK (std::fabs (db (steadyPeak (noUp, lin (-55))) + 55) < 0.5, "OTT upward 0 leaves quiet material");
+        Params noDown = o; noDown[ottDown] = 0;
+        CHECK (std::fabs (db (steadyPeak (noDown, lin (-3))) + 3) < 0.5, "OTT downward 0 leaves loud material");
+        Params low = o; low[ottUp] = 0; low[ottDown] = 0; low[ottLow] = 6;
+        CHECK (std::fabs (db (steadyPeak (low, lin (-20), 25)) - (-14)) < 1.0, "OTT low band gain: %.2f", db (steadyPeak (low, lin (-20), 25)));
+        CHECK (std::fabs (db (steadyPeak (low, lin (-20), 6000)) - (-20)) < 0.7, "OTT low band gain leaves highs");
+        // meters
+        Params mm = o; std::unique_ptr<Engine> em (make (mm));
+        auto Lm = sine (1000, 0.7, 24000), Rm = Lm; run (*em, mm, Lm, Rm);
+        const Meters m = em->takeMeters();
+        CHECK (m.ottGr[1] < -6.f && m.compGr > 6.f, "OTT meters mid %.1f gr %.1f", m.ottGr[1], m.compGr);
+    }
+
+    // ---- Drum punch
+    {
+        // decaying 'hits' every 250 ms
+        std::vector<float> hits (48000);
+        for (size_t i = 0; i < hits.size(); ++i) { const double t = (double) (i % 12000) / SR; hits[i] = (float) (0.7 * std::exp (-t * 18.0) * std::sin (2 * dsp::kPi * 120 * t)); }
+        auto proc = [&] (float punch, float body, float crush)
+        {
+            Params p; p[cpEnable] = 1; p[cpModel] = M_DrumPunch; p[cpThresh] = -24; p[cpRatio] = 4; p[cpAttack] = 10; p[cpRelease] = 100;
+            p[dpPunch] = punch; p[dpBody] = body; p[dpCrush] = crush;
+            std::unique_ptr<Engine> e (make (p)); auto L = hits, R = hits; run (*e, p, L, R); return L;
+        };
+        const auto base = proc (0, 0, 0), pun = proc (100, 0, 0), bod = proc (0, 100, 0), cr = proc (0, 0, 100);
+        // attack window: first 3 ms of the last hit; tail: 120-200 ms into it
+        const int h = 36000;
+        CHECK (peakOf (pun, h, h + 144) > peakOf (base, h, h + 144) * 1.25f, "punch lifts the attack (%.3f vs %.3f)", peakOf (pun, h, h + 144), peakOf (base, h, h + 144));
+        CHECK (rmsOf (bod, h + 5760, h + 9600) > rmsOf (base, h + 5760, h + 9600) * 1.3, "body lifts the tail");
+        CHECK (rmsOf (cr, h + 5760, h + 9600) > rmsOf (base, h + 5760, h + 9600) * 1.5, "crush adds a squashed parallel layer");
+        Params p; p[cpEnable] = 1; p[cpModel] = M_DrumPunch; p[cpThresh] = -24; p[cpRatio] = 4;
+        CHECK (steadyPeak (p, 0.5) < 0.4f, "drum punch compresses a steady tone");
+    }
+}
+
 static void testGlobal()
 {
     // everything off: transparent (M/S round trip, gain ramps neutral)
@@ -427,10 +583,14 @@ static void testBlockSizeIndependence()
     {
         std::unique_ptr<Engine> e (make (p)); auto L = in, R = in; run (*e, p, L, R, block); return L;
     };
-    const auto a = runWith (512), b = runWith (1), c = runWith (333), d2 = runWith (1500);
-    float m1 = 0, m2 = 0, m3 = 0;
-    for (size_t i = 0; i < a.size(); ++i) { m1 = std::max (m1, std::fabs (a[i] - b[i])); m2 = std::max (m2, std::fabs (a[i] - c[i])); m3 = std::max (m3, std::fabs (a[i] - d2[i])); }
-    CHECK (m1 < 1e-4f && m2 < 1e-4f && m3 < 1e-4f, "block size independence: %g %g %g", m1, m2, m3);
+    for (int model = 0; model <= 4; ++model)
+    {
+        p[cpModel] = (float) model; p[dpPunch] = 70; p[dpCrush] = 30; p[ottDepth] = 80;
+        const auto a = runWith (512), b = runWith (1), c = runWith (333), d2 = runWith (1500);
+        float m1 = 0, m2 = 0, m3 = 0;
+        for (size_t i = 0; i < a.size(); ++i) { m1 = std::max (m1, std::fabs (a[i] - b[i])); m2 = std::max (m2, std::fabs (a[i] - c[i])); m3 = std::max (m3, std::fabs (a[i] - d2[i])); }
+        CHECK (m1 < 1e-4f && m2 < 1e-4f && m3 < 1e-4f, "block size independence (model %d): %g %g %g", model, m1, m2, m3);
+    }
 }
 
 // Automating comp mix / clip mix / clip drive / transient output in steps must not produce sample jumps (zipper).
@@ -490,7 +650,7 @@ static void testFuzz()
 int main()
 {
     testParams(); testStaticCurve(); testTiming(); testLookaheadLatency(); testStyles(); testExternalSidechain();
-    testMultiband(); testTransient(); testClipper(); testGlobal(); testBlockSizeIndependence(); testAutomationSmoothing(); testFuzz();
+    testMultiband(); testTransient(); testClipper(); testModels(); testGlobal(); testBlockSizeIndependence(); testAutomationSmoothing(); testFuzz();
     std::printf ("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

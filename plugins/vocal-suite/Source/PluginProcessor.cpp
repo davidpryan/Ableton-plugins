@@ -79,6 +79,29 @@ dsp::SuiteParams VocalSuiteProcessor::readParams() const
     p.preDelayMs = getValue (pid::preDelay);
     p.duck = getValue (pid::duck) * 0.01f;
 
+    p.riderOn = getValue (pid::riderOn) > 0.5f;
+    p.riderTargetDb = getValue (pid::riderTarget);
+    p.riderRangeDb = getValue (pid::riderRange);
+    p.riderSpeed = getValue (pid::riderSpeed) * 0.01f;
+    p.riderGateDb = getValue (pid::riderGate);
+
+    p.harmSource = (int) getValue (pid::harmSource);
+    p.harmVoicing = (int) getValue (pid::harmVoicing);
+    p.harm3Level = getValue (pid::harm3Level) * 0.01f;
+    p.harm4Level = getValue (pid::harm4Level) * 0.01f;
+
+    p.adlib = getValue (pid::adlib) * 0.01f;
+    p.adlibStyle = (int) getValue (pid::adlibStyle);
+    p.adlibTone = getValue (pid::adlibTone) * 0.01f;
+    p.adlibGrit = getValue (pid::adlibGrit) * 0.01f;
+    p.adlibBeats = delayBeats ((int) getValue (pid::adlibThrow));
+    p.adlibFeedback = getValue (pid::adlibFb) * 0.01f;
+    p.adlibWidth = getValue (pid::adlibWidth) * 0.01f;
+    p.adlibDuck = getValue (pid::adlibDuck) * 0.01f;
+    p.sheen = getValue (pid::sheen) * 0.01f;
+    p.sheenHz = getValue (pid::sheenFreq);
+    p.sheenShimmer = getValue (pid::sheenShimmer) * 0.01f;
+
     p.mix = getValue (pid::mix) * 0.01f;
     p.outputDb = getValue (pid::output);
     return p;
@@ -146,6 +169,8 @@ void VocalSuiteProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     telemetry.targetHz.store (t.voiced ? t.targetHz : 0.0f);
     telemetry.compGrDb.store (t.compGrDb);
     telemetry.essGrDb.store (t.essGrDb);
+    telemetry.riderDb.store (t.riderDb);
+    telemetry.chordMask.store (t.chordMask);
 }
 
 juce::AudioProcessorEditor* VocalSuiteProcessor::createEditor() { return new VocalSuiteEditor (*this); }

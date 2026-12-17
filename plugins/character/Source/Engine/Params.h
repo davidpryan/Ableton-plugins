@@ -11,6 +11,8 @@ enum Style
 {
     S_Tape, S_HotTape, S_TubeClean, S_TubeWarm, S_Triode, S_Pentode, S_ConsoleN, S_ConsoleE,
     S_Transformer, S_Diode, S_Transistor, S_Fuzz, S_Rectify, S_Foldback, S_Crush, S_Smooth,
+    // wave 2 (appended so saved sets keep their style numbers)
+    S_TapeDeck, S_Preamp, S_Inflate, S_Germanium, S_Muff, S_OctaveFuzz, S_Destroy,
     kNumStyles
 };
 
@@ -29,8 +31,23 @@ enum BandParam
     kNumBandParams
 };
 
-constexpr int kNumParams = kNumGlobal + kMaxBands * kNumBandParams;
+// colour stage (wave 2): a tape, tube, console, inflator or destroy unit before or after the bands.
+// Appended after the band parameters so the existing parameter order is unchanged.
+enum ColourType { CT_Off, CT_Tape, CT_Tube, CT_Console, CT_Inflator, CT_Destroy, kNumColourTypes };
+enum ColourParam
+{
+    M_TYPE, M_POS, M_DRIVE, M_MIX, M_TRIM,
+    M_TAPE_MACHINE, M_TAPE_SPEED, M_TAPE_BIAS, M_TAPE_WOW, M_TAPE_FLUTTER, M_TAPE_NOISE,
+    M_TUBE_MODEL, M_TUBE_BIAS, M_TUBE_SAG,
+    M_CON_MODEL, M_CON_CROSSTALK, M_CON_VARIANCE, M_CON_NOISE,
+    M_INF_EFFECT, M_INF_CURVE, M_INF_CLIP, M_INF_SPLIT,
+    M_DST_CRUSH, M_DST_BITS, M_DST_RATE, M_DST_DARK, M_DST_STARVE,
+    kNumColourParams
+};
+
+constexpr int kNumParams = kNumGlobal + kMaxBands * kNumBandParams + kNumColourParams;
 inline constexpr int bandParam(int band, int p) { return kNumGlobal + band * kNumBandParams + p; }
+inline constexpr int colourParam(int p) { return kNumGlobal + kMaxBands * kNumBandParams + p; }
 
 enum class ParamKind { Float, Choice, Bool };
 
@@ -48,7 +65,14 @@ inline const std::vector<std::string>& styleNames()
 {
     static const std::vector<std::string> n {
         "Tape", "Hot Tape", "Tube Clean", "Tube Warm", "Triode", "Pentode", "Console N", "Console E",
-        "Transformer", "Diode", "Transistor", "Fuzz", "Rectify", "Foldback", "Crush", "Smooth" };
+        "Transformer", "Diode", "Transistor", "Fuzz", "Rectify", "Foldback", "Crush", "Smooth",
+        "Tape Deck", "Preamp Tube", "Inflate", "Germanium Fuzz", "Muff Fuzz", "Octave Fuzz", "Destroy" };
+    return n;
+}
+
+inline const std::vector<std::string>& colourTypeNames()
+{
+    static const std::vector<std::string> n { "Off", "Tape", "Tube", "Console", "Inflator", "Destroy" };
     return n;
 }
 
@@ -102,6 +126,34 @@ inline const std::vector<ParamDef>& paramDefs()
             d.push_back({ p + "mute", n + "Mute", ParamKind::Bool, 0, 1, 0, 0, "", {} });
             d.push_back({ p + "solo", n + "Solo", ParamKind::Bool, 0, 1, 0, 0, "", {} });
         }
+        // colour stage
+        d.push_back({ "col_type", "Colour Type", ParamKind::Choice, 0, (float) (kNumColourTypes - 1), (float) CT_Off, 0, "", colourTypeNames() });
+        d.push_back({ "col_pos", "Colour Position", ParamKind::Choice, 0, 1, 1, 0, "", { "Pre", "Post" } });
+        d.push_back({ "col_drive", "Colour Drive", ParamKind::Float, -12, 24, 0, 0, "dB", {} });
+        d.push_back({ "col_mix", "Colour Mix", ParamKind::Float, 0, 100, 100, 0, "%", {} });
+        d.push_back({ "col_trim", "Colour Trim", ParamKind::Float, -18, 18, 0, 0, "dB", {} });
+        d.push_back({ "tape_machine", "Tape Machine", ParamKind::Choice, 0, 3, 0, 0, "", { "Studio 2-Track", "British 4-Track", "Valve Master", "Cassette Deck" } });
+        d.push_back({ "tape_speed", "Tape Speed", ParamKind::Choice, 0, 3, 2, 0, "", { "3.75 ips", "7.5 ips", "15 ips", "30 ips" } });
+        d.push_back({ "tape_bias", "Tape Bias", ParamKind::Float, -100, 100, 0, 0, "", {} });
+        d.push_back({ "tape_wow", "Tape Wow", ParamKind::Float, 0, 100, 0, 0, "%", {} });
+        d.push_back({ "tape_flutter", "Tape Flutter", ParamKind::Float, 0, 100, 0, 0, "%", {} });
+        d.push_back({ "tape_noise", "Tape Noise", ParamKind::Float, 0, 100, 0, 0, "%", {} });
+        d.push_back({ "tube_model", "Tube Model", ParamKind::Choice, 0, 3, 0, 0, "", { "12AX7 Preamp", "12AT7 Line", "Two Stage", "Triode + Pentode" } });
+        d.push_back({ "tube_bias", "Tube Bias", ParamKind::Float, -100, 100, 0, 0, "", {} });
+        d.push_back({ "tube_sag", "Tube Sag", ParamKind::Float, 0, 100, 30, 0, "%", {} });
+        d.push_back({ "con_model", "Console Model", ParamKind::Choice, 0, 3, 0, 0, "", { "British N", "British E", "American A", "Tube Desk" } });
+        d.push_back({ "con_crosstalk", "Console Crosstalk", ParamKind::Float, 0, 100, 20, 0, "%", {} });
+        d.push_back({ "con_variance", "Console Variance", ParamKind::Float, 0, 100, 30, 0, "%", {} });
+        d.push_back({ "con_noise", "Console Noise", ParamKind::Float, 0, 100, 0, 0, "%", {} });
+        d.push_back({ "inf_effect", "Inflator Effect", ParamKind::Float, 0, 100, 50, 0, "%", {} });
+        d.push_back({ "inf_curve", "Inflator Curve", ParamKind::Float, -50, 50, 0, 0, "", {} });
+        d.push_back({ "inf_clip", "Inflator Clip", ParamKind::Bool, 0, 1, 1, 0, "", {} });
+        d.push_back({ "inf_split", "Inflator Band Split", ParamKind::Bool, 0, 1, 0, 0, "", {} });
+        d.push_back({ "dst_crush", "Destroy Crush", ParamKind::Float, 0, 100, 30, 0, "%", {} });
+        d.push_back({ "dst_bits", "Destroy Bits", ParamKind::Float, 1, 16, 16, 0, "bit", {} });
+        d.push_back({ "dst_rate", "Destroy Rate", ParamKind::Float, 200, 48000, 48000, 6000, "Hz", {} });
+        d.push_back({ "dst_dark", "Destroy Darkness", ParamKind::Float, 0, 100, 0, 0, "%", {} });
+        d.push_back({ "dst_starve", "Destroy Starve", ParamKind::Float, 0, 100, 0, 0, "%", {} });
         return d;
     }();
     return defs;

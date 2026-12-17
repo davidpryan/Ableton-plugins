@@ -38,7 +38,7 @@ endif()
 juce_add_plugin(ChordEngine
     COMPANY_NAME "ChordEngine"
     PRODUCT_NAME "Chord Engine"
-    FORMATS VST3 Standalone
+    FORMATS AU VST3 Standalone
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT TRUE

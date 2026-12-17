@@ -12,7 +12,7 @@ public:
     void paint (juce::Graphics&) override {}
     void resized() override;
 
-    static constexpr int baseW = 1000, baseH = 650;
+    static constexpr int baseW = 1000, baseH = 946;
 
 private:
     class Content;

@@ -33,7 +33,7 @@ if (NOT GK_TESTS_ONLY)
         COMPANY_NAME "GlassKeysAudio"
         PLUGIN_MANUFACTURER_CODE Gkau
         PLUGIN_CODE Gkey
-        FORMATS VST3 Standalone
+        FORMATS AU VST3 Standalone
         PRODUCT_NAME "Glass Keys"
         IS_SYNTH TRUE
         NEEDS_MIDI_INPUT TRUE

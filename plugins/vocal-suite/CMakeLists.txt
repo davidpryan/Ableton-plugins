@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(VocalSuite VERSION 1.0.0 LANGUAGES C CXX)
+project(VocalSuite VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,7 +45,7 @@ if(VS_BUILD_PLUGIN)
         BUNDLE_ID com.olaudio.vocalsuite
         PLUGIN_MANUFACTURER_CODE Olau
         PLUGIN_CODE Vsut
-        FORMATS VST3 Standalone
+        FORMATS AU VST3 Standalone
         PRODUCT_NAME "Vocal Suite"
         IS_SYNTH FALSE
         NEEDS_MIDI_INPUT TRUE
