@@ -2,7 +2,7 @@
 #ifndef Vst3Dir
   #define Vst3Dir "..\build\SongCoach_artefacts\Release\VST3\Song Coach.vst3"
 #endif
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 
 [Setup]
 AppId={{5E1C9A47-2B6D-4F83-A0C5-9D7E3B18F264}

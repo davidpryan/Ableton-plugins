@@ -1,4 +1,5 @@
 #include "Pages.h"
+#include "../Engine/Topline.h"
 #include <algorithm>
 
 namespace scui {
@@ -551,7 +552,7 @@ public:
         static const char* helpStyle[] = {
             "How the chords are played: Sustain, Pop stabs, Arp up, Offbeat, 8th pulse, Strum, Ballad arp or Piano comp.",
             "The rhythm family of the melody: Hook, Flowing 8ths, Sparse, Driving 16ths, Arp-like (chord tones) or Call and response.",
-            "The bass pattern: Root sustain, 8ths, Root and fifth, Octave pump, Walking, Syncopated or 808 sub.",
+            "The bass pattern: Root sustain, 8ths, Root and fifth, Octave pump, Walking, Syncopated, 808 sub, Walking jazz (chord tones and approach notes) or Root-fifth country.",
             "The drum groove: Pop rock, Four on floor, Trap, Boom bap, Lo-fi, Half-time, Breakbeat or Ballad. Bridges drop to half-time." };
         for (int p = 0; p < sc::NumParts; ++p)
         {
@@ -705,9 +706,90 @@ private:
     TextButton tryBtn;
 };
 
+// ---------------------------------------------------------------------------------------------
+// CHECK page: topline coach (melody against the chords) and counterpoint checker (melody against the bass).
+class CheckPage : public Page
+{
+public:
+    explicit CheckPage (Ctx& c) : Page (c), secPick ("Section to check", pal::pink), secTop ("Topline coach", pal::pink), secCp ("Counterpoint checker", pal::teal)
+    {
+        for (auto* s : { &secPick, &secTop, &secCp }) addAndMakeVisible (*s);
+        for (int i = 0; i < sc::kSections; ++i)
+        {
+            auto& b = pick[(size_t) i];
+            b.setClickingTogglesState (false);
+            b.onClick = [this, i] { ctx.shared.selSection = i; analysedFor = nullptr; refresh (true); };
+            secPick.addAndMakeVisible (b);
+            ctx.describe (b, "Check this section", "Runs the topline coach and the counterpoint checker on this section of the song.");
+        }
+        secTop.addAndMakeVisible (topPanel);
+        secCp.addAndMakeVisible (cpPanel);
+        topPanel.fontSize = 12.f; cpPanel.fontSize = 12.f;
+        ctx.describe (topPanel, "Topline coach", "Judges the melody against the chords: chord tones on strong beats, leaps, range, hook rhythm and the ending, with a score and tips.");
+        ctx.describe (cpPanel, "Counterpoint checker", "Compares melody and bass: parallel fifths and octaves, voice crossing and strong-beat half-step clashes.");
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        secPick.setBounds (r.removeFromTop (74)); r.removeFromTop (8);
+        secTop.setBounds (r.removeFromLeft (r.getWidth() / 2 - 4)); r.removeFromLeft (8);
+        secCp.setBounds (r);
+        secPick.layout = [this] (Rectangle<int> a)
+        {
+            const int w = a.getWidth() / sc::kSections;
+            for (int i = 0; i < sc::kSections; ++i) pick[(size_t) i].setBounds (a.removeFromLeft (w).reduced (2, 0));
+        };
+        secTop.layout = [this] (Rectangle<int> a) { topPanel.setBounds (a); };
+        secCp.layout = [this] (Rectangle<int> a) { cpPanel.setBounds (a); };
+        for (auto* s : { &secPick, &secTop, &secCp }) s->resized();
+    }
+    void refresh (bool) override
+    {
+        auto R = ctx.proc.getRendered();
+        if (! R) return;
+        for (int i = 0; i < sc::kSections; ++i)
+        {
+            const int kind = ctx.getInt (ids::secKind (i).toRawUTF8());
+            auto& b = pick[(size_t) i];
+            b.setButtonText (String (i + 1) + (kind == 0 ? "" : ". " + String (sc::sectionKindName (kind))));
+            b.setColour (TextButton::buttonColourId, ctx.shared.selSection == i ? pal::pink.withAlpha (0.5f) : pal::panelHi);
+            b.setColour (TextButton::textColourOffId, kind == 0 ? pal::dim : pal::text);
+        }
+        const int sel = jlimit (0, sc::kSections - 1, ctx.shared.selSection);
+        if (analysedFor == R.get() && analysedSection == sel) return;
+        analysedFor = R.get(); analysedSection = sel;
+        const auto& st = R->settings;
+        const auto& sec = st.sec[(size_t) sel];
+        if (sec.kind == 0) { topPanel.setText ("Section is off", "Pick a section that is switched on (Song page).", pal::pink); cpPanel.setText ("Section is off", "", pal::teal); return; }
+        const auto notes = sc::renderSection (st, sel);
+        const double beats = sc::sectionBeats (sec);
+        const auto top = sc::coachTopline (st, notes, beats);
+        const auto cp = sc::checkCounterpoint (notes, beats);
+        topPanel.setText ("Topline score " + String (top.score) + " / 100", format (top.findings), top.score >= 75 ? pal::teal : (top.score >= 50 ? pal::amber : pal::pink));
+        cpPanel.setText (cp.issues == 0 ? "No problems found" : String (cp.issues) + (cp.issues == 1 ? " problem found" : " problems found"), format (cp.findings), cp.issues == 0 ? pal::teal : pal::pink);
+    }
+private:
+    static String format (const std::vector<sc::Finding>& f)
+    {
+        String out; int n = 0;
+        for (auto& x : f)
+        {
+            if (++n > 9) break;
+            out << (x.sev == sc::Sev::Good ? "[OK]  " : x.sev == sc::Sev::Warn ? "[FIX] " : "[TIP] ") << x.title << "\n" << x.text << "\n\n";
+        }
+        return out;
+    }
+    Section secPick, secTop, secCp;
+    std::array<TextButton, sc::kSections> pick;
+    TextPanel topPanel, cpPanel;
+    const void* analysedFor = nullptr;
+    int analysedSection = -1;
+};
+
 std::unique_ptr<Page> makeCoachPage (Ctx& c) { return std::make_unique<CoachPage> (c); }
 std::unique_ptr<Page> makeSongPage (Ctx& c) { return std::make_unique<SongPage> (c); }
 std::unique_ptr<Page> makePartsPage (Ctx& c) { return std::make_unique<PartsPage> (c); }
 std::unique_ptr<Page> makeLearnPage (Ctx& c) { return std::make_unique<LearnPage> (c); }
+std::unique_ptr<Page> makeCheckPage (Ctx& c) { return std::make_unique<CheckPage> (c); }
 
 } // namespace scui

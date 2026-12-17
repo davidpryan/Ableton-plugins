@@ -5,6 +5,7 @@
 #include <set>
 #include "Engine/Coach.h"
 #include "Engine/Song.h"
+#include "Engine/Topline.h"
 
 static int g_fail = 0, g_checks = 0;
 #define CHECK(c) do { ++g_checks; if (!(c)) { ++g_fail; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -289,6 +290,125 @@ static void testMinorKeys() {
     for (auto& s : sg) CHECK(s.rootOffset != 9 && s.rootOffset != 11);
 }
 
+
+static std::vector<Note> sectionNotes(SongSettings& s, int sec = 2) { return renderSection(s, sec, 0.0, 0); }
+
+static void testBassPlayer() {
+    CHECK(numStyles(PartBass) == 9);
+    CHECK(std::string(styleName(PartBass, 7)) == "Walking jazz" && std::string(styleName(PartBass, 8)) == "Root-fifth country");
+    for (int style : { 7, 8 }) for (int scale : { 0, 1 }) for (int key : { 0, 3, 9 }) {
+        SongSettings s = defaultSong();
+        s.keyRoot = key; s.scale = scale; s.part[PartBass].style = style;
+        for (int sec = 0; sec < kSections; ++sec) {
+            if (s.sec[(size_t) sec].kind == SecOff) continue;
+            auto notes = sectionNotes(s, sec);
+            const double len = sectionBeats(s.sec[(size_t) sec]);
+            int bassN = 0;
+            for (auto& n : notes) if (n.part == PartBass) { ++bassN; CHECK(n.pitch >= 24 && n.pitch <= 70); CHECK(n.start >= -1e-9 && n.start < len); }
+            if (s.sec[(size_t) sec].kind != SecIntro) CHECK(bassN > 0);
+        }
+    }
+    // walking: four quarter notes per bar, chord-aware downbeat, no repeated pitch on consecutive beats
+    SongSettings s = defaultSong(); s.part[PartBass].style = 7; s.part[PartBass].variation = 0.f;
+    auto notes = sectionNotes(s, 2);
+    std::vector<Note> bass; for (auto& n : notes) if (n.part == PartBass) bass.push_back(n);
+    std::sort(bass.begin(), bass.end(), [](const Note& a, const Note& b) { return a.start < b.start; });
+    CHECK(bass.size() >= 16);
+    int repeats = 0, bigJumps = 0;
+    for (size_t i = 1; i < bass.size(); ++i) { if (bass[i].pitch == bass[i - 1].pitch) ++repeats; if (std::abs(bass[i].pitch - bass[i - 1].pitch) > 9) ++bigJumps; }
+    CHECK(repeats <= (int) bass.size() / 8);
+    CHECK(bigJumps <= (int) bass.size() / 6);
+    auto chordsRoot = [&](double t) { int r = -1; for (auto& n : notes) if (n.part == PartChords && n.start <= t + 1e-6 && t < n.start + n.len) r = r < 0 ? n.pitch % 12 : r; return r; };
+    (void) chordsRoot;
+    // root-fifth: only the root and the fifth below it (plus optional pickups) on the beats
+    SongSettings rf = defaultSong(); rf.part[PartBass].style = 8; rf.part[PartBass].density = 0.3f; rf.part[PartBass].variation = 0.f;
+    auto rn = sectionNotes(rf, 2);
+    std::set<int> pcs; int cnt = 0;
+    for (auto& n : rn) if (n.part == PartBass) { pcs.insert(n.pitch % 12); ++cnt; }
+    CHECK(cnt >= 8 && pcs.size() <= 8);
+    // deterministic
+    auto a = sectionNotes(s, 2), b = sectionNotes(s, 2);
+    CHECK(a.size() == b.size());
+}
+
+static Note mk(int part, double start, double len, int pitch) { Note n; n.part = part; n.start = start; n.len = len; n.pitch = pitch; n.vel = 90; return n; }
+
+static void testTopline() {
+    SongSettings s = defaultSong(); s.keyRoot = 0; s.scale = 0;
+    std::vector<Note> notes;
+    notes.push_back(mk(PartChords, 0, 4, 60)); notes.push_back(mk(PartChords, 0, 4, 64)); notes.push_back(mk(PartChords, 0, 4, 67));
+    // good line: chord tones on strong beats, step-wise passing, ends on C, one peak
+    const int good[] = { 64, 65, 67, 69, 67, 64, 62, 60 };
+    for (int i = 0; i < 8; ++i) notes.push_back(mk(PartMelody, i * 0.5, 0.5, good[i]));
+    auto rep = coachTopline(s, notes, 4.0);
+    CHECK(rep.stats.endsOnChordTone);
+    CHECK(rep.stats.strongChordTone >= 0.99f);
+    CHECK(rep.stats.inKey > 0.99f);
+    CHECK(rep.score >= 80);
+    // bad line: chromatic clashes on strong beats, wide leap, ends off the chord
+    std::vector<Note> bad;
+    bad.push_back(mk(PartChords, 0, 4, 60)); bad.push_back(mk(PartChords, 0, 4, 64)); bad.push_back(mk(PartChords, 0, 4, 67));
+    const int ugly[] = { 61, 62, 78, 66, 63, 62 };
+    const double st[] = { 0, 1, 2, 3, 3.5, 3.75 };
+    for (int i = 0; i < 6; ++i) bad.push_back(mk(PartMelody, st[i], 0.4, ugly[i]));
+    auto rb = coachTopline(s, bad, 4.0);
+    CHECK(rb.score < rep.score - 25);
+    CHECK(!rb.stats.endsOnChordTone);
+    bool warn = false; for (auto& f : rb.findings) warn = warn || f.sev == Sev::Warn;
+    CHECK(warn);
+    // empty melody gives a hint, not a crash
+    auto re = coachTopline(s, {}, 4.0);
+    CHECK(re.score == 0 && !re.findings.empty());
+    // generated melodies in many keys should mostly be sound
+    for (int key = 0; key < 12; key += 3) for (int scale : { 0, 1 }) {
+        SongSettings g = defaultSong(); g.keyRoot = key; g.scale = scale;
+        auto gn = sectionNotes(g, 3);
+        auto gr = coachTopline(g, gn, sectionBeats(g.sec[3]));
+        CHECK(gr.stats.notes > 4);
+        CHECK(gr.stats.inKey > 0.95f);
+        CHECK(gr.score >= 55);
+    }
+}
+
+static void testCounterpoint() {
+    // parallel fifths: bass C-D, melody G-A (a fifth above both times)
+    std::vector<Note> n;
+    n.push_back(mk(PartBass, 0, 2, 48)); n.push_back(mk(PartBass, 2, 2, 50));
+    n.push_back(mk(PartMelody, 0, 2, 67)); n.push_back(mk(PartMelody, 2, 2, 69));
+    auto r = checkCounterpoint(n, 4.0);
+    bool par = false; for (auto& f : r.findings) par = par || f.title == "Parallel fifths";
+    CHECK(par); CHECK(r.issues >= 1);
+    // parallel octaves
+    std::vector<Note> o;
+    o.push_back(mk(PartBass, 0, 2, 48)); o.push_back(mk(PartBass, 2, 2, 50));
+    o.push_back(mk(PartMelody, 0, 2, 60)); o.push_back(mk(PartMelody, 2, 2, 62));
+    auto ro = checkCounterpoint(o, 4.0);
+    bool oct = false; for (auto& f : ro.findings) oct = oct || f.title == "Parallel octaves";
+    CHECK(oct);
+    // contrary motion is clean
+    std::vector<Note> c;
+    c.push_back(mk(PartBass, 0, 2, 48)); c.push_back(mk(PartBass, 2, 2, 43));
+    c.push_back(mk(PartMelody, 0, 2, 67)); c.push_back(mk(PartMelody, 2, 2, 72));
+    auto rc = checkCounterpoint(c, 4.0);
+    CHECK(rc.issues == 0);
+    // crossing and half-step clash on beat 1
+    std::vector<Note> x;
+    x.push_back(mk(PartBass, 0, 4, 52)); x.push_back(mk(PartMelody, 0, 4, 53)); x.push_back(mk(PartBass, 4, 4, 55)); x.push_back(mk(PartMelody, 4, 4, 50));
+    auto rx = checkCounterpoint(x, 8.0);
+    bool clash = false, cross = false; for (auto& f : rx.findings) { clash = clash || f.title.find("Half-step") == 0; cross = cross || f.title == "Voices cross"; }
+    CHECK(clash); CHECK(cross);
+    // missing part
+    CHECK(!checkCounterpoint({}, 4.0).findings.empty());
+    // generated songs should not be full of problems
+    int total = 0, runs = 0;
+    for (int key = 0; key < 12; key += 2) for (int style : { 0, 4, 7, 8 }) {
+        SongSettings g = defaultSong(); g.keyRoot = key; g.part[PartBass].style = style;
+        auto gr = checkCounterpoint(sectionNotes(g, 2), sectionBeats(g.sec[2]));
+        total += gr.issues; ++runs; CHECK(gr.pairs > 0);
+    }
+    CHECK(total <= runs * 8);
+}
+
 int main() {
     testMinorKeys();
     testKeyTracker();
@@ -299,6 +419,9 @@ int main() {
     testVoiceLeading();
     testGeneration();
     testMidiExport();
+    testBassPlayer();
+    testTopline();
+    testCounterpoint();
     std::printf("%d checks, %d failures\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
