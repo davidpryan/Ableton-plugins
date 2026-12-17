@@ -27,6 +27,7 @@ PrismEqProcessor::PrismEqProcessor()
     pc.bind (apvts);
     for (auto& v : smartFit) v.store (0.f);
     for (auto& v : matchFit) v.store (0.f);
+    for (auto& v : maskUi) v.store (0.f);
     instance = Registry::get().add ("");
     worker = std::thread ([this] { workerLoop(); });
 }
@@ -85,6 +86,7 @@ void PrismEqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                      pc.spOn, pc.spAmount, pc.spDepth, pc.spThr, pc.spRange, pc.spAtk, pc.spRel, pc.spHp, pc.spLp, pc.spTarget, pc.spScMode }) raw[(size_t) k++] = a->load();
     while (k < kBands * kRawBands + 40) raw[(size_t) k++] = 0.f;
     for (int i = 0; i < kSpacerBands; ++i) raw[(size_t) k++] = pc.spBand[i]->load();
+    for (int i = 0; i < W2Count; ++i) raw[(size_t) k++] = pc.w2[i]->load();
     const float smAmt = pc.smOn->load() > 0.5f ? pc.smAmount->load() * 0.01f : 0.f;
     const float mtAmt = pc.mtOn->load() > 0.5f ? pc.mtAmount->load() * 0.01f : 0.f;
     for (int i = 0; i < kSmartBands; ++i) raw[(size_t) k++] = smartFit[(size_t) i].load() * smAmt;
@@ -140,7 +142,7 @@ void PrismEqProcessor::workerLoop()
         if (! freeze) analyzer.update (fftSizes[juce::jlimit (0, 3, anaRes.load())], taus[juce::jlimit (0, 3, anaSpeed.load())]);
         if (captureEnded.exchange (false)) { /* handled in endCapture on the message thread */ }
         if (dirtyAll.exchange (false) || (tick % 40 == 0 && pc.smGroup->load() > 0.5f)) recompute();
-        if (tick % 4 == 0) exportToRegistry();
+        if (tick % 4 == 0) { exportToRegistry(); updateMaskingMap(); }
         ++tick;
     }
 }
@@ -193,6 +195,56 @@ void PrismEqProcessor::exportToRegistry()
     for (int b = 0; b < kLearnBands; ++b) instance->curve[b].store ((float) totalResponseDb (p, gains, learnCenter (b), juce::jmax (8000.0, fs.load()), false));
     instance->group.store ((int) pc.grp->load());
     instance->priority.store ((int) pc.prio->load());
+}
+
+void PrismEqProcessor::updateMaskingMap()
+{
+    const bool grpOnly = (int) pc.w2[MkScope]->load() == 0;
+    const int g = (int) pc.grp->load();
+    std::vector<MaskOther> others;
+    for (auto& o : Registry::get().snapshot())
+    {
+        if (o == instance || ! o->active.load()) continue;
+        if (grpOnly && (g == 0 || o->group.load() != g)) continue;
+        MaskOther m; m.priority = o->priority.load();
+        bool any = false;
+        for (int b = 0; b < kLearnBands; ++b) { m.level[(size_t) b] = o->level[b].load(); any = any || m.level[(size_t) b] > -85.f; }
+        if (any) others.push_back (m);
+    }
+    float own[kLearnBands], mask[kLearnBands];
+    for (int b = 0; b < kLearnBands; ++b) own[b] = instance->level[b].load();
+    computeMaskingMap (own, (int) pc.prio->load(), others, mask);
+    for (int b = 0; b < kLearnBands; ++b)
+    {
+        const float prev = maskUi[(size_t) b].load();
+        maskUi[(size_t) b].store (prev + (mask[b] - prev) * 0.35f);       // light smoothing so the map is readable
+    }
+    maskSources.store ((int) others.size());
+}
+
+int PrismEqProcessor::applyMaskCuts()
+{
+    float mask[kLearnBands];
+    getMaskingMap (mask);
+    auto cuts = suggestMaskCuts (mask, (int) pc.w2[MkBands]->load(), pc.w2[MkDepth]->load());
+    auto setP = [this] (const juce::String& id, float realValue)
+    {
+        if (auto* p = apvts.getParameter (id)) { p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (realValue)); p->endChangeGesture(); }
+    };
+    int written = 0;
+    undo.beginNewTransaction ("Masking cuts");
+    for (auto& b : cuts)
+    {
+        int slot = -1;
+        for (int i = 0; i < kBands; ++i) if (pc.band[i].on->load() < 0.5f) { slot = i; break; }
+        if (slot < 0) break;
+        setP (params::bid (slot, "type"), (float) (int) BandType::Bell);
+        setP (params::bid (slot, "freq"), b.freq); setP (params::bid (slot, "gain"), b.gainDb); setP (params::bid (slot, "q"), b.q);
+        setP (params::bid (slot, "place"), 0.f); setP (params::bid (slot, "dyn"), 0.f);
+        setP (params::bid (slot, "on"), 1.f);
+        ++written;
+    }
+    return written;
 }
 
 void PrismEqProcessor::beginCapture (Capture c, bool fromSidechain)

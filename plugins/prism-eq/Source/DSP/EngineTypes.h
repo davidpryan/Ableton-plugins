@@ -1,5 +1,6 @@
 #pragma once
 #include "BandDesign.h"
+#include "Wave2.h"
 #include <array>
 
 namespace prism
@@ -49,6 +50,7 @@ struct EngineParams
     float smartGain[kSmartBands] {};
     float matchGain[kMatchBands] {};
     SpacerParams spacer;
+    Wave2Params w2;
 };
 
 // Fill the BandParams of an internal curve-bank slot.

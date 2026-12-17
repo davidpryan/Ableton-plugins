@@ -47,6 +47,8 @@ public:
     // UI read-outs
     float getSlotGainDb (int slot) const { return dynGainUi[slot].load (std::memory_order_relaxed); }
     float getSlotDetectorDb (int slot) const { return detUi[slot].load (std::memory_order_relaxed); }
+    float getPitchHz() const { return w2.getPitchHz(); }
+    float getPitchActivity() const { return w2.getPitchActivity(); }
     float getAutoGainDb() const { return autoGainUi.load (std::memory_order_relaxed); }
     float getSpacerGr (int b) const { return stage.spacerGr[b].load (std::memory_order_relaxed); }
     const EngineParams& getParams() const { return P; }
@@ -118,6 +120,7 @@ private:
     int convTaps = 0;
 
     SpectralStage stage;
+    Wave2Stage w2;
     std::vector<float> delayBuf[2];
     int delayPos = 0;
 

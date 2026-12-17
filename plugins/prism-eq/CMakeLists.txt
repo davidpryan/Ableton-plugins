@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(PrismEQ VERSION 1.0.0 LANGUAGES C CXX)
+project(PrismEQ VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,7 +42,7 @@ juce_add_plugin(PrismEQ
 
 target_sources(PrismEQ PRIVATE
     Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Params.cpp Source/Presets.cpp
-    Source/DSP/EqEngine.cpp Source/UI/GraphView.cpp Source/UI/Panels.cpp)
+    Source/DSP/EqEngine.cpp Source/UI/GraphView.cpp Source/UI/Panels.cpp Source/UI/Wave2Panels.cpp)
 target_include_directories(PrismEQ PRIVATE Source)
 target_compile_definitions(PrismEQ PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0

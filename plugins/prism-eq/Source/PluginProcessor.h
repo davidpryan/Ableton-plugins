@@ -6,6 +6,7 @@
 #include "DSP/Analyzer.h"
 #include "DSP/Registry.h"
 #include "DSP/Response.h"
+#include "DSP/MaskingMap.h"
 
 class PrismEqProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
 {
@@ -69,6 +70,10 @@ public:
     void getMatchCurve (double* out60) const;
     int applySuggestions (bool fromMatch);           // writes bands, returns how many
     void requestRecompute() { dirtyAll = true; }
+    // masking map (0..1 per learn band) and the cuts it suggests
+    void getMaskingMap (float* out) const { for (int b = 0; b < prism::kLearnBands; ++b) out[b] = maskUi[(size_t) b].load (std::memory_order_relaxed); }
+    int applyMaskCuts();                             // writes bell cuts into free slots, returns how many
+    int maskingSources() const { return maskSources.load(); }
     void setInstanceName (const juce::String& n);
     juce::String getInstanceName() const { return juce::String (prism::Registry::get().getName (instance)); }
     void copyAB (int from, int to);
@@ -89,10 +94,13 @@ private:
     std::atomic<double> fs { 44100.0 };
     prism::EngineParams ep;
     static constexpr int kRawBands = 15;
-    static constexpr int kRawSize = prism::kBands * kRawBands + 40 + prism::kSpacerBands + prism::kSmartBands + prism::kMatchBands;
+    static constexpr int kRawSize = prism::kBands * kRawBands + 40 + prism::kSpacerBands + prism::kSmartBands + prism::kMatchBands + prism::W2Count;
     std::vector<float> lastRaw, raw;   // allocated in prepareToPlay, reused by processBlock
     std::array<std::atomic<float>, prism::kSmartBands> smartFit;      // fitted gains at 100 %
     std::array<std::atomic<float>, prism::kMatchBands> matchFit;
+    std::array<std::atomic<float>, prism::kLearnBands> maskUi;
+    std::atomic<int> maskSources { 0 };
+    void updateMaskingMap();
     mutable juce::SpinLock curveLock;
     double smartCorr[prism::kLearnBands] {}, matchCorr[prism::kLearnBands] {};
     float smartLearned[prism::kLearnBands] {}, matchSrc[prism::kLearnBands] {}, matchRef[prism::kLearnBands] {};

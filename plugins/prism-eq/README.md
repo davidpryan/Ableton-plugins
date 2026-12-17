@@ -26,7 +26,7 @@ Pre, Post, Pre + Post or Sidechain spectrum with four resolutions (2048 to 16384
 - Ctrl/Cmd-click an empty spot to *grab* the nearest spectrum peak and create a band there.
 - Right-click a node for shape, slope, stereo placement, dynamics, solo and delete; right-click empty space to add a band of a chosen shape.
 - Dynamic bands show a ghost node for the static gain and the live moving node.
-- Undo / Redo (also for graph edits), A/B compare with copy, 59 factory presets plus user presets (`Documents/Prism EQ/Presets/*.peqpreset`).
+- Undo / Redo (also for graph edits), A/B compare with copy, 77 factory presets plus user presets (`Documents/Prism EQ/Presets/*.peqpreset`).
 
 ## Smart EQ (smart:EQ parity)
 
@@ -52,13 +52,25 @@ Controls: Amount, Depth (max dB), Threshold and Range (how loud the sidechain mu
 Every Prism EQ in the same host process is listed. Click one to overlay its spectrum on the graph. *Collision detection* shades frequency regions where this track and others are all loud. Instances can be named, grouped and prioritised.
 (Hosts that sandbox each plug-in in its own process, or run tracks in separate processes, will show an empty list.)
 
+## Wave 2 (version 1.1)
+
+Four new units run after the main EQ (and the spectral / spacer stage) and before the output gain. All of them are off by default, add no latency, and their parameters are appended to the plug-in so projects saved with 1.0 load unchanged.
+
+- **Air band** (*Air + Colour* tab). A wide high shelf from 4 to 20 kHz (-6 to +15 dB) for the open top end, plus *Air Colour*: a soft clipper on the top band whose harmonics only (not the clipped signal) are mixed back in, for silky excitement without a level jump.
+- **Character curves.** Fixed analog-inspired curves with an *Amount* of 0 to 150 %: Pultec Lo/Hi (low boost with the dip above it, HF lift, gentle top roll-off), Neve 1073, API 550, SSL Brit, Baxandall Smile, Tube Warmth and Tape Head Bump. The tab draws the combined air and character response.
+- **Split transient / tonal EQ** (*Split EQ* tab). An onset detector (fast against slow envelope, *Sensitivity* sets the threshold) divides the signal into a transient part and a tonal part that sum back to the original, so with every gain at 0 dB the output is unchanged. Each part has its own low shelf (200 Hz), mid bell (*Mid Freq*) and high shelf (6 kHz), +/- 12 dB. Brighten the hits and darken the body, or the other way round.
+- **Pitch-tracking bands** (*Pitch Bands* tab). A YIN pitch tracker (about 12 kHz decimated mono, 50 to 1500 Hz range) drives four bells at 0.5x to 8x the detected fundamental (+/- 12 dB, Q 0.7 to 30) with an adjustable glide. The bands fade out when the pitch is lost and stay silent on noise. Best on monophonic sources such as voice, bass, lead synths and solo instruments.
+- **Masking map** (*Masking* tab). Compares this instance's 1/6-octave spectrum against the other Prism EQ instances in the session (the same group, or all instances), using asymmetric spreading (a masker covers more above itself than below) and the instance priority. The map shows where this signal is covered; *Cut masked regions* writes up to six bell cuts (depth set by *Cut Depth*) into free band slots as normal editable bands.
+
+18 new factory presets (Air, Character, Split EQ, Pitch, Masking) bring the total to 77.
+
 ## Latency
 
 Zero Latency: 0 samples. Natural Phase: 47. Linear Phase: 256 + taps / 2 (1280, 2304, 4352 or 8448). Add 2048 when spectral bands or the spacer are on. The reported latency updates automatically.
 
 ## Parameters
 
-About 430 automatable parameters (15 per band, plus global, smart, match and spacer). The first eight (Output, Gain Scale, Phase Mode, Auto Gain, Band 1 Gain / Frequency / Q, Spacer Amount) are what Live shows first in Configure mode and on Push.
+About 465 automatable parameters (15 per band, plus global, smart, match, spacer and wave 2). The first eight (Output, Gain Scale, Phase Mode, Auto Gain, Band 1 Gain / Frequency / Q, Spacer Amount) are what Live shows first in Configure mode and on Push.
 Learned smart / match data, the instance name and analyzer settings are saved with the project.
 
 ## Building
@@ -75,7 +87,7 @@ cmake -S plugins/prism-eq -B build-tests -DPEQ_BUILD_TESTS=ON -DPEQ_TESTS_ONLY=O
 cmake --build build-tests && ctest --test-dir build-tests
 ```
 
-The tests check filter responses for every shape, slopes, the 2x natural path against the analog bell, linear-phase symmetry / latency / magnitude, brickwall, mid/side and left/right placement, dynamic and spectral behaviour, the spacer, perfect reconstruction of the STFT stage, smart / match / suggestion / bank-fit maths, the analyzer calibration and a stress run with every band type and phase mode (no NaNs).
+The tests check filter responses for every shape, slopes, the 2x natural path against the analog bell, linear-phase symmetry / latency / magnitude, brickwall, mid/side and left/right placement, dynamic and spectral behaviour, the spacer, perfect reconstruction of the STFT stage, smart / match / suggestion / bank-fit maths, the analyzer calibration and a stress run with every band type and phase mode (no NaNs), and for wave 2: air shelf and colour harmonics, every character curve against its designed response, split EQ reconstruction and transient / tonal behaviour, YIN accuracy, pitch bands following a note, the masking map and cuts, and a maxed-out stress run at 44.1 to 192 kHz.
 
 CI (`.github/workflows/prism-eq.yml`) runs the engine tests, builds the VST3 on Windows and Linux, runs pluginval at strictness 5, builds the Windows installer and uploads the artifacts.
 

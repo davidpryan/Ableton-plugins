@@ -107,6 +107,7 @@ void EqEngine::prepare (double sampleRate, int maxBlockSize)
     conv.prepare (16384);
     workerFft.init (MsConvolver::F);
     stage.prepare (fs);
+    w2.prepare (fs);
     delayBuf[0].assign (32768, 0.f); delayBuf[1].assign (32768, 0.f);
     delayPos = 0;
     havePrepared = true;
@@ -124,6 +125,7 @@ void EqEngine::reset()
     os.reset();
     conv.reset();
     stage.reset();
+    w2.reset();
     std::fill (delayBuf[0].begin(), delayBuf[0].end(), 0.f);
     std::fill (delayBuf[1].begin(), delayBuf[1].end(), 0.f);
     submittedOnce = false;
@@ -145,6 +147,7 @@ void EqEngine::setParams (const EngineParams& p)
     const bool phaseChanged = (p.phase != activePhase);
     P = p;
     if (! havePrepared) return;
+    w2.setParams (P.w2);
     bool anySpectral = false;
     for (auto& b : P.bands) if (b.on && b.dyn == DynKind::Spectral) anySpectral = true;
     const bool newStage = anySpectral || P.spacer.on;
@@ -507,6 +510,7 @@ void EqEngine::process (float* L, float* R, int n, const float* scL, const float
         {
             stage.process (l, r, sl, sr, cnt, P.bands, P.spacer, true, P.spacer.on);
         }
+        w2.process (l, r, cnt);
 
         // output gain (+ auto gain), bypass crossfade, fade-in after a mode change
         autoGainSmoothed += (autoGainDb - autoGainSmoothed) * (1.f - std::exp (-(float) cnt / (float) (fs * 0.05)));

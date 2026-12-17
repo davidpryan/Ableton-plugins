@@ -2,6 +2,7 @@
 #include "PluginProcessor.h"
 #include "UI/GraphView.h"
 #include "UI/Panels.h"
+#include "UI/Wave2Panels.h"
 
 class PrismEqEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -30,6 +31,10 @@ private:
     MatchPanel matchPanel;
     SpacerPanel spacerPanel;
     InstancePanel instancePanel;
+    ColourPanel colourPanel;
+    SplitPanel splitPanel;
+    PitchPanel pitchPanel;
+    MaskPanel maskPanel;
 
     juce::TextButton presetBtn { "Init" }, prevBtn { "<" }, nextBtn { ">" }, saveBtn { "Save" };
     juce::TextButton abA { "A" }, abB { "B" }, abCopy { "A>B" };
@@ -39,7 +44,9 @@ private:
     std::unique_ptr<juce::SliderParameterAttachment> outAtt, scaleAtt;
     juce::Label outLbl { {}, "Output" }, scaleLbl { {}, "Gain scale" }, titleLbl { {}, "PRISM EQ" };
     ui::ParamToggle autoGain { "Auto gain" }, bypass { "Bypass", ui::col::warn };
-    juce::TextButton tabs[5] { juce::TextButton ("Band"), juce::TextButton ("Smart EQ"), juce::TextButton ("EQ Match"), juce::TextButton ("Spacer"), juce::TextButton ("Instances") };
+    static constexpr int kTabs = 9;
+    juce::TextButton tabs[kTabs] { juce::TextButton ("Band"), juce::TextButton ("Smart EQ"), juce::TextButton ("EQ Match"), juce::TextButton ("Spacer"), juce::TextButton ("Instances"),
+                                   juce::TextButton ("Air + Colour"), juce::TextButton ("Split EQ"), juce::TextButton ("Pitch Bands"), juce::TextButton ("Masking") };
     int tab = 0;
     juce::String currentPreset = "Init";
     int currentFactory = -1;

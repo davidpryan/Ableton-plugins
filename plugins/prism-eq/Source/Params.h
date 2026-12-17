@@ -6,6 +6,7 @@
 namespace params
 {
 inline juce::String bid (int band /*0-based*/, const char* suffix) { return "b" + juce::String (band + 1) + "_" + suffix; }
+inline juce::String wid (int i) { return prism::w2Def (i).id; }
 inline juce::String sid (int i) { return "sp_b" + juce::String (i + 1); }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -19,6 +20,7 @@ struct Cache
     std::atomic<float> *mtOn, *mtAmount, *mtSmooth;
     std::atomic<float> *spOn, *spAmount, *spDepth, *spThr, *spRange, *spAtk, *spRel, *spHp, *spLp, *spTarget, *spScMode;
     std::atomic<float>* spBand[prism::kSpacerBands];
+    std::atomic<float>* w2[prism::W2Count];      // wave 2: air, character, split EQ, pitch bands, masking map
     void bind (juce::AudioProcessorValueTreeState& s);
 };
 
