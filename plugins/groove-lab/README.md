@@ -15,6 +15,12 @@ a built-in preview drum kit and a **Drag MIDI** pad (same approach as Hat Roller
 - Two pattern slots (A and B) with a Morph control, Copy and Swap; Mutate, Clear, Live generate
 - Swing on a selectable grid (1/8, 1/16, 1/32), step rate 1/8, 1/16, 1/16T, 1/32
 
+**Beat school (1.1)**
+- A **School** button opens the genre beat school: footwork (160), amapiano (112), dembow (95), Dilla swing (90), baile funk (130) and phonk (135)
+- Each genre has its own 16-step template (the generator uses it instead of the Style buttons) and four lessons that build the groove lane by lane: kick, then snare and clap, then hats, then the full groove
+- **Set up this groove** applies the genre's swing, step rate, density and per-lane push/pull (for example a late snare for Dilla), then generates
+- 10 new "Beat School" presets. The new Genre and Lesson Step parameters are appended, so 1.0 sessions and presets load unchanged (Genre defaults to Off)
+
 **Humanizer (Shuffle Drift / Live Groove Pool style)**
 - Works on MIDI sent into the plug-in: Groove grid, Swing, Quantize (0-100%), random Timing (ms), Velocity random, Velocity groove, Ghost notes (chance, velocity, position)
 - A short Window holds notes back so quantizing and negative timing can move them earlier (a plug-in cannot send a note before it receives it)

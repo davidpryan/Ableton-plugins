@@ -117,6 +117,79 @@ float templateWeight(int style, int lane, int step16) {
     return 0.f;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Beat school. Same template notation as above (16 steps, '.' never, '1'..'9' 10-90%, 'X' always).
+// lanes: Kick, Snare, Clap, Hat Closed, Hat Open, Rim, Perc, Shaker
+namespace {
+const char* kGenreNames[kNumGenres + 1] = { "Off", "Footwork", "Amapiano", "Dembow", "Dilla Swing", "Baile Funk", "Phonk" };
+
+const char* kGenreTemplates[kNumGenres][kLanes] = {
+    // Footwork (160 BPM): 3-3-3-3-2-2 kick groups, sparse snare, rolling hats, chopped vocal stabs on Perc
+    { "X..X..X..X..X.X.", "........X.......", "....4.......6.3.", "X.X.X.X.X.X.X.X.", "..2.......2...3.", "..3...3..3...3..", "3..5..3..5..3.5.", "2.2.2.2.2.2.2.2." },
+    // Amapiano (112 BPM): soft four-floor kick, clap on 2 and 4, log drum on Perc, 16th shaker
+    { "X...X...X...X...", "....3.......3...", "....X.......X...", "..5...5...5...5.", "..X...X...X...X.", "..3..5..3..5..3.", "X..3..X...3.X..5", "6X6X6X6X6X6X6X6X" },
+    // Dembow (95 BPM): kick on every beat, the 3-3-2 snare/rim "boom-ch-boom-chick"
+    { "X...X...X...X...", "...X..X....X..X.", "...3..3....3..3.", "X.X.X.X.X.X.X.X.", "......2.......4.", "...6..6....6..6.", "2...2...2...2...", "3.3.3.3.3.3.3.3." },
+    // Dilla Swing (90 BPM): off-grid kicks, late snare, lazy hats, lots of ghost hits
+    { "X.....3..X.3.3..", "....X.......X..3", "....4.......4...", "X.5.X.5.X.5.X.5.", "......3.......3.", "..3..4..3..4....", "3...2..4...3..2.", "4.3.4.3.4.3.4.3." },
+    // Baile Funk (130 BPM): tamborzao 3-3-2-3-3-2 kicks, hard clap, cowbell/agogo on Perc
+    { "X..X..X.X..X..X.", "....X.......X...", "....6..3....6..3", "6.X.6.X.6.X.6.X.", "...2.......3...2", "..3.....3...3...", "X.4.X.4.X.4.X.4.", "3.3.3.3.3.3.3.3." },
+    // Phonk (135 BPM): slow Memphis kick with 808 push, doubled snare+clap, triplet-ish hat rolls, cowbell on Perc
+    { "X.....3..X.4....", "....X.......X...", "....X.......X..2", "X.5.X.5.X.5.X.6.", "..2...2...2...3.", "..3.....3.......", "X..4..X...X..4..", "2.2.2.2.2.2.2.2." },
+};
+
+const GenreSetup kGenreSetups[kNumGenres] = {
+    { 160, 0.00f, 16, 0.65f, 0.30f, { 0, 0, 0, 0, 0, 0, 0, 0 } },
+    { 112, 0.12f, 16, 0.70f, 0.25f, { 0, 0.03f, 0.03f, 0, 0, 0, 0.05f, 0 } },
+    {  95, 0.00f, 16, 0.65f, 0.20f, { 0, 0, 0, 0, 0, 0, 0, 0 } },
+    {  90, 0.30f, 16, 0.60f, 0.45f, { -0.12f, 0.18f, 0.15f, 0.04f, 0.06f, 0.08f, 0.06f, 0.05f } },
+    { 130, 0.00f, 16, 0.70f, 0.30f, { 0, 0, 0, 0, 0, 0, 0, 0 } },
+    { 135, 0.06f, 16, 0.60f, 0.35f, { 0, 0, 0.02f, 0, 0, 0, 0.03f, 0 } },
+};
+
+struct Lesson { const char* title; const char* text; uint32_t mask; };
+// lane bits: 1 Kick, 2 Snare, 4 Clap, 8 C-Hat, 16 O-Hat, 32 Rim, 64 Perc, 128 Shaker
+const Lesson kLessons[kNumGenres][kNumLessons] = {
+    { { "Footwork 1: the kick", "Footwork sits at about 160 BPM, but dancers feel it in half-time. Listen to the kick: 3+3+3+3+2+2 steps, so it keeps landing just off where you expect it.", 0x01 },
+      { "Footwork 2: sparse backbeat", "Add the snare and clap. They are sparse on purpose: one hard hit around the middle of the bar leaves room for the kick pattern to push against.", 0x07 },
+      { "Footwork 3: hats and shaker", "Rolling 8th hats and a quiet shaker keep the 160 pulse going. Raise Variation for ratchets, the stuttering rolls footwork is known for.", 0x9F },
+      { "Footwork 4: chops", "Perc is your chopped vocal and sample stabs. Place them in the gaps between kicks. Try Mutate a few times and lock the kick lane.", 0xFF } },
+    { { "Amapiano 1: the foundation", "Amapiano runs near 112 BPM. The kick is soft and steady, four on the floor, more of a heartbeat than a punch.", 0x01 },
+      { "Amapiano 2: the log drum", "The log drum (Perc lane) is the signature. Its pattern is syncopated and bass-heavy: it answers the kick rather than doubling it. Set the Perc note to a low tom or your log drum sampler.", 0x41 },
+      { "Amapiano 3: shaker and hats", "A steady 16th shaker with an open hat on the off-beats gives the gentle, bouncy swing. Try a little swing to loosen it.", 0xD9 },
+      { "Amapiano 4: clap and rim", "Claps on 2 and 4 plus a light rim for space. Keep Density medium: amapiano breathes, with plenty of room for piano and vocals.", 0xFF } },
+    { { "Dembow 1: the beat", "Dembow is around 95 BPM and starts simply: the kick lands on every beat, steady and even.", 0x01 },
+      { "Dembow 2: the 3-3-2 snare", "The riddim is the snare/rim figure: hits on steps 4, 7, 12 and 15, a 3-3-2 shape. Say it as 'boom-ch, boom-chick'. It repeats every half bar.", 0x07 },
+      { "Dembow 3: hats", "Straight 8th hats, no swing. Dembow is rigid and machine-like, and that is the point. Keep Variation low.", 0x3F },
+      { "Dembow 4: the full riddim", "Add the rim and a little percussion. In reggaeton the vocal and bass ride on this loop, so keep it uncluttered.", 0xFF } },
+    { { "Dilla 1: off-grid kick", "J Dilla played drums by hand and loosely. The kick lands a touch early and drifts between grid points. Raise Swing for that rolling feel.", 0x01 },
+      { "Dilla 2: the late snare", "The snare lands late, behind the beat. Use the Lane push/pull (Shift) on the Snare to drag it. Late snare plus early kick is the whole recipe.", 0x03 },
+      { "Dilla 3: ghost hats", "Hats at different velocities with slight timing shifts. Try the Humanizer: Timing around 10 ms and velocity random.", 0x1B },
+      { "Dilla 4: the finish", "Add rim and percussion ghosts. Swing near 58-62% (MPC style) is the sweet spot. Audition with Morph to blend with a straight Slot B.", 0xFF } },
+    { { "Baile funk 1: the tamborzao kick", "Rio baile funk runs near 130 BPM. The tamborzao kick pattern is 3+3+2+3+3+2 steps. It sounds like a heartbeat with a stutter.", 0x01 },
+      { "Baile funk 2: snare and clap", "A hard clap/snare on 2 and 4 cuts across the kick pattern. Keep the sound dry and loud: this style is made for sound systems.", 0x07 },
+      { "Baile funk 3: hats", "Fast 16th hats carry the energy. Add occasional open hats on the off-beats.", 0x9F },
+      { "Baile funk 4: cowbell and stabs", "The Perc lane is the agogo or cowbell that answers the kick. Layer it with a rim for the tight, metallic feel of a baile track.", 0xFF } },
+    { { "Phonk 1: the 808 kick", "Phonk lands around 135 BPM (often played half-time). The kick is long and slow with a push after the second beat, so give it plenty of room.", 0x01 },
+      { "Phonk 2: snare and clap stack", "Stack the snare and clap on the backbeat. Memphis tracks use one dry snare with a clap right behind it. A touch of Humanizer velocity keeps it alive.", 0x07 },
+      { "Phonk 3: hat rolls", "Hats roll in bursts: turn up Variation for ratchets, then raise the swing grid to 1/16T and re-roll for triplet-style runs.", 0x1F },
+      { "Phonk 4: cowbell", "The cowbell melody (Perc) is the hook. Pitch the Perc note to a cowbell, keep it in a 3-3-2 pattern, and lock it once you like it.", 0xFF } },
+};
+} // namespace
+
+float genreWeight(int genre, int lane, int step16) {
+    genre = clampT(genre, 1, kNumGenres); lane = clampT(lane, 0, kLanes - 1);
+    const char c = kGenreTemplates[genre - 1][lane][((step16 % 16) + 16) % 16];
+    if (c == 'X') return 1.f;
+    if (c >= '1' && c <= '9') return (float)(c - '0') / 10.f;
+    return 0.f;
+}
+const char* genreName(int g) { return kGenreNames[clampT(g, 0, kNumGenres)]; }
+const GenreSetup& genreSetup(int g) { return kGenreSetups[clampT(g, 1, kNumGenres) - 1]; }
+const char* lessonTitle(int g, int n) { return kLessons[clampT(g, 1, kNumGenres) - 1][clampT(n, 0, kNumLessons - 1)].title; }
+const char* lessonText(int g, int n) { return kLessons[clampT(g, 1, kNumGenres) - 1][clampT(n, 0, kNumLessons - 1)].text; }
+uint32_t lessonLaneMask(int g, int n) { return kLessons[clampT(g, 1, kNumGenres) - 1][clampT(n, 0, kNumLessons - 1)].mask; }
+
 void clearPattern(Pattern& p, uint32_t lockMask) {
     for (int l = 0; l < kLanes; ++l)
         if (!(lockMask & (1u << l))) p.s[(size_t) l].fill(Step {});
@@ -136,14 +209,15 @@ void generate(Pattern& p, const GenOptions& o) {
         if (o.lockMask & (1u << lane)) continue;
         auto& L = p.s[(size_t) lane];
         L.fill(Step {});
+        if (!(o.laneMask & (1u << lane))) continue;
         for (int i = 0; i < steps; ++i) {
             const uint32_t slot = (uint32_t)(lane * 64 + i);
-            const float w = templateWeight(o.style, lane, i);
+            const float w = o.genre > 0 ? genreWeight(o.genre, lane, i) : templateWeight(o.style, lane, i);
             const float vary = var * (i >= 16 ? 1.f : 0.6f);
             Step st;
             if (w > 0.f) {
                 float pOn = std::pow(w, e);
-                pOn = clampT(pOn + (rand01(o.seed, slot, 3, (uint32_t) o.style) - 0.5f) * vary * 0.8f, 0.f, 1.f);
+                pOn = clampT(pOn + (rand01(o.seed, slot, 3, (uint32_t) o.style + 16u * (uint32_t) o.genre) - 0.5f) * vary * 0.8f, 0.f, 1.f);
                 const bool core = (lane == 0 && i == 0);
                 if (w >= 1.f && !core && rand01(o.seed, slot, 6) < vary * 0.15f * (1.f - dens * 0.5f)) pOn = 0.f;
                 if (core) pOn = 1.f;
@@ -151,7 +225,7 @@ void generate(Pattern& p, const GenOptions& o) {
                     if (pOn < 0.04f) continue;
                     st.vel = makeVel(lane, w, var, o.seed, i);
                     st.prob = (uint8_t)(pOn >= 0.97f || w >= 1.f ? 100 : clampT((int) std::lround(100.f * pOn), 5, 100));
-                } else if (rand01(o.seed, slot, 1, (uint32_t) o.style) < pOn) {
+                } else if (rand01(o.seed, slot, 1, (uint32_t) o.style + 16u * (uint32_t) o.genre) < pOn) {
                     st.vel = makeVel(lane, w, var, o.seed, i);
                 } else continue;
             } else if (var > 0.f && rand01(o.seed, slot, 4) < var * 0.07f * (0.3f + dens)) {
@@ -170,12 +244,12 @@ void mutate(Pattern& p, const GenOptions& o, float amount) {
     const int steps = clampT(o.steps, 4, kMaxSteps);
     amount = clampT(amount, 0.f, 1.f);
     for (int lane = 0; lane < kLanes; ++lane) {
-        if (o.lockMask & (1u << lane)) continue;
+        if ((o.lockMask & (1u << lane)) || !(o.laneMask & (1u << lane))) continue;
         for (int i = 0; i < steps; ++i) {
             const uint32_t slot = (uint32_t)(lane * 64 + i);
             auto& st = p.s[(size_t) lane][(size_t) i];
             if (rand01(o.seed, slot, 10) >= amount * 0.5f) continue;
-            const float w = templateWeight(o.style, lane, i);
+            const float w = o.genre > 0 ? genreWeight(o.genre, lane, i) : templateWeight(o.style, lane, i);
             if (st.vel > 0) {
                 if (!(lane == 0 && i == 0) && rand01(o.seed, slot, 11) < 0.4f) st = Step {};
                 else st.vel = (uint8_t) clampT((int) st.vel + (int)((rand01(o.seed, slot, 12) - 0.5f) * 30.f), 1, 127);

@@ -2,6 +2,7 @@
 // g++ -std=c++17 -Wall -Wextra -O1 -fsanitize=address,undefined -I../Source/Engine engine_test.cpp ../Source/Engine/HatEngine.cpp
 #undef NDEBUG
 #include "HatEngine.h"
+#include "Genres.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -289,7 +290,38 @@ static void testMidi() {
     st.rate = 0; p = parse(exportMidiFile(st, 60, 1, 90)); CHECK(p.ons == 4 && p.lastTick == 4 * 480);
 }
 
+static void testGenres() {
+    for (int g = 0; g < kNumGenres; ++g) {
+        const auto& gi = genreInfo(g);
+        CHECK(gi.name[0] != 0 && gi.bpm >= 80 && gi.bpm <= 170 && std::string(gi.pattern).size() == 16);
+        CHECK(gi.pattern[0] == 'X');
+        size_t prev = 0;
+        for (int n = 0; n < kNumLessons; ++n) {
+            CHECK(std::string(lessonTitle(g, n)).size() > 5 && std::string(lessonText(g, n)).size() > 40);
+            auto grid = lessonGrid(g, n);
+            CHECK(grid.size() == 16 && grid[0] == 'X');
+            Settings s = genreSettings(g, n);
+            auto ev = generateCycle(s), ev2 = generateCycle(s);
+            CHECK(ev.size() == ev2.size() && ev.size() >= 4);
+            for (auto& e : ev) CHECK(e.startBeats >= 0 && e.startBeats < s.cycleBeats && e.velocity >= 1 && e.velocity <= 127);
+            // every lesson step keeps every earlier hit (it builds up) and never loses events
+            CHECK(ev.size() >= prev); prev = ev.size();
+        }
+        // step 0 is just the beat: four hits in a 4-beat cycle
+        CHECK(generateCycle(genreSettings(g, 0)).size() == 4);
+        // the last step is the genre's own pattern
+        CHECK(lessonGrid(g, kNumLessons - 1) == std::string(gi.pattern));
+        Settings full = genreSettings(g, kNumLessons - 1);
+        int on = 0; for (int i = 0; i < kGridSteps; ++i) on += full.gridOn[(size_t) i];
+        CHECK(on >= 8);
+    }
+    CHECK(genreInfo(3).swing > 0.2f);                         // Dilla swings hard
+    CHECK(genreInfo(2).swing == 0.f);                         // dembow is straight
+    { Settings s = genreSettings(0, 3); CHECK(s.gridRatchet[14] == 3 && s.gridOn[14]); }   // footwork stutter at the end of the bar
+}
+
 int main() {
+    testGenres();
     testDeterminismAndBounds();
     testPatterns();
     testSwingGateVelPitch();

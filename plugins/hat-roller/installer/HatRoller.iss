@@ -2,7 +2,7 @@
 #ifndef Vst3Dir
   #define Vst3Dir "..\build\HatRoller_artefacts\Release\VST3\Hat Roller.vst3"
 #endif
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 
 [Setup]
 AppId={{6F3B2C1A-5D4E-4B7A-9C10-0A1B2C3D4E5F}

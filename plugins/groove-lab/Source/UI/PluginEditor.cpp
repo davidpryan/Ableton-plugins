@@ -137,6 +137,8 @@ public:
           liveTgl (apvts, ids::live, "Live generate", pal::teal),
           slotBtns (apvts, ids::slot, { "Slot A", "Slot B" }, 2, {}, pal::pink),
           styleBtns (apvts, ids::style, makeStyleNames(), 3, {}, pal::teal),
+          genreBtns (apvts, ids::genre, { "Off", "Footwork", "Amapiano", "Dembow", "Dilla Swing", "Baile Funk", "Phonk" }, 7, {}, pal::pink),
+          lessonBtns (apvts, ids::lesson, { "Full groove", "Lesson 1", "Lesson 2", "Lesson 3", "Lesson 4" }, 5, { 0, 1, 2, 3, 4 }, pal::teal),
           density (apvts, ids::density, "Density"), variation (apvts, ids::variation, "Variation"),
           seed (apvts, ids::seed, "Seed", {}, pal::pink), steps (apvts, ids::steps, "Steps"),
           swing (apvts, ids::swing, "Swing", {}, pal::pink), morph (apvts, ids::morph, "Morph A-B", {}, pal::pink),
@@ -161,14 +163,14 @@ public:
                        gl::collectEvents (proc.getBank(), proc.buildSeqSettings(), 0.0, 4.0, v);
                        return v;
                    }),
-          secGrid ("Pattern"), secGen ("Generator", pal::pink), secHum ("Humanizer"), secLane ("Lane"),
+          secGrid ("Pattern"), secSchool ("Beat school", pal::pink), secGen ("Generator", pal::pink), secHum ("Humanizer"), secLane ("Lane"),
           secOut ("Output", pal::pink),
           capRate ("Step rate"), capGrid ("Swing grid"), capHGrid ("Groove grid"), capHGhost ("Ghost position"),
           capDice ("Lane dice mode"), capKit ("Preview kit")
     {
         setWantsKeyboardFocus (false);
         addMouseListener (this, true);
-        for (auto* c : std::initializer_list<Component*> { &secGrid, &secGen, &secHum, &secLane, &secOut, &helpBar, &modeBtns, &audition })
+        for (auto* c : std::initializer_list<Component*> { &secGrid, &secSchool, &secGen, &secHum, &secLane, &secOut, &helpBar, &modeBtns, &audition })
             addAndMakeVisible (c);
 
         for (int i = 0; i < gl::kLanes; ++i)
@@ -272,6 +274,7 @@ public:
         modeBtns.setBounds (750, 8, 238, 28);
 
         secGrid.setBounds (12, 52, 700, 300);
+        secSchool.setBounds (12, 52, 700, 300);
         secGen.setBounds (720, 52, 268, 300);
         secHum.setBounds (12, 360, 380, 200);
         secLane.setBounds (400, 360, 290, 200);
@@ -336,6 +339,10 @@ private:
         describe (grid, "Step grid", "Click toggles a step. Drag sideways to paint or erase. Drag up/down on a lit step to edit the selected layer (velocity, probability or ratchet). Shift-click cycles ratchet 1-4. Mouse wheel nudges the value. Right-click for more. M/S/L on each lane = mute, solo, lock (keeps the lane when you generate). The dice re-rolls just that lane.");
         for (int i = 0; i < 3; ++i)
             describe (layerBtns[(size_t) i], layerNames[i], i == 0 ? "Show and edit how hard each step hits." : (i == 1 ? "Show and edit the chance (5-100%) that each step plays. Dimmed steps are less likely." : "Show and edit how many fast repeats each step is split into (1-4)."));
+        describe (schoolBtn, "Beat school", "Opens the genre beat school: footwork, amapiano, dembow, Dilla swing, baile funk and phonk patterns, each with four lessons that build the groove lane by lane.");
+        describe (genreBtns, "Genre", "Writes patterns for this genre instead of the Style templates. Off goes back to the Style buttons.");
+        describe (lessonBtns, "Lesson step", "Lessons 1-4 add lanes one at a time (kick, then snare and clap, then hats, then everything). Full groove plays all lanes.");
+        describe (setupBtn, "Set up this groove", "Applies the genre's swing, step rate, density and per-lane push/pull (for example a late snare for Dilla swing), then generates a new pattern.");
         describe (slotBtns, "Pattern slot", "Two pattern slots, A and B. The grid edits the selected slot. Use Morph to blend between them while playing.");
         describe (copyBtn, "Copy to other slot", "Copy the pattern in the current slot into the other slot.");
         describe (swapBtn, "Swap A/B", "Swap the contents of slots A and B.");
@@ -407,16 +414,56 @@ private:
         swapBtn.setButtonText ("Swap");
         copyBtn.onClick = [this] { proc.actionCopy (proc.currentSlot(), 1 - proc.currentSlot()); };
         swapBtn.onClick = [this] { proc.actionSwap(); };
-        addAll (secGrid, { &layerBtns[0], &layerBtns[1], &layerBtns[2], &slotBtns, &copyBtn, &swapBtn, &grid });
+        addAll (secGrid, { &layerBtns[0], &layerBtns[1], &layerBtns[2], &slotBtns, &copyBtn, &swapBtn, &schoolBtn, &grid });
         secGrid.layout = [this] (Rectangle<int> r)
         {
             auto top = r.removeFromTop (26);
             for (auto& b : layerBtns) b.setBounds (top.removeFromLeft (84).reduced (2, 1));
             swapBtn.setBounds (top.removeFromRight (56).reduced (2, 1));
+            schoolBtn.setBounds (top.removeFromLeft (90).reduced (2, 1));
             copyBtn.setBounds (top.removeFromRight (100).reduced (2, 1));
             slotBtns.setBounds (top.removeFromRight (150).reduced (2, 1));
             r.removeFromTop (2);
             grid.setBounds (r);
+        };
+
+        // ---- beat school (overlay over the pattern grid) ----
+        schoolBtn.setButtonText ("School");
+        schoolBtn.setClickingTogglesState (true);
+        schoolBtn.setColour (TextButton::buttonOnColourId, pal::pink);
+        schoolBtn.setColour (TextButton::textColourOnId, pal::bg);
+        schoolBtn.onClick = [this] { secSchool.setVisible (schoolBtn.getToggleState()); updateSchool(); };
+        closeSchoolBtn.setButtonText ("Back to pattern");
+        closeSchoolBtn.onClick = [this] { schoolBtn.setToggleState (false, dontSendNotification); secSchool.setVisible (false); };
+        setupBtn.setButtonText ("Set up this groove");
+        setupBtn.onClick = [this] { proc.actionApplyGenreSetup(); };
+        auto styleLabel = [] (Label& l, float h, bool bold, Colour c)
+        {
+            l.setFont (uiFont (h, bold));
+            l.setColour (Label::textColourId, c);
+            l.setJustificationType (Justification::topLeft);
+            l.setMinimumHorizontalScale (1.f);
+            l.setInterceptsMouseClicks (false, false);
+        };
+        styleLabel (lessonTitle, 17.f, true, pal::teal);
+        styleLabel (lessonBody, 14.f, false, pal::text);
+        styleLabel (lessonMeta, 12.5f, false, pal::dim);
+        addAll (secSchool, { &genreBtns, &lessonBtns, &lessonTitle, &lessonBody, &lessonMeta, &setupBtn, &closeSchoolBtn });
+        secSchool.setVisible (false);
+        secSchool.layout = [this] (Rectangle<int> r)
+        {
+            genreBtns.setBounds (r.removeFromTop (30));
+            r.removeFromTop (8);
+            lessonBtns.setBounds (r.removeFromTop (28));
+            r.removeFromTop (12);
+            lessonTitle.setBounds (r.removeFromTop (24));
+            r.removeFromTop (4);
+            auto bottom = r.removeFromBottom (28);
+            setupBtn.setBounds (bottom.removeFromLeft (170));
+            closeSchoolBtn.setBounds (bottom.removeFromRight (150));
+            r.removeFromBottom (6);
+            lessonMeta.setBounds (r.removeFromBottom (36));
+            lessonBody.setBounds (r);
         };
 
         // ---- generator ----
@@ -559,6 +606,31 @@ private:
         }), true);
     }
 
+    void updateSchool()
+    {
+        const int g = jlimit (0, gl::kNumGenres, roundToInt (apvts.getRawParameterValue (ids::genre)->load()));
+        const int step = jlimit (0, gl::kNumLessons, roundToInt (apvts.getRawParameterValue (ids::lesson)->load()));
+        String title, body, meta;
+        if (g == 0)
+        {
+            title = "Pick a genre";
+            body = "Choose footwork, amapiano, dembow, Dilla swing, baile funk or phonk above. Groove Lab writes that genre's patterns instead of the garage styles, and each genre comes with four short lessons that build the groove one lane at a time.";
+            meta = "Lessons: pick Lesson 1 to hear only the kick, then step through to the full groove.";
+        }
+        else
+        {
+            const auto& su = gl::genreSetup (g);
+            const int n = step == 0 ? gl::kNumLessons - 1 : step - 1;
+            title = step == 0 ? String (gl::genreName (g)) + ": full groove" : String (gl::lessonTitle (g, n));
+            body = step == 0 ? String (gl::lessonText (g, gl::kNumLessons - 1)) : String (gl::lessonText (g, n));
+            meta = "Typical tempo " + String (su.bpm) + " BPM, swing " + String (roundToInt (su.swing * 100.f)) + "%. Set up this groove applies the swing, step rate and lane push/pull, then generates.";
+        }
+        lessonTitle.setText (title, dontSendNotification);
+        lessonBody.setText (body, dontSendNotification);
+        lessonMeta.setText (meta, dontSendNotification);
+        setupBtn.setEnabled (g > 0);
+    }
+
     void switchSlot (int target)
     {
         if (proc.presets.currentSlot == target) return;
@@ -588,6 +660,7 @@ private:
         const int mode = roundToInt (apvts.getRawParameterValue (ids::mode)->load());
         secGen.setAlpha (mode == 1 ? 0.45f : 1.f);
         secHum.setAlpha (mode == 0 ? 0.45f : 1.f);
+        if (secSchool.isVisible()) updateSchool();
         copyBtn.setButtonText (proc.currentSlot() == 0 ? "Copy A to B" : "Copy B to A");
         if (force || bankSeen != proc.bankVersion.load())
         {
@@ -617,7 +690,9 @@ private:
     StepGridView grid;
     ChoiceButtons modeBtns;
     ParamToggle audition, liveTgl;
-    ChoiceButtons slotBtns, styleBtns;
+    ChoiceButtons slotBtns, styleBtns, genreBtns, lessonBtns;
+    Label lessonTitle, lessonBody, lessonMeta;
+    TextButton schoolBtn, setupBtn, closeSchoolBtn;
     Knob density, variation, seed, steps, swing, morph;
     ChoiceCombo rateCombo, gridCombo;
     ParamToggle probTgl, rerollTgl;
@@ -630,7 +705,7 @@ private:
     Knob outChannel, synthVol, exportBars;
     DragPad dragPad;
     std::array<std::unique_ptr<LaneStrip>, gl::kLanes> strips;
-    Section secGrid, secGen, secHum, secLane, secOut;
+    Section secGrid, secSchool, secGen, secHum, secLane, secOut;
     Caption capRate, capGrid, capHGrid, capHGhost, capDice, capKit;
     TextButton layerBtns[3], copyBtn, swapBtn, genBtn, mutateBtn, clearBtn;
     TextButton prevBtn, presetBtn, nextBtn, saveBtn, slotA, slotB, undoBtn, redoBtn, hintClose;

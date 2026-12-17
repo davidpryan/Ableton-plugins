@@ -45,6 +45,7 @@ public:
     void commitBank(const gl::Bank&);               // undoable; writes the state property
     int  currentSlot() const;
     void actionGenerate(int slot, bool reseed);     // style templates -> pattern (unlocked lanes only)
+    void actionApplyGenreSetup();                   // beat school: swing, steps, lane push/pull for the chosen genre, then generate
     void actionMutate(int slot);
     void actionClear(int slot);
     void actionRandomizeLane(int slot, int lane);
@@ -110,7 +111,7 @@ private:
     struct Ptrs {
         std::atomic<float> *mode, *style, *density, *variation, *swing, *hSwing, *morph, *steps, *seed, *rate, *swingGrid,
             *genProb, *reroll, *slot, *audition, *live, *randMode, *outChannel, *midiOut, *exportBars, *synthOn, *synthVol,
-            *kit, *hGrid, *hQuant, *hSpread, *hVelSpread, *hVelGroove, *hGhost, *hGhostVel, *hGhostPos, *hLatency, *humGen;
+            *kit, *hGrid, *hQuant, *hSpread, *hVelSpread, *hVelGroove, *hGhost, *hGhostVel, *hGhostPos, *hLatency, *humGen, *genre, *lesson;
         std::array<LanePtrs, gl::kLanes> lane;
     } P {};
     bool prevMidiOut = true;

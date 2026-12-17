@@ -91,6 +91,21 @@ int main() {
         // MIDI export
         auto f = b.createMidiExportFile(); CHECK(f.existsAsFile() && f.getSize() > 40);
     }
+    {   // beat school: genre + lesson step drive the generator, setup applies swing and lane push/pull
+        GrooveLabProcessor a;
+        setParam(a, ids::genre, 4); setParam(a, ids::lesson, 1);
+        a.actionGenerate(0, false);
+        CHECK(gl::countHits(a.getBank().p[0], 0) >= 2);
+        for (int l = 1; l < gl::kLanes; ++l) CHECK(gl::countHits(a.getBank().p[0], l) == 0);
+        setParam(a, ids::lesson, 0);
+        a.actionApplyGenreSetup();
+        CHECK(juce::approximatelyEqual(a.apvts.getRawParameterValue(ids::swing)->load(), gl::genreSetup(4).swing));
+        CHECK(a.apvts.getRawParameterValue("l1Shift")->load() > 0.1f);
+        CHECK(gl::countHits(a.getBank().p[0], 1) >= 1);
+        juce::MemoryBlock mb; a.getStateInformation(mb);
+        GrooveLabProcessor b; b.setStateInformation(mb.getData(), (int) mb.getSize());
+        CHECK(juce::roundToInt(b.apvts.getRawParameterValue(ids::genre)->load()) == 4);
+    }
     if (const char* out = std::getenv("GL_SNAPSHOT")) {   // optional: render the editor to a PNG
         GrooveLabProcessor p;
         p.setPlayConfigDetails(0, 2, sr, bs);

@@ -5,7 +5,7 @@ MIDI effects, so Hat Roller is built as an **instrument** plug-in that **outputs
 has a built-in preview hi-hat synth so you can hear what it sends. You can also drag the generated pattern out as a `.mid` clip.
 
 ## Install
-1. Run `HatRoller-1.0.0-Setup.exe` (installs `Hat Roller.vst3` into `C:\Program Files\Common Files\VST3`),
+1. Run `HatRoller-1.1.0-Setup.exe` (installs `Hat Roller.vst3` into `C:\Program Files\Common Files\VST3`),
    or copy the `Hat Roller.vst3` folder there by hand.
 2. In Live: Preferences > Plug-ins > enable "Use VST3 Plug-in System Folders", then Rescan.
 3. Find it under Plug-ins > Instruments.
@@ -21,6 +21,13 @@ has a built-in preview hi-hat synth so you can hear what it sends. You can also 
 (length from Export Bars, note from Base Note, tempo from the host).
 
 If the host transport is stopped Hat Roller runs on an internal clock (last host tempo, default 120 BPM), so held notes can be previewed.
+
+## Beat school (1.1)
+The **School** button in the top bar opens the genre hat lessons: footwork (160 BPM), amapiano (112), dembow (95),
+Dilla swing (90), baile funk (130) and phonk (135). Each genre has four lessons that build its hat groove up from
+the beat, to 8ths, to 16th ghosts, to the finished pattern with its swing, accent and humanize settings. Every step
+loads into the roller as a Custom pattern, so you can hear it straight away. 10 new "Beat School" presets hold the
+finished grooves. Pair it with the matching genre in Groove Lab. No parameters were added or renamed, so 1.0 sessions load unchanged.
 
 ## Parameters
 Pattern, Rate, Feel, Cycle, Velocity Start/End, Swing, Gate (the most important eight come first), Ratchet Count, Gate Ramp,
