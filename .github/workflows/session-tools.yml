@@ -1,0 +1,48 @@
+name: Session Tools
+
+on:
+  push:
+    paths: ['tools/session-tools/**', '.github/workflows/session-tools.yml']
+  pull_request:
+    paths: ['tools/session-tools/**', '.github/workflows/session-tools.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/session-tools
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      # Real sets saved by Live 9 and 10, taken from published npm packages' test
+      # folders at test time (not redistributed here).
+      - name: Fetch real Live sets
+        run: |
+          mkdir -p "$RUNNER_TEMP/pkgs" "$RUNNER_TEMP/sets"
+          cd "$RUNNER_TEMP/pkgs"
+          npm pack ableton@0.0.8 ableton-parser@1.1.0
+          for f in *.tgz; do mkdir -p "${f%.tgz}"; tar xzf "$f" -C "${f%.tgz}"; done
+          i=0; find . -name '*.als' | while read -r f; do i=$((i+1)); cp "$f" "$RUNNER_TEMP/sets/set$i.als"; done
+          ls -la "$RUNNER_TEMP/sets"
+      - name: Test
+        run: REAL_SETS_DIR="$RUNNER_TEMP/sets" npm test
+      - name: Build the page
+        run: node build.js
+      - name: Check the built page is current
+        run: git diff --exit-code dist/session-tools.html
+      - name: Try the command line
+        run: |
+          node -e "require('zlib');require('fs').writeFileSync('/tmp/set.als', require('zlib').gzipSync(require('./test/fixture.js').build()))"
+          node cli.js report /tmp/set.als
+          node cli.js organise /tmp/set.als
+          node cli.js template /tmp/set.als --recipe band --out /tmp/band.als
+          node cli.js report /tmp/band.als
+      - uses: actions/upload-artifact@v4
+        with:
+          name: session-tools
+          path: tools/session-tools/dist/session-tools.html
