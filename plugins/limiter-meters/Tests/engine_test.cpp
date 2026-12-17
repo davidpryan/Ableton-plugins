@@ -345,10 +345,31 @@ static void testMixCheck()
     CHECK (lm::targets().size() == 12, "targets");
 }
 
+static void testStreamPreview()
+{
+    const auto& pl = lm::streamPlatforms();
+    CHECK (pl.size() == 7, "platforms");
+    // loud master (-9 LUFS, -0.3 dBTP): turned down everywhere that normalises
+    for (size_t i = 0; i < 6; ++i)
+    {
+        auto r = lm::streamPreview (pl[i], -9.f, -0.3f);
+        CHECK (r.valid && std::fabs (r.gainDb - (pl[i].lufs + 9.f)) < 1e-4f, "%s loud gain %.2f", pl[i].name, r.gainDb);
+        CHECK (std::fabs (r.lufsAfter - pl[i].lufs) < 1e-4f, "%s lufs after %.2f", pl[i].name, r.lufsAfter);
+        CHECK (r.tpAfter < -0.3f, "%s tp after", pl[i].name);
+    }
+    CHECK (lm::streamPreview (pl[6], -9.f, -0.3f).gainDb == 0.f, "SoundCloud leaves the master alone");
+    // quiet master (-20 LUFS, -10 dBTP): turned up by up/down services, left alone by down-only ones
+    { auto r = lm::streamPreview (pl[0], -20.f, -10.f); CHECK (std::fabs (r.gainDb - 6.f) < 1e-4f && ! r.peakLimited, "Spotify up %.2f", r.gainDb); }
+    { auto r = lm::streamPreview (pl[2], -20.f, -10.f); CHECK (r.gainDb == 0.f && std::fabs (r.lufsAfter + 20.f) < 1e-4f, "YouTube leaves quiet masters"); }
+    // quiet but peaky: turn-up stops at the platform's peak limit
+    { auto r = lm::streamPreview (pl[0], -20.f, -4.f); CHECK (r.peakLimited && std::fabs (r.gainDb - 3.f) < 1e-4f && std::fabs (r.tpAfter + 1.f) < 1e-4f, "peak limited %.2f / %.2f", r.gainDb, r.tpAfter); }
+    CHECK (! lm::streamPreview (pl[0], -120.f, -120.f).valid, "silence invalid");
+}
+
 int main()
 {
     testCeiling(); testIntersample(); testLatencyConstant(); testTransparentBelowCeiling(); testSteadyState(); testReleaseRecovers();
-    testRobust(); testModes(); testDither(); testLoudness(); testStereo(); testSpectrum(); testMixCheck();
+    testRobust(); testModes(); testDither(); testLoudness(); testStereo(); testSpectrum(); testMixCheck(); testStreamPreview();
     if (failures == 0) std::printf ("all tests passed\n");
     return failures == 0 ? 0 : 1;
 }

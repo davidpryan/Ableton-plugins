@@ -234,6 +234,88 @@ void PanelsView::paint (juce::Graphics& g)
     }
 }
 
+// ============================================================ streaming preview
+void StreamView::paint (juce::Graphics& g)
+{
+    const auto m = proc.measurements();
+    const auto& all = lm::streamPlatforms();
+    auto b = getLocalBounds().toFloat();
+    g.setColour (panel); g.fillRoundedRectangle (b, 8.f);
+    const bool have = m.seconds >= 3.0 && m.integrated > lm::kSilenceDb + 1.f;
+    g.setColour (text); g.setFont (font (14.f, true));
+    g.drawText ("Your master", 16, 10, 140, 20, juce::Justification::left);
+    g.setFont (font (14.f));
+    g.setColour (have ? teal : dim);
+    g.drawText (have ? juce::String (m.integrated, 1) + " LUFS integrated,  " + juce::String (m.truePeakDb, 1) + " dBTP true peak"
+                     : juce::String ("Play your track through the plug-in to measure it (a few seconds at least; the whole track is best)."),
+                140, 10, (int) b.getWidth() - 156, 20, juce::Justification::left);
+
+    const int x0 = 16, rowH = 42, top = 70;
+    const int cName = x0, cTarget = 190, cBar = 300, cAfter = 700, cTp = 830, cState = 920;
+    g.setColour (dim); g.setFont (font (11.f, true));
+    g.drawText ("SERVICE", cName, 44, 160, 16, juce::Justification::left);
+    g.drawText ("NORMALISES TO", cTarget, 44, 100, 16, juce::Justification::left);
+    g.drawText ("LEVEL CHANGE  (turned down  |  turned up)", cBar, 44, 380, 16, juce::Justification::left);
+    g.drawText ("PLAYS AT", cAfter, 44, 110, 16, juce::Justification::left);
+    g.drawText ("PEAK", cTp, 44, 80, 16, juce::Justification::left);
+    g.drawText ("RESULT", cState, 44, 90, 16, juce::Justification::left);
+    const int sel = proc.streamPlatformIndex();
+    for (int i = 0; i < (int) all.size(); ++i)
+    {
+        const auto& pf = all[(size_t) i];
+        const int y = top + i * rowH;
+        if (i == sel) { g.setColour (teal.withAlpha (0.18f)); g.fillRoundedRectangle (8.f, (float) y - 2, b.getWidth() - 16.f, (float) rowH - 4, 6.f); }
+        const auto r = lm::streamPreview (pf, m.integrated, m.truePeakDb);
+        g.setColour (text); g.setFont (font (15.f, true)); g.drawText (pf.name, cName, y, 170, 22, juce::Justification::left);
+        g.setColour (dim); g.setFont (font (11.f));
+        g.drawText (pf.mode == lm::NormMode::None ? juce::String ("no normalisation") : pf.mode == lm::NormMode::DownOnly ? juce::String ("turns down only") : juce::String ("turns up and down"), cName, y + 20, 170, 14, juce::Justification::left);
+        g.setColour (text); g.setFont (font (14.f));
+        g.drawText (pf.mode == lm::NormMode::None ? juce::String ("--") : juce::String (pf.lufs, 0) + " LUFS", cTarget, y, 100, 22, juce::Justification::left);
+        g.setColour (dim); g.setFont (font (11.f)); g.drawText (juce::String (pf.tp, 0) + " dBTP limit", cTarget, y + 20, 100, 14, juce::Justification::left);
+
+        // change bar: centre line = no change, range +-12 dB
+        const juce::Rectangle<float> bar ((float) cBar, (float) y + 6, 380.f, 14.f);
+        g.setColour (panel2); g.fillRoundedRectangle (bar, 3.f);
+        const float cx = bar.getCentreX();
+        g.setColour (line); g.drawVerticalLine ((int) cx, bar.getY() - 3, bar.getBottom() + 3);
+        if (r.valid)
+        {
+            const float w = juce::jlimit (-12.f, 12.f, r.gainDb) / 12.f * (bar.getWidth() * 0.5f);
+            const auto col = std::fabs (r.gainDb) < 0.05f ? dim : (r.gainDb < 0.f ? amber : teal);
+            g.setColour (col.withAlpha (0.85f));
+            g.fillRect (juce::Rectangle<float> (w < 0 ? cx + w : cx, bar.getY() + 2, std::fabs (w), bar.getHeight() - 4));
+            g.setColour (text); g.setFont (font (13.f, true));
+            g.drawText ((r.gainDb > 0.f ? "+" : "") + juce::String (r.gainDb, 1) + " dB", cBar, y + 22, 380, 16, juce::Justification::centred);
+        }
+        g.setColour (text); g.setFont (font (14.f));
+        g.drawText (r.valid ? juce::String (r.lufsAfter, 1) + " LUFS" : juce::String ("--"), cAfter, y, 120, 22, juce::Justification::left);
+        g.drawText (r.valid && r.tpAfter > lm::kSilenceDb + 1.f ? juce::String (r.tpAfter, 1) + " dBTP" : juce::String ("--"), cTp, y, 90, 22, juce::Justification::left);
+        juce::String state; juce::Colour sc = dim;
+        if (r.valid)
+        {
+            if (pf.mode == lm::NormMode::None) { state = "unchanged"; }
+            else if (r.peakLimited) { state = "peak-limited"; sc = amber; }
+            else if (r.gainDb < -0.05f) { state = "turned down"; sc = amber; }
+            else if (r.gainDb > 0.05f) { state = "turned up"; sc = teal; }
+            else { state = "on target"; sc = teal; }
+        }
+        g.setColour (sc); g.setFont (font (12.f, true)); g.drawText (state, cState, y, 96, 22, juce::Justification::left);
+    }
+    // advice
+    if (have)
+    {
+        const auto r = lm::streamPreview (all[(size_t) sel], m.integrated, m.truePeakDb);
+        juce::String tip;
+        if (all[(size_t) sel].mode == lm::NormMode::None) tip = "This service plays your master as it is, so you can master as loud as taste allows.";
+        else if (r.gainDb < -0.05f) tip = "Turned down " + juce::String (-r.gainDb, 1) + " dB: the extra loudness above " + juce::String (all[(size_t) sel].lufs, 0) + " LUFS buys nothing here, and the limiting that made it loud stays. Lower the Gain by about " + juce::String (-r.gainDb, 1) + " dB for more punch at the same playback level.";
+        else if (r.peakLimited) tip = "Too peaky to be turned up fully. Less peak-to-loudness ratio (more limiting) would let this service play it louder.";
+        else if (r.gainDb > 0.05f) tip = "Turned up " + juce::String (r.gainDb, 1) + " dB. Fine for dynamic music; raise the Gain only if you want it louder on services that do not normalise.";
+        else tip = "Right on this service's target. Playback level will not change.";
+        g.setColour (text.withAlpha (0.88f)); g.setFont (font (12.f));
+        g.drawFittedText (tip, juce::Rectangle<int> (16, top + (int) all.size() * rowH + 4, (int) b.getWidth() - 32, 28), juce::Justification::topLeft, 2, 1.f);
+    }
+}
+
 // ============================================================ loudness history
 void LoudHistoryView::paint (juce::Graphics& g)
 {
@@ -392,7 +474,7 @@ void LoudStrip::paint (juce::Graphics& g)
 
 // ============================================================ editor
 LimiterMetersEditor::LimiterMetersEditor (LimiterMetersProcessor& p)
-    : AudioProcessorEditor (&p), proc (p), history (p), levels (p), panels (p), loudHist (p), gonio (p), spectrum (p), strip (p)
+    : AudioProcessorEditor (&p), proc (p), history (p), levels (p), panels (p), loudHist (p), gonio (p), spectrum (p), stream (p), strip (p)
 {
     setLookAndFeel (&laf);
     setSize (1040, 650);
@@ -400,9 +482,10 @@ LimiterMetersEditor::LimiterMetersEditor (LimiterMetersProcessor& p)
 
     addAndMakeVisible (history); addAndMakeVisible (levels);
     addAndMakeVisible (panels); addAndMakeVisible (loudHist); addAndMakeVisible (gonio); addAndMakeVisible (spectrum);
-    addAndMakeVisible (strip);
+    addAndMakeVisible (stream); addAndMakeVisible (strip);
     pageComps[0] = { &history, &levels };
     pageComps[1] = { &panels, &loudHist, &gonio, &spectrum };
+    pageComps[2] = { &stream };
 
     addKnob ("gain", "Gain", "Input gain into the limiter. Push it up to make the track louder; the limiter holds the Ceiling.", 0);
     addKnob ("ceiling", "Ceiling", "Maximum output level in dBTP (true peak). -1 dB is a safe choice for streaming.", 0);
@@ -424,22 +507,24 @@ LimiterMetersEditor::LimiterMetersEditor (LimiterMetersProcessor& p)
     addToggle (unity, unA, "unity", "Unity Gain: removes the loudness added by Gain so you can judge the limiter's sound without loudness bias.", 0);
     addToggle (delta, dlA, "delta", "Delta: listen to only what the limiter removes. Helps you hear pumping and distortion.", 0);
     addToggle (limiterOn, loA, "limiter", "Turn the limiting off and keep the meters running (a pure mix-check meter).", 0);
-    addToggle (bypass, byA, "bypass", "Bypass the plug-in. The latency is kept, so the track stays in time.", 2);
+    addToggle (bypass, byA, "bypass", "Bypass the plug-in. The latency is kept, so the track stays in time.", 9);
     addCombo (source, sourceA, "source", "Which signal the loudness, stereo and spectrum meters read: the limited Output or the unprocessed Input.", 0);
+    addCombo (streamPlat, streamPlatA, "streamplat", "Which service to audition. The preview plays your master at the level this service would play it.", 2);
+    addToggle (streamOn, streamOnA, "streampreview", "Preview the streaming level: turns the output up or down by the same amount the service would, after the meters. Play at least a few seconds first. Switch off before you bounce.", 2);
     addCombo (target, targetA, "target", "Loudness and peak targets for the mix-check panels: streaming services, broadcast standards, or your own values.", 1);
 
-    for (auto* c : std::initializer_list<juce::Label*> { &styleBlurb, &msNote, &ditherNote, &listenNote, &targetNote })
+    for (auto* c : std::initializer_list<juce::Label*> { &styleBlurb, &msNote, &ditherNote, &listenNote, &targetNote, &streamNote })
     {
         c->setFont (font (12.f)); c->setColour (juce::Label::textColourId, dim); c->setJustificationType (juce::Justification::topLeft);
         c->setMinimumHorizontalScale (1.f); addAndMakeVisible (*c);
     }
     pageComps[0].push_back (&styleBlurb); pageComps[0].push_back (&msNote); pageComps[0].push_back (&ditherNote); pageComps[0].push_back (&listenNote);
-    pageComps[1].push_back (&targetNote);
+    pageComps[1].push_back (&targetNote); pageComps[2].push_back (&streamNote);
     msNote.setText ("Limits mid and side separately, so loudness can go up without squeezing the stereo image. A guard limiter still holds the Ceiling.", juce::dontSendNotification);
     ditherNote.setText ("Dither only when you export to a lower bit depth. Noise shaping moves the noise away from the ear's most sensitive range.", juce::dontSendNotification);
     listenNote.setText ("Unity removes the Gain boost so you compare sound, not loudness. Delta lets you hear only what is removed. Limiter Off leaves just the meters.", juce::dontSendNotification);
 
-    for (auto* b : std::initializer_list<juce::TextButton*> { &tabLimiter, &tabMix })
+    for (auto* b : std::initializer_list<juce::TextButton*> { &tabLimiter, &tabMix, &tabStream })
     {
         b->setClickingTogglesState (true); b->setRadioGroupId (77); addAndMakeVisible (*b);
         b->setColour (juce::TextButton::buttonOnColourId, teal);
@@ -447,6 +532,8 @@ LimiterMetersEditor::LimiterMetersEditor (LimiterMetersProcessor& p)
     tabLimiter.setToggleState (true, juce::dontSendNotification);
     tabLimiter.onClick = [this] { showPage (0); };
     tabMix.onClick = [this] { showPage (1); };
+    tabStream.onClick = [this] { showPage (2); };
+    tabStream.setTooltip ("Streaming: what Spotify, Apple Music, YouTube and others do to your master, and a level-matched preview.");
     tabLimiter.setTooltip ("Limiter: gain, ceiling, style and level history.");
     tabMix.setTooltip ("Mix Check: pass/fail panels for true peak, loudness, dynamics, stereo field and low-end mono, with fix-it tips.");
 
@@ -508,7 +595,7 @@ void LimiterMetersEditor::addCombo (juce::ComboBox& c, std::unique_ptr<juce::Aud
     a = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, id, c);
     c.setTooltip (tip);
     addAndMakeVisible (c);
-    if (pg < 2) pageComps[pg].push_back (&c);
+    if (pg < 3) pageComps[pg].push_back (&c);
 }
 
 void LimiterMetersEditor::addToggle (juce::ToggleButton& t, std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>& a, const juce::String& id, const juce::String& tip, int pg)
@@ -516,7 +603,7 @@ void LimiterMetersEditor::addToggle (juce::ToggleButton& t, std::unique_ptr<juce
     a = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, id, t);
     t.setTooltip (tip);
     addAndMakeVisible (t);
-    if (pg < 2) pageComps[pg].push_back (&t);
+    if (pg < 3) pageComps[pg].push_back (&t);
 }
 
 LimiterMetersEditor::Knob* LimiterMetersEditor::find (const juce::String& id)
@@ -538,9 +625,10 @@ void LimiterMetersEditor::place (const juce::String& id, int x, int y)
 void LimiterMetersEditor::showPage (int pg)
 {
     page = pg;
-    for (int i = 0; i < 2; ++i) for (auto* c : pageComps[i]) c->setVisible (i == pg);
+    for (int i = 0; i < 3; ++i) for (auto* c : pageComps[i]) c->setVisible (i == pg);
     tabLimiter.setToggleState (pg == 0, juce::dontSendNotification);
     tabMix.setToggleState (pg == 1, juce::dontSendNotification);
+    tabStream.setToggleState (pg == 2, juce::dontSendNotification);
     repaint();
 }
 
@@ -602,6 +690,10 @@ void LimiterMetersEditor::paint (juce::Graphics& g)
         group ({ 270, 444, 300, 150 }, "Dither (export bit depth)");
         group ({ 578, 444, 450, 150 }, "Listen and meters");
     }
+    else if (page == 2)
+    {
+        group ({ 12, 464, 1016, 130 }, "Preview");
+    }
     else
     {
         group ({ 12, 440, 1016, 154 }, "Target and tools");
@@ -623,9 +715,9 @@ void LimiterMetersEditor::paint (juce::Graphics& g)
 
 void LimiterMetersEditor::resized()
 {
-    prev.setBounds (262, 12, 26, 28); presetBox.setBounds (292, 12, 230, 28); next.setBounds (526, 12, 26, 28); save.setBounds (556, 12, 52, 28);
-    abBtn.setBounds (620, 12, 30, 28); copyBtn.setBounds (654, 12, 44, 28); undoBtn.setBounds (706, 12, 48, 28); redoBtn.setBounds (758, 12, 48, 28);
-    tabLimiter.setBounds (822, 12, 70, 28); tabMix.setBounds (894, 12, 82, 28); bypass.setBounds (984, 12, 48, 28);
+    prev.setBounds (262, 12, 26, 28); presetBox.setBounds (292, 12, 190, 28); next.setBounds (486, 12, 26, 28); save.setBounds (516, 12, 48, 28);
+    abBtn.setBounds (572, 12, 30, 28); copyBtn.setBounds (606, 12, 44, 28); undoBtn.setBounds (654, 12, 46, 28); redoBtn.setBounds (704, 12, 46, 28);
+    tabLimiter.setBounds (762, 12, 62, 28); tabMix.setBounds (828, 12, 80, 28); tabStream.setBounds (912, 12, 76, 28); bypass.setBounds (990, 12, 48, 28);
     strip.setBounds (12, 600, 1016 - 220, 44);
     resetMeters.setBounds (1028 - 206, 606, 100, 32); applyTarget.setBounds (1028 - 100, 606, 100, 32);
 
@@ -641,6 +733,10 @@ void LimiterMetersEditor::resized()
     dither.setBounds (282, 470, 110, 26); shaping.setBounds (400, 470, 120, 26); ditherNote.setBounds (282, 502, 280, 80);
     unity.setBounds (590, 470, 100, 26); delta.setBounds (698, 470, 80, 26); limiterOn.setBounds (786, 470, 100, 26); source.setBounds (900, 470, 118, 26);
     listenNote.setBounds (590, 502, 430, 80);
+
+    // streaming page
+    stream.setBounds (12, 60, 1016, 396);
+    streamPlat.setBounds (24, 488, 200, 28); streamOn.setBounds (236, 488, 110, 28); streamNote.setBounds (24, 526, 980, 60);
 
     // mix check page
     panels.setBounds (12, 60, 1016, 196);
@@ -669,6 +765,12 @@ void LimiterMetersEditor::timerCallback()
         presetBox.setText (proc.currentPresetName, juce::dontSendNotification);
     }
     if (page == 0) { history.repaint(); }
+    else if (page == 2)
+    {
+        stream.repaint();
+        const auto& pf = lm::streamPlatforms()[(size_t) proc.streamPlatformIndex()];
+        streamNote.setText (juce::String (pf.name) + ": " + pf.note + "\nThe preview changes only what you hear, after the meters. Turn it off before you bounce. Set Meter Source to Output so the numbers match what is exported.", juce::dontSendNotification);
+    }
     else { panels.repaint(); loudHist.repaint(); gonio.repaint(); spectrum.repaint(); }
     strip.repaint();
 }

@@ -1,7 +1,7 @@
 ; Inno Setup script for Limiter and Meters (VST3, 64-bit only)
 ; Build the plugin first (Release), then compile this script with ISCC.
 #define MyAppName "Limiter and Meters"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Limiter and Meters"
 #ifndef VstSource
   #define VstSource "..\build\LimiterMeters_artefacts\Release\VST3\Limiter and Meters.vst3"

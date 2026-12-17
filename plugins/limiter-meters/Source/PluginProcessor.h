@@ -71,6 +71,7 @@ public:
     float targetLufs() const;
     float targetTp() const;
     float targetMaxLra() const;
+    int streamPlatformIndex() const;
     // set Ceiling to the target true peak and Gain so the integrated loudness lands on the target
     void applyTarget();
 
@@ -87,11 +88,12 @@ private:
     lm::LimiterChain chain;
     std::atomic<bool> chainResetRequest { false };   // set by the message thread (preset load), honoured on the audio thread
     struct RawParams { std::atomic<float> *gain, *ceiling, *lookahead, *attack, *release, *autorelease, *style, *oversample, *truepeak,
-                       *linkt, *linkr, *midside, *limiter, *unity, *delta, *dither, *dithershape, *bypass, *source; } rp {};
+                       *linkt, *linkr, *midside, *limiter, *unity, *delta, *dither, *dithershape, *bypass, *source, *streampreview, *streamplat; } rp {};
     lm::LoudnessMeter loud;
     lm::StereoMeter stereo;
     lm::Spectrum spectrum;
     double sr = 44100.0;
+    float streamGain = 1.f, streamCoef = 0.001f;   // streaming preview gain (linear) and its smoothing
 
     // history accumulation
     int colLen = 441, colCount = 0, loudCount = 0, loudLen = 44100;

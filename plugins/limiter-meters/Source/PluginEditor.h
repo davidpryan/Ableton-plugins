@@ -59,6 +59,16 @@ private:
     LimiterMetersProcessor& proc;
 };
 
+// Streaming normalisation preview: what each service does to the measured master.
+class StreamView : public juce::Component
+{
+public:
+    explicit StreamView (LimiterMetersProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override;
+private:
+    LimiterMetersProcessor& proc;
+};
+
 class LoudHistoryView : public juce::Component
 {
 public:
@@ -134,19 +144,20 @@ private:
     LoudHistoryView loudHist;
     GonioView gonio;
     SpectrumView spectrum;
+    StreamView stream;
     LoudStrip strip;
     std::vector<std::pair<juce::String, std::unique_ptr<Knob>>> knobs;
-    std::vector<juce::Component*> pageComps[2];
+    std::vector<juce::Component*> pageComps[3];
 
-    juce::ComboBox style, oversample, dither, shaping, source, target;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> styleA, osA, ditherA, shapingA, sourceA, targetA;
+    juce::ComboBox style, oversample, dither, shaping, source, target, streamPlat;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> styleA, osA, ditherA, shapingA, sourceA, targetA, streamPlatA;
     juce::ToggleButton truePeak { "True Peak" }, autoRel { "Auto Release" }, midSide { "Mid/Side" }, unity { "Unity Gain" },
-                       delta { "Delta" }, limiterOn { "Limiter On" }, bypass { "Bypass" };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> tpA, arA, msA, unA, dlA, loA, byA;
-    juce::TextButton tabLimiter { "Limiter" }, tabMix { "Mix Check" };
+                       delta { "Delta" }, limiterOn { "Limiter On" }, bypass { "Bypass" }, streamOn { "Preview on" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> tpA, arA, msA, unA, dlA, loA, byA, streamOnA;
+    juce::TextButton tabLimiter { "Limiter" }, tabMix { "Mix Check" }, tabStream { "Streaming" };
     juce::TextButton applyTarget { "Apply target" }, resetMeters { "Reset meters" };
     juce::ComboBox presetBox; juce::TextButton prev { "<" }, next { ">" }, save { "Save" }, abBtn { "A" }, copyBtn { "A>B" }, undoBtn { "Undo" }, redoBtn { "Redo" };
-    juce::Label styleBlurb, targetNote, msNote, ditherNote, listenNote;
+    juce::Label streamNote, styleBlurb, targetNote, msNote, ditherNote, listenNote;
     juce::TooltipWindow tips { this, 600 };
     int page = 0, lastPreset = -2;
     juce::String lastPresetName;
