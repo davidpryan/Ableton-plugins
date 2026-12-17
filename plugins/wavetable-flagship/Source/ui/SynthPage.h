@@ -104,6 +104,7 @@ private:
     std::vector<std::unique_ptr<ModKnob>> macroKnobs;
     std::vector<std::unique_ptr<SourceChip>> macroChips;
     std::vector<std::unique_ptr<juce::Label>> macroNames;
+    std::unique_ptr<juce::TextButton> growlButton;
     Caption perfCap { "PERFORMANCE", 9.5f, col::textFaint, juce::Justification::centredRight };
     int tab = 0;
     int seenMacroNames = -1;

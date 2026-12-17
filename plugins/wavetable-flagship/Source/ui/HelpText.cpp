@@ -282,6 +282,12 @@ juce::String forModSource (ModSource s)
         case (int) ModSource::Alternate:  return "Flips between -1 and +1 on every note.";
         case (int) ModSource::Expression: return "Expression pedal (MIDI CC11).";
         case (int) ModSource::Sustain:    return "Sustain pedal state.";
+        case (int) ModSource::Random2:    return "A second random value per note, independent of Random.";
+        case (int) ModSource::Random3:    return "A third random value per note, independent of the other two.";
+        case (int) ModSource::Lift:       return "How fast the key was released (release velocity). Controllers that do not send it give a steady half.";
+        case (int) ModSource::Gate:       return "1 while the key is held, 0 once it is released. Handy for switching things on only during the note.";
+        case (int) ModSource::VoiceAge:   return "Rises from 0 to 1 over four seconds after the note starts, then stays at 1. A free slow envelope.";
+        case (int) ModSource::Wander:     return "A smooth random drift shared by all voices, always moving. Good for slow, unpredictable movement.";
         default: return {};
     }
 }

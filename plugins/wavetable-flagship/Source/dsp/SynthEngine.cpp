@@ -50,6 +50,10 @@ void Voice::start (int n, float vel, int ch, float glideFromNote, bool glide, bo
     rng = seed * 747796405u + 2891336453u;
     auto rnd = [this] { rng = rng * 1664525u + 1013904223u; return (float) (rng >> 8) / 16777216.0f; };
     randomValue = rnd();
+    random2 = rnd();
+    random3 = rnd();
+    liftValue = 0.5f;
+    voiceAge = 0.0f;
     alternateValue = alt ? 1.0f : -1.0f;
     mpeBend = 0.0f;
 
@@ -109,10 +113,11 @@ void Voice::setTargetNote (int newNote, bool glide) noexcept
     }
 }
 
-void Voice::release() noexcept
+void Voice::release (float releaseVel) noexcept
 {
     if (! active || released) return;
     released = true;
+    liftValue = juce::jlimit (0.0f, 1.0f, releaseVel);
     for (auto& e : env) e.noteOff();
 }
 
@@ -228,6 +233,12 @@ void Voice::computeModulation (const BlockContext& ctx, float dt) noexcept
     sources[(size_t) ModSource::Note] = juce::jlimit (-1.0f, 1.0f, ((float) note - 60.0f) / 60.0f);
     sources[(size_t) ModSource::Random] = randomValue;
     sources[(size_t) ModSource::Alternate] = alternateValue;
+    voiceAge = juce::jmin (1.0f, voiceAge + dt * 0.25f);
+    sources[(size_t) ModSource::Random2] = random2;
+    sources[(size_t) ModSource::Random3] = random3;
+    sources[(size_t) ModSource::Lift] = released ? liftValue : 0.0f;
+    sources[(size_t) ModSource::Gate] = released ? 0.0f : 1.0f;
+    sources[(size_t) ModSource::VoiceAge] = voiceAge;
     sources[(size_t) ModSource::Slide] = juce::jmax (slide, ctx.globalSources[(int) ModSource::Slide]);
     sources[(size_t) ModSource::Aftertouch] = juce::jmax (pressure, ctx.globalSources[(int) ModSource::Aftertouch]);
     sources[0] = 0.0f;
@@ -592,14 +603,14 @@ void SynthEngine::noteOff (int note, int channel)
                 newestVoice->setTargetNote (prev, porta > 0.0005f);
                 lastNote = (float) prev;
             }
-            else newestVoice->release();
+            else newestVoice->release (releaseVelocity);
         }
         return;
     }
 
     for (auto& v : voices)
         if (v.isActive() && ! v.isReleased() && v.getNote() == note && (! mpe || v.getChannel() == channel))
-            v.release();
+            v.release (releaseVelocity);
 }
 
 void SynthEngine::handleMidi (const juce::MidiMessage& m, const BlockContext& ctx)
@@ -616,7 +627,11 @@ void SynthEngine::handleMidi (const juce::MidiMessage& m, const BlockContext& ct
             newestVoice->setPressure (channelPressure[(size_t) ch - 1]);
         }
     }
-    else if (m.isNoteOff()) noteOff (m.getNoteNumber(), ch);
+    else if (m.isNoteOff())
+    {
+        releaseVelocity = m.getVelocity() > 0 ? m.getFloatVelocity() : 0.5f;
+        noteOff (m.getNoteNumber(), ch);
+    }
     else if (m.isPitchWheel())
     {
         const float v = (float) (m.getPitchWheelValue() - 8192) / 8192.0f;
@@ -683,6 +698,16 @@ void SynthEngine::renderControlBlock (float* l, float* r, int n, BlockContext& c
     globalSources[(size_t) ModSource::Aftertouch] = aftertouch;
     globalSources[(size_t) ModSource::Expression] = expression;
     globalSources[(size_t) ModSource::Sustain] = sustainDown ? 1.0f : 0.0f;
+    // Wander: smooth random drift (about 0.5 Hz target changes), shared by every voice
+    wanderPhase += (double) n / sr * 0.5;
+    if (wanderPhase >= 1.0)
+    {
+        wanderPhase -= std::floor (wanderPhase);
+        wanderA = wanderB;
+        wanderRng = wanderRng * 1664525u + 1013904223u;
+        wanderB = (float) (wanderRng >> 8) / 8388608.0f - 1.0f;
+    }
+    globalSources[(size_t) ModSource::Wander] = wanderA + (wanderB - wanderA) * (0.5f - 0.5f * std::cos (juce::MathConstants<float>::pi * (float) wanderPhase));
     const float up = basePlain[(size_t) idx (PID::bendUp)], down = basePlain[(size_t) idx (PID::bendDown)];
     ctx.globalBend = pitchBendNorm >= 0.0f ? pitchBendNorm * up : pitchBendNorm * down;
 
@@ -715,6 +740,11 @@ void SynthEngine::renderControlBlock (float* l, float* r, int n, BlockContext& c
         src[(size_t) ModSource::Note] = voiceSrc[(size_t) ModSource::Note];
         src[(size_t) ModSource::Random] = voiceSrc[(size_t) ModSource::Random];
         src[(size_t) ModSource::Alternate] = voiceSrc[(size_t) ModSource::Alternate];
+        src[(size_t) ModSource::Random2] = voiceSrc[(size_t) ModSource::Random2];
+        src[(size_t) ModSource::Random3] = voiceSrc[(size_t) ModSource::Random3];
+        src[(size_t) ModSource::Lift] = voiceSrc[(size_t) ModSource::Lift];
+        src[(size_t) ModSource::Gate] = voiceSrc[(size_t) ModSource::Gate];
+        src[(size_t) ModSource::VoiceAge] = voiceSrc[(size_t) ModSource::VoiceAge];
     }
     for (int i = 0; i < kNumModSources; ++i) sourceDisplay[(size_t) i].store (src[(size_t) i], std::memory_order_relaxed);
 

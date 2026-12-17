@@ -15,6 +15,8 @@ enum class ModSource : int
     Lfo1, Lfo2, Lfo3, Lfo4, Lfo5, Lfo6, Lfo7, Lfo8,
     Macro1, Macro2, Macro3, Macro4, Macro5, Macro6, Macro7, Macro8,
     Velocity, Note, ModWheel, PitchBend, Aftertouch, Slide, Random, Alternate, Expression, Sustain,
+    // wave 2
+    Random2, Random3, Lift, Gate, VoiceAge, Wander,
     Count
 };
 

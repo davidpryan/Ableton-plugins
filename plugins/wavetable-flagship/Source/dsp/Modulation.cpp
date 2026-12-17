@@ -21,6 +21,12 @@ juce::String modSourceName (ModSource s)
         case ModSource::Alternate:  return "Alternate";
         case ModSource::Expression: return "Expression (CC11)";
         case ModSource::Sustain:    return "Sustain Pedal";
+        case ModSource::Random2:    return "Random 2 (per note)";
+        case ModSource::Random3:    return "Random 3 (per note)";
+        case ModSource::Lift:       return "Lift (release velocity)";
+        case ModSource::Gate:       return "Gate (key held)";
+        case ModSource::VoiceAge:   return "Voice Age (0 to 1 over 4 s)";
+        case ModSource::Wander:     return "Wander (smooth random drift)";
         default:                    return "None";
     }
 }
@@ -43,6 +49,12 @@ juce::String modSourceShortName (ModSource s)
         case ModSource::Alternate:  return "ALT";
         case ModSource::Expression: return "EXPR";
         case ModSource::Sustain:    return "SUS";
+        case ModSource::Random2:    return "RND2";
+        case ModSource::Random3:    return "RND3";
+        case ModSource::Lift:       return "LIFT";
+        case ModSource::Gate:       return "GATE";
+        case ModSource::VoiceAge:   return "AGE";
+        case ModSource::Wander:     return "DRFT";
         default:                    return "-";
     }
 }
@@ -58,13 +70,14 @@ juce::Colour modSourceColour (ModSource s)
 
 bool modSourceIsBipolarByNature (ModSource s)
 {
-    return s == ModSource::PitchBend || s == ModSource::Note || s == ModSource::Alternate;
+    return s == ModSource::PitchBend || s == ModSource::Note || s == ModSource::Alternate || s == ModSource::Wander;
 }
 
 bool modSourceIsPerVoice (ModSource s)
 {
     return (s >= ModSource::Env1 && s <= ModSource::Lfo8) || s == ModSource::Velocity || s == ModSource::Note
-        || s == ModSource::Random || s == ModSource::Alternate || s == ModSource::Slide || s == ModSource::Aftertouch;
+        || s == ModSource::Random || s == ModSource::Alternate || s == ModSource::Slide || s == ModSource::Aftertouch
+        || s == ModSource::Random2 || s == ModSource::Random3 || s == ModSource::Lift || s == ModSource::Gate || s == ModSource::VoiceAge;
 }
 
 //==============================================================================

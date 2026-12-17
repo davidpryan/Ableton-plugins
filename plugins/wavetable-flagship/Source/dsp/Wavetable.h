@@ -6,6 +6,7 @@
 #include <atomic>
 #include <memory>
 #include "SwapSlot.h"
+#include "SpectralWarp.h"
 
 namespace tessera
 {
@@ -38,6 +39,9 @@ public:
     {
         return data.data() + ((size_t) mip * (size_t) numFrames + (size_t) frame) * (size_t) kStride;
     }
+
+    /** Harmonic spectrum (harmonics 1..511) of a frame, used by the spectral warps. */
+    const spectral::Spectrum& getSpectrum (int frame) const noexcept { return spectra[(size_t) frame]; }
 
     /** The full-bandwidth frames, as supplied (after normalising). For drawing and export. */
     const std::vector<std::vector<float>>& getSourceFrames() const noexcept { return sourceFrames; }
@@ -72,6 +76,7 @@ private:
     int numFrames = 0;
     std::vector<float> data;
     std::vector<std::vector<float>> sourceFrames;
+    std::vector<spectral::Spectrum> spectra;
 };
 
 //==============================================================================

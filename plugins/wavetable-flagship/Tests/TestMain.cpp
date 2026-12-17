@@ -1,6 +1,8 @@
 // Offline test harness for Tessera: renders notes through the full processor without a host.
 #include "PluginProcessor.h"
 #include "dsp/DspUtil.h"
+#include "dsp/SpectralWarp.h"
+#include "presets/GrowlMacros.h"
 #include <iostream>
 
 using namespace tessera;
@@ -188,6 +190,131 @@ int main (int argc, char** argv)
         bool finite = true;
         for (int i = 0; i < 32; ++i) finite &= isFiniteSafe (b.getSample (0, i)) && isFiniteSafe (b.getSample (1, i));
         check (finite && std::abs (last) > 0.1f, "NaN input is scrubbed before the effects");
+    }
+
+
+    // 7. wave 2: spectral analysis/synthesis reproduces the wavetable, and each spectral warp behaves
+    {
+        auto table = FactoryTables::createByName ("Analog Saw");
+        check (table != nullptr, "factory table available for spectral tests");
+        if (table != nullptr)
+        {
+            // round trip: synthesise(analyse(frame)) matches the 1024-sample decimation of the source frame (band-limited saw)
+            spectral::Spectrum sp = table->getSpectrum (0);
+            std::array<float, spectral::kCycle + spectral::kGuard> cyc {};
+            spectral::synthesise (sp, 40, cyc.data());
+            const auto& src = table->getSourceFrames()[0];
+            // compare against a mip with 40 harmonics at the same phase: correlate with source frame
+            double dot = 0, a2 = 0, b2 = 0;
+            for (int i = 0; i < spectral::kCycle; ++i) { const double a = cyc[(size_t) i], b = src[(size_t) (i * 2)]; dot += a * b; a2 += a * a; b2 += b * b; }
+            const double corr = dot / std::sqrt (a2 * b2 + 1.0e-20);
+            check (corr > 0.97, "spectral round trip matches the wavetable frame (correlation " + juce::String (corr, 4) + ")");
+
+            // every spectral warp keeps its energy and produces finite output
+            bool allOk = true;
+            for (int m = (int) WarpMode::HarmStretch; m <= (int) WarpMode::SpecFold; ++m)
+                for (float a : { 0.0f, 0.3f, 1.0f })
+                {
+                    spectral::Spectrum w = table->getSpectrum (10);
+                    spectral::apply ((WarpMode) m, a, w);
+                    std::array<float, spectral::kCycle + spectral::kGuard> out {};
+                    spectral::synthesise (w, 200, out.data());
+                    float pk = 0;
+                    for (float v : out) { if (! (v == v)) allOk = false; pk = std::max (pk, std::abs (v)); }
+                    if (pk > 20.0f) allOk = false;
+                }
+            check (allOk, "all 10 spectral warps finite and bounded at amounts 0, 0.3, 1");
+        }
+    }
+
+    // 8. wave 2: spectral warps change the sound, stay finite on all three oscillators and under modulation
+    {
+        pm.loadInit();
+        auto base = render (p, 48000.0, 256, 1.0, 0.8, { 48, 60 });
+        const float baseRms = base.getRMSLevel (0, 4800, 24000);
+        int different = 0;
+        for (int m = (int) WarpMode::HarmStretch; m <= (int) WarpMode::SpecFold; ++m)
+        {
+            pm.loadInit();
+            p.setParameterPlain (PID::oscAWarpMode, (float) m);
+            p.setParameterPlain (PID::oscAWarpAmt, 0.7f);
+            p.setParameterPlain (PID::oscAWarp2Mode, (float) m);
+            p.setParameterPlain (PID::oscAWarp2Amt, 0.4f);
+            p.getModMatrix().addRoute (ModSource::Lfo1, PID::oscAWarpAmt, 0.5f);
+            p.getModMatrix().addRoute (ModSource::Wander, PID::oscAPos, 0.5f, true);
+            auto out = render (p, 48000.0, 256, 1.0, 0.8, { 48, 60 });
+            const bool fine = allFinite (out) && out.getMagnitude (0, out.getNumSamples()) > 0.005f && out.getMagnitude (0, out.getNumSamples()) < 6.0f;
+            check (fine, "spectral warp " + Choices::WarpModes[m] + " renders (peak " + juce::String (out.getMagnitude (0, out.getNumSamples()), 2) + ")");
+            double diff = 0;
+            for (int i = 4800; i < 24000; ++i) diff += std::abs (out.getSample (0, i) - base.getSample (0, i));
+            if (diff / 19200.0 > 0.01 * baseRms) ++different;
+        }
+        check (different == 10, "all 10 spectral warps audibly change the sound (" + juce::String (different) + " of 10)");
+
+        // block-size independence of the spectral path (rebuild cadence must not depend on host buffer size)
+        pm.loadInit();
+        p.setParameterPlain (PID::oscAWarpMode, (float) WarpMode::HarmShift);
+        p.setParameterPlain (PID::oscAWarpAmt, 0.5f);
+        auto o1 = render (p, 48000.0, 64, 0.5, 0.4, { 57 });
+        auto o2 = render (p, 48000.0, 1024, 0.5, 0.4, { 57 });
+        check (allFinite (o1) && allFinite (o2) && std::abs (o1.getRMSLevel (0, 4800, 14400) - o2.getRMSLevel (0, 4800, 14400)) < 0.05f * o1.getRMSLevel (0, 4800, 14400) + 1.0e-4f,
+               "spectral warp level does not depend on the block size");
+
+        // unison + 96 kHz + all three oscillators
+        pm.loadInit();
+        for (int o = 0; o < 3; ++o)
+        {
+            p.setParameterPlain (oscParam (o, PID::oscAOn), 1);
+            p.setParameterPlain (oscParam (o, PID::oscAVoices), 7);
+            p.setParameterPlain (oscParam (o, PID::oscAWarpMode), (float) (WarpMode::HarmStretch) + (float) o);
+            p.setParameterPlain (oscParam (o, PID::oscAWarpAmt), 0.6f);
+        }
+        double cpu = 0.0;
+        auto out = render (p, 96000.0, 333, 1.0, 0.8, { 36, 48, 60, 72, 84 }, &cpu);
+        check (allFinite (out), "spectral warps finite with unison on 3 oscillators at 96 kHz (cpu " + juce::String (cpu, 1) + "%)");
+    }
+
+    // 9. wave 2: new mod sources and growl macros
+    {
+        for (int s = (int) ModSource::Random2; s < kNumModSources; ++s)
+            check (modSourceName ((ModSource) s).isNotEmpty() && modSourceShortName ((ModSource) s) != "-",
+                   "mod source " + juce::String (s) + " has a name (" + modSourceName ((ModSource) s) + ")");
+        for (int s = (int) ModSource::Random2; s < kNumModSources; ++s)
+        {
+            pm.loadInit();
+            p.getModMatrix().addRoute ((ModSource) s, PID::flt1Cutoff, 0.5f);
+            p.setParameterPlain (PID::flt1On, 1);
+            p.setParameterPlain (PID::flt1Cutoff, 2000.0f);
+            auto out = render (p, 48000.0, 256, 1.0, 0.5, { 52 });
+            check (allFinite (out) && out.getMagnitude (0, out.getNumSamples()) > 0.01f, "route from " + modSourceName ((ModSource) s) + " renders");
+        }
+        // Gate and Age behave: gate opens a filter only while held
+        {
+            pm.loadInit();
+            p.setParameterPlain (PID::flt1On, 1);
+            p.setParameterPlain (PID::flt1Type, (float) FilterType::LP24);
+            p.setParameterPlain (PID::flt1Cutoff, 300.0f);
+            p.setParameterPlain (PID::env1Release, 1.5f);
+            p.getModMatrix().addRoute (ModSource::Gate, PID::flt1Cutoff, 0.6f);
+            auto out = render (p, 48000.0, 256, 1.5, 0.5, { 72 });
+            const float held = out.getRMSLevel (0, 12000, 9600), released = out.getRMSLevel (0, 36000, 9600);
+            check (allFinite (out) && held > released * 1.5f, "Gate source opens the filter only while the key is held (" + juce::String (held, 3) + " vs " + juce::String (released, 3) + ")");
+        }
+        for (int st = 0; st < growl::numStyles(); ++st)
+        {
+            pm.loadInit();
+            p.setParameterPlain (PID::oscAWarpMode, (float) growl::style (st).recommendedWarp);
+            p.setParameterPlain (PID::flt1On, 1);
+            p.setParameterPlain (PID::flt1Cutoff, 1500.0f);
+            int routes = 0;
+            growl::forEachRoute (st, 0, 0, [&] (PID d, float a) { p.getModMatrix().addRoute (ModSource::Macro1, d, a); ++routes; });
+            check (routes >= 4, juce::String ("growl style ") + growl::style (st).name + " has " + juce::String (routes) + " routes");
+            p.setParameterPlain (PID::macro1, 1.0f);
+            auto out = render (p, 48000.0, 256, 1.0, 0.7, { 36, 43 });
+            check (allFinite (out) && out.getMagnitude (0, out.getNumSamples()) > 0.01f && out.getMagnitude (0, out.getNumSamples()) < 8.0f,
+                   juce::String ("growl style ") + growl::style (st).name + " at full macro renders");
+        }
+        check (getFactoryPresets().size() >= 119, "wave 2 growl presets present (" + juce::String ((int) getFactoryPresets().size()) + " presets)");
     }
 
     std::cout << (failures == 0 ? "ALL TESTS PASSED" : juce::String (failures) + " FAILURE(S)") << std::endl;

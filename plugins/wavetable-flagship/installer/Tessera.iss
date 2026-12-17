@@ -1,7 +1,7 @@
 ; Inno Setup script for Tessera (VST3, 64-bit only)
 ; Build the plugin first (Release), then compile this script with ISCC.
 #define MyAppName "Tessera"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Hearth Audio"
 #ifndef VstSource
   #define VstSource "..\build\Tessera_artefacts\Release\VST3\Tessera.vst3"
