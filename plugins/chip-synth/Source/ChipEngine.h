@@ -208,7 +208,7 @@ private:
         bool gate = false, arp = false;
         float ph = 0, subPh = 0, nAcc = 0, nOut = 1.f, vibPhase = 0;
         uint16_t lfsr = 1;
-        long age = 0, slideAge = 0, order = 0;
+        int64_t age = 0, slideAge = 0, order = 0;
     };
 
     int voiceLimit() const { return p.voices == 0 ? 1 : p.voices == 1 ? 2 : p.voices == 2 ? 4 : 8; }
@@ -245,11 +245,11 @@ private:
         for (int k = 0; k < nv; ++k) if (voices[(size_t) k].stage == 0) { pick = k; break; }
         if (pick < 0)
         {   // steal: prefer releasing voices, then the oldest note
-            long best = 0x7fffffffffffffffL;
+            int64_t best = INT64_MAX;
             for (int k = 0; k < nv; ++k)
             {
                 const auto& v = voices[(size_t) k];
-                const long score = v.order + (v.stage == 4 ? 0 : 1000000000L);
+                const int64_t score = v.order + (v.stage == 4 ? 0 : (int64_t) 1000000000);
                 if (score < best) { best = score; pick = k; }
             }
             voices[(size_t) pick].stage = 0;
@@ -450,7 +450,7 @@ private:
     bool arpActive = false;
     float arpPhase = 0.f, pwmPhase = 0.f, bend = 0.f, mod = 0.f;
     float crushHold = 0, crushAcc = 0, toneState = 0, dcX = 0, dcY = 0, gainSmooth = 0.4f;
-    long orderCounter = 0;
+    int64_t orderCounter = 0;
     uint32_t rngState = 12345u;
 };
 } // namespace cs
