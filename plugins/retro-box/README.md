@@ -58,8 +58,33 @@ Tape-style processing.
 ### Simple view (VHS-style)
 - Switch **Simple View** on for five macro knobs layered on the same engine: **Lullaby** (slow wobble, softer highs), **Sleep** (darker and more compressed, like fading out), **Static** (tape hiss and crackle), **Crush** (bit and sample-rate crush), **Glow** (a soft bloom of dark reverb).
 
+### Deck page (1.1): cassette deck and vinyl cut
+Click **DECK** in the top bar to swap the six module panels for two new ones. Both are off until you switch on their power button, and when both are off the plug-in renders exactly as 1.0 did. Both sit after Magnetic and before the Glue stage, vinyl first, then cassette, with no added latency.
+
+![Deck page](docs/deck.png)
+
+**Cassette**
+- **Tape Type**: Ferric (dark, saturates early), Chrome, Metal (cleanest).
+- **Speed**: Normal or Half (duller, hissier, heavier low end).
+- **Record Level** drives tape saturation. **Bias** is correct at 50%: under-biased is bright and gritty, over-biased is dull and soft.
+- **Azimuth** skews the right channel by up to 0.5 ms and rolls off treble.
+- **Tape Hiss** is the deck's own hiss, set by tape type and speed.
+- **Wear** adds drifting treble loss and small level dips.
+- **Print-through** is a faint dark echo one tape layer (0.36 s) later.
+
+**Vinyl Cut**
+- **Speed**: 33, 45 or 78. 78 has less treble and more rumble.
+- **Cut Depth** drives an RIAA-style cutter: treble is boosted, overloaded, then restored, so loud highs and sibilants distort the way a hot cut does.
+- **Groove** moves the needle toward the inner groove: duller highs and more distortion.
+- **Mono Bass** sums everything below the set frequency to mono (0 is off).
+- **Rumble** is motor and bearing noise under 40 Hz.
+- **Warp** is a pitch sway once per turn of the disc (0.56 Hz at 33).
+- **Stylus Wear** dulls the highs and adds tracing distortion.
+
+The Magnitude macro scales Record Level, Hiss, Wear, Print-through, Cut Depth, Groove, Rumble, Warp and Stylus Wear with every other module. Twenty-one new presets sit in the **Cassette Deck** and **Vinyl Cut** categories.
+
 ### Presets and workflow
-- 50+ factory presets, grouped by category (Burial, Tape, Vinyl, Crush, Ambient, Utility and others).
+- 70+ factory presets, grouped by category (Burial, Tape, Vinyl, Crush, Ambient, Utility and others).
 - User presets saved as XML in `Documents\Retro Box\Presets`.
 - A/B compare with two full state slots.
 - Undo.

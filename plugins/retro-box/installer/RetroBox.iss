@@ -1,10 +1,10 @@
-; Retro Box 1.0.0 - Inno Setup 6 installer script
+; Retro Box 1.1.0 - Inno Setup 6 installer script
 ; Installs the 64-bit VST3 bundle only. Build the Release target first:
 ;   cmake --build build --config Release --target RetroBox_VST3
 ; Compile this script with the Inno Setup compiler (ISCC.exe) from the installer folder.
 
 #define MyAppName "Retro Box"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Retro Box"
 #define MyAppBundle "RetroBox.vst3"
 

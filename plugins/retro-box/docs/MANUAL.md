@@ -1,6 +1,6 @@
 # Retro Box User Manual
 
-Version 1.0.0
+Version 1.1.0
 
 Retro Box is a lo-fi effect for Ableton Live. This manual lists every control, its range and default, and what it does. Descriptions come from the plug-in's own tooltips.
 
@@ -143,3 +143,10 @@ Live's Configure mode and Push bind these first:
 - **User presets**: save the current state with a name and category. They are stored as XML in `Documents\Retro Box\Presets`.
 - **A/B**: two full state slots. Toggle between them to compare. Copy the live state into the other slot to start a variation from the current sound.
 - **Undo**: step back through recent parameter and preset changes.
+
+
+## Deck page: cassette deck and vinyl cut (1.1)
+
+Click **DECK** in the top bar to show the Cassette and Vinyl Cut panels in place of the six modules. Each has its own power button, off by default. With both off, Retro Box sounds exactly as it did in 1.0, and existing sessions, automation and presets load unchanged.
+
+Cassette: Tape Type (Ferric, Chrome, Metal), Speed (Normal, Half), Record Level, Bias, Azimuth, Tape Hiss, Wear, Print-through. Vinyl Cut: Speed (33, 45, 78), Cut Depth, Groove, Mono Bass, Rumble, Warp, Stylus Wear. See the README for what each does. Vinyl Cut is processed first, so a vinyl-to-cassette dub is just both switched on. Neither adds latency.

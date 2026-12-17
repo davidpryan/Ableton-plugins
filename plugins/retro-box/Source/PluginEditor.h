@@ -27,6 +27,7 @@ inline juce::String formatParam(const rb::ParamDef& d, double v)
     const juce::String unit(d.unit);
     if (juce::String(d.id) == "noiseLevel" && v <= (double) d.min + 0.05) return "Off";
     if (juce::String(d.id) == "digRate" && v >= 48000.0 - 1.0) return "Off";
+    if (juce::String(d.id) == "vinMonoBass" && v < 20.0) return "Off";
     if (juce::String(d.id) == "digRate" && v >= 10000.0) return juce::String(v / 1000.0, 1) + " kHz";
 
     int dec = 0;
@@ -240,10 +241,11 @@ private:
     juce::TextButton prevBtn { "<" }, nextBtn { ">" }, presetBtn { "Init" }, saveBtn { "Save" };
     juce::TextButton abBtn { "A" }, copyBtn { "A > B" }, undoBtn { "Undo" }, redoBtn { "Redo" };
     juce::ToggleButton viewBtn { "SIMPLE" };
+    juce::ToggleButton deckBtn { "DECK" };   // editor-only page switch (not a parameter): cassette and vinyl panels in place of the six modules
     std::unique_ptr<rb::ui::ButtonAttachment> viewAttachment;
 
     // full view
-    std::vector<std::unique_ptr<rb::ui::ModulePanel>> panels;
+    std::vector<std::unique_ptr<rb::ui::ModulePanel>> panels, deckPanels;
     std::unique_ptr<rb::ui::ParamKnob> kIn, kMagnitude, kFlux, kFluxRate, kMix, kOut;
     rb::ui::PeakMeter meterInFull, meterOutFull;
     rb::ui::ReelsGraphic reelsFull;

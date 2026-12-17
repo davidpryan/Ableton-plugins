@@ -92,5 +92,15 @@ Build tested: ______________________  Date: ______________  Tester: ____________
 ## 13. Sign-off
 
 - [ ] All sections above complete, or each open item is logged with an owner
-- [ ] Release notes and version number (1.0.0) checked
+- [ ] Release notes and version number (1.1.0) checked
 - [ ] Release artefact archived with its checksum
+
+
+## 1.1 deck models
+
+- [ ] Both Deck power buttons off: output is identical to 1.0 (the DSP harness plus an offline render against the 1.0 engine were bit-identical at release)
+- [ ] DECK page opens and closes without disturbing the other six modules; automation of every Cassette and Vinyl Cut parameter shows in Live
+- [ ] Switching either deck on and off during playback does not click
+- [ ] Cassette: Tape Type, Speed, Azimuth and Print-through audibly different on a drum loop; Hiss is silent at 0
+- [ ] Vinyl Cut: Mono Bass collapses a wide bass; Cut Depth bites on hi-hats and sibilants; Warp sways pitch once per turn
+- [ ] Reload a 1.0 set: parameters unchanged and both decks off

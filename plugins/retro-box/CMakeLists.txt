@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RetroBox VERSION 1.0.0 LANGUAGES C CXX)
+project(RetroBox VERSION 1.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -40,4 +40,17 @@ if(RB_BUILD_PLUGIN)
     target_link_libraries(RetroBox PRIVATE
         juce::juce_audio_utils juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+endif()
+
+option(RB_BUILD_SCREENSHOT "Build the editor screenshot tool" OFF)
+if(RB_BUILD_PLUGIN AND RB_BUILD_SCREENSHOT)
+    juce_add_console_app(RetroBoxScreenshot PRODUCT_NAME "RetroBoxScreenshot")
+    target_sources(RetroBoxScreenshot PRIVATE Tests/Screenshot.cpp
+        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/PresetManager.cpp Source/FactoryPresets.cpp)
+    target_include_directories(RetroBoxScreenshot PRIVATE Source)
+    target_compile_definitions(RetroBoxScreenshot PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
+        JucePlugin_Name="Retro Box" JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0
+        JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0 JucePlugin_VersionString="${PROJECT_VERSION}")
+    target_link_libraries(RetroBoxScreenshot PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra juce::juce_recommended_config_flags)
 endif()
