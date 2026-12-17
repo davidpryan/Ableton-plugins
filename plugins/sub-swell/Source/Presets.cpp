@@ -7,12 +7,30 @@ using V = std::vector<std::pair<juce::String, float>>;
 
 // Settings that presets never touch (routing and host-dependent items).
 bool isRouting(const juce::String& id) {
-    return id == ids::duckMidiCh || id == ids::duckMidiNote || id == ids::duckPreview || id == ids::bendRange;
+    return id == ids::duckMidiCh || id == ids::duckMidiNote || id == ids::duckPreview || id == ids::seqPreview || id == ids::bendRange;
 }
 
 // step switches ds0..ds15 from a bit mask
 V steps(unsigned mask, V v = {}) {
     for (int i = 0; i < 16; ++i) v.push_back({ juce::String(ids::stepPrefix) + juce::String(i), (mask >> i) & 1u ? 1.f : 0.f });
+    return v;
+}
+// Glide sequencer pattern from text: one token per step, '.' = rest, a number = semitones from the root,
+// '>' prefix = slide in from the previous note, '^' prefix = accent. Unlisted steps rest.
+V seqPat(const char* text, int grid, int len = 16, float slideMs = 180.f, float gate = 0.6f) {
+    V v { { ids::seqOn, 1.f }, { ids::seqGrid, (float) grid }, { ids::seqSteps, (float) len },
+          { ids::seqSlide, slideMs }, { ids::seqGate, gate } };
+    const auto toks = juce::StringArray::fromTokens(text, " ", "");
+    for (int i = 0; i < 16; ++i) {
+        juce::String t = i < toks.size() ? toks[i] : juce::String(".");
+        const bool rest = t == ".";
+        const bool slide = t.contains(">"), acc = t.contains("^");
+        t = t.removeCharacters(">^");
+        v.push_back({ juce::String(ids::seqOnPrefix) + juce::String(i), rest ? 0.f : 1.f });
+        v.push_back({ juce::String(ids::seqNotePrefix) + juce::String(i), rest ? 0.f : (float) t.getIntValue() });
+        v.push_back({ juce::String(ids::seqSlidePrefix) + juce::String(i), slide ? 1.f : 0.f });
+        v.push_back({ juce::String(ids::seqAccPrefix) + juce::String(i), acc ? 1.f : 0.f });
+    }
     return v;
 }
 V operator+(V a, const V& b) { a.insert(a.end(), b.begin(), b.end()); return a; }
@@ -95,6 +113,21 @@ const std::vector<PresetManager::Entry>& PresetManager::factory() {
         P("Duck", "MIDI Kick Sidechain", HELD + V { {DTRIG,2}, {DDEP,0.9f}, {DGRID,2}, {DLEN,1.0f}, {DSHAPE,0}, {DCH,10}, {DNOTE,-1} });
         P("Duck", "MIDI Tight Duck", HELD + V { {DTRIG,2}, {DDEP,0.8f}, {DGRID,2}, {DLEN,0.5f}, {DSHAPE,2}, {DCH,10}, {DNOTE,-1} });
         P("Duck", "808 MIDI Duck", V { {PUNCH,12}, {DEC,1600}, {HRM,0.2f}, {DTRIG,2}, {DDEP,0.7f}, {DGRID,2}, {DLEN,0.5f}, {DSHAPE,2}, {DCH,10}, {DNOTE,-1} });
+
+        // ---- Drill: the 808 glide sequencer (hold a key = the root; grid 0 1/32  1 1/16  2 1/8  3 1/16T  4 1/8T) ----
+        const V D808 = { {PUNCH,10}, {PT,50}, {DEC,1800}, {REL,220}, {HRM,0.25f}, {DT,1}, {DRV,0.2f}, {TONE,3500}, {CLK,0.1f}, {PC,0.4f} };
+        P("Drill", "Drill Slide Classic", D808 + seqPat("^0 . . 0 . . >12 . ^0 . . >-5 . . 0 .", 1));
+        P("Drill", "UK Drill Bounce", D808 + seqPat("^0 . 0 . . >7 . . ^0 . . 0 . >5 . .", 1, 16, 220.f));
+        P("Drill", "Long Slide Octave", D808 + seqPat("^0 . . . . . >12 . . . . . ^0 . >-12 .", 1, 16, 320.f, 0.9f));
+        P("Drill", "Chicago Drill Triplet", D808 + seqPat("^0 . 0 0 . 0 ^3 . 3 . 0 0 . . >-2 .", 3, 12, 140.f));
+        P("Drill", "Minor Crawl", D808 + seqPat("^0 . . >3 . . >5 . ^0 . . >-2 . . >-5 .", 2, 16, 260.f, 0.95f));
+        P("Drill", "Brooklyn Double Slide", D808 + seqPat("^0 . >7 >12 . . 0 . ^0 . >5 >3 . . 0 .", 1, 16, 170.f));
+        P("Drill", "Fast Skitter 1/32", D808 + seqPat("^0 0 . 0 >12 . . . ^0 . 0 0 >7 . >0 .", 0, 16, 90.f, 0.5f));
+        P("Drill", "Dark Octave Dive", D808 + seqPat("^0 . . . ^-12 . . . ^0 . . >12 . . >0 .", 2, 8, 240.f, 0.9f) + V { {WAVE,4}, {DRV,0.3f} });
+        P("Drill", "Distorted Glide Bass", V { {PUNCH,6}, {PT,40}, {DEC,2200}, {REL,200}, {DT,2}, {DRV,0.45f}, {HRM,0.35f}, {TONE,3000}, {WAVE,4} }
+                                             + seqPat("^0 . . 0 . . >7 . ^0 . . . >5 . >0 .", 1, 16, 200.f));
+        P("Drill", "Sparse Slide Loop", D808 + seqPat("^0 . . . . . . . . . . . >-5 . . .", 1, 16, 400.f, 0.95f));
+        P("Drill", "Sub Walk", HELD + V { {ATK,3} } + seqPat("^0 . . >3 . . . . ^5 . . >3 . . >0 .", 2, 16, 150.f, 0.9f));
         return A;
     }();
     return list;

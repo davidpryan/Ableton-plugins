@@ -1,6 +1,7 @@
 // Headless smoke test of the real processor (audio output, ducking, MIDI trigger, presets, state round trip).
 // Build with -DSS_PROCESSOR_TEST=ON.
 #include "PluginProcessor.h"
+#include "UI/PluginEditor.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -104,7 +105,7 @@ int main() {
         FakeHost host; p.setPlayHead(&host);
         p.prepareToPlay(sr, bs);
         juce::AudioBuffer<float> buf(2, bs);
-        CHECK(p.presets.getNumFactory() >= 40);
+        CHECK(p.presets.getNumFactory() >= 50);
         for (int i = 0; i < p.presets.getNumFactory(); ++i) {
             p.presets.loadIndex(i);
             p.engine.allNotesOff();
@@ -144,6 +145,39 @@ int main() {
         CHECK(std::abs(b.apvts.getRawParameterValue(ids::drive)->load() - 0.77f) < 1e-3f);
         b.presets.deleteUser("ci-test-preset");
     }
+    {   // glide sequencer through the real processor: root follows the key, pitches follow the pattern, slides land
+        SubSwellProcessor p;
+        p.setPlayConfigDetails(0, 2, sr, bs);
+        FakeHost host; p.setPlayHead(&host);
+        p.prepareToPlay(sr, bs);
+        setParam(p, ids::pitchAmt, 0); setParam(p, ids::sustain, 1); setParam(p, ids::decay, 4000); setParam(p, ids::tone, 18000);
+        setParam(p, ids::hpf, 5); setParam(p, ids::attack, 1);
+        setParam(p, ids::seqOn, 1); setParam(p, ids::seqGrid, 2); setParam(p, ids::seqSteps, 4);   // 1/8 steps = 0.25 s at 120 bpm
+        setParam(p, ids::seqGate, 0.9f); setParam(p, ids::seqSlide, 30);
+        for (int i = 0; i < 16; ++i) {
+            setParam(p, SubSwellProcessor::seqId(ids::seqOnPrefix, i).toRawUTF8(), i < 3 ? 1.f : 0.f);
+            setParam(p, SubSwellProcessor::seqId(ids::seqSlidePrefix, i).toRawUTF8(), i == 2 ? 1.f : 0.f);
+            setParam(p, SubSwellProcessor::seqId(ids::seqNotePrefix, i).toRawUTF8(), i == 1 ? 12.f : (i == 2 ? 7.f : 0.f));
+        }
+        juce::AudioBuffer<float> buf(2, bs);
+        std::vector<float> o;
+        for (int b = 0; b < 100; ++b) {     // 1 s = 4 steps
+            juce::MidiBuffer midi;
+            if (b == 0) midi.addEvent(juce::MidiMessage::noteOn(1, 33, (juce::uint8) 100), 0);
+            host.ppq = b * bs / sr * 2.0;
+            p.processBlock(buf, midi);
+            o.insert(o.end(), buf.getReadPointer(0), buf.getReadPointer(0) + bs);
+        }
+        auto fq = [&](int a, int z) {
+            int first = -1, last = -1, cnt = 0;
+            for (int i = a + 1; i < z; ++i) if (o[(size_t) i - 1] < 0.f && o[(size_t) i] >= 0.f) { if (first < 0) first = i; last = i; ++cnt; }
+            return cnt < 2 ? 0.0 : (cnt - 1) * sr / (double) (last - first);
+        };
+        CHECK(std::abs(fq(2000, 10000) - 55.0) < 1.5);                  // A1
+        CHECK(std::abs(fq(14000, 22000) - 110.0) < 3.0);                // +12
+        CHECK(std::abs(fq(31000, 34500) - 55.0 * std::pow(2.0, 7.0 / 12.0)) < 3.0);   // slid up a fifth
+        CHECK(p.lastMidiNote.load() == 33);
+    }
     {   // editor can be created and drawn at several sizes
         SubSwellProcessor p;
         p.setPlayConfigDetails(0, 2, sr, bs); p.prepareToPlay(sr, bs);
@@ -160,6 +194,19 @@ int main() {
                 f.deleteFile();
                 juce::FileOutputStream out(f);
                 if (out.openedOk()) juce::PNGImageFormat().writeImageToStream(img, out);
+            }
+            if (auto* seqPath = std::getenv("SS_SCREENSHOT_SEQ")) {   // optional: the glide sequencer page
+                p.presets.loadByName("Drill Slide Classic");
+                p.lastMidiNote.store(36);
+                if (auto* se = dynamic_cast<SubSwellEditor*>(ed.get())) se->showSeqPage(true);
+                juce::Image img2(juce::Image::ARGB, 1000, 640, true);
+                juce::Graphics g2(img2);
+                ed->paintEntireComponent(g2, false);
+                juce::File f(seqPath);
+                f.deleteFile();
+                juce::FileOutputStream out(f);
+                if (out.openedOk()) juce::PNGImageFormat().writeImageToStream(img2, out);
+                if (auto* se = dynamic_cast<SubSwellEditor*>(ed.get())) se->showSeqPage(false);
             }
             ed->setSize(750, 480);
         }

@@ -43,6 +43,19 @@ inline constexpr const char* duckMidiNote = "duckMidiNote";
 // step switches are "ds0" .. "ds15"
 inline constexpr const char* stepPrefix = "ds";
 
+// 808 glide sequencer (added in 1.1). Per-step ids are "sqo0".."sqo15" (on), "sqn0".. (note), "sqs0".. (slide), "sqa0".. (accent)
+inline constexpr const char* seqOn = "seqOn";
+inline constexpr const char* seqGrid = "seqGrid";
+inline constexpr const char* seqSteps = "seqSteps";
+inline constexpr const char* seqGate = "seqGate";
+inline constexpr const char* seqSlide = "seqSlide";
+inline constexpr const char* seqAccent = "seqAccent";
+inline constexpr const char* seqPreview = "seqPreview";
+inline constexpr const char* seqOnPrefix = "sqo";
+inline constexpr const char* seqNotePrefix = "sqn";
+inline constexpr const char* seqSlidePrefix = "sqs";
+inline constexpr const char* seqAccPrefix = "sqa";
+
 // state property holding the custom duck curve (9 space-separated numbers)
 inline constexpr const char* curveProp = "duckCurve";
 }

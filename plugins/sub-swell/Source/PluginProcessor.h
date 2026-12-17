@@ -50,6 +50,9 @@ public:
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     static juce::String stepId(int i) { return juce::String(ids::stepPrefix) + juce::String(i); }
+    static juce::String seqId(const char* prefix, int i) { return juce::String(prefix) + juce::String(i); }
+    static float seqGridBeats(int index);
+    static const char* seqGridName(int index);
     static float gridBeats(int index);
     static const char* gridName(int index);
 
@@ -61,6 +64,7 @@ private:
     float raw(const char* id) const { return apvts.getRawParameterValue(id)->load(); }
 
     std::array<std::atomic<float>*, 16> stepPtr {};
+    std::array<std::atomic<float>*, 16> sqOnPtr {}, sqNotePtr {}, sqSlidePtr {}, sqAccPtr {};
     std::array<std::atomic<float>, ss::kCurvePoints> custom {};
     std::array<float, ss::kCurvePoints> tablePts {};
     int tableShape = -1;

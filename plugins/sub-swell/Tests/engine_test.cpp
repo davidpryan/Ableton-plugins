@@ -192,12 +192,90 @@ static void testFuzz() {
         p.driveMix = R(0, 1); p.toneHz = R(20, 20000); p.hpHz = R(5, 200); p.levelDb = R(-24, 12); p.velLevel = R(0, 1); p.velPunch = R(0, 1);
         p.duckTrig = (int) (rng() % 3); p.duckDepth = R(0, 1); p.duckStepBeats = R(0.0625f, 2); p.duckSteps = 1 + (int) (rng() % 16);
         p.duckMask = (uint32_t) rng() & 0xFFFF; p.duckLen = R(0.1f, 4); p.duckAttackMs = R(0.1f, 50); p.duckFreeRun = rng() & 1;
+        p.seqOn = rng() & 1; p.seqStepBeats = R(0.03f, 1); p.seqSteps = 1 + (int) (rng() % 16); p.seqGate = R(0.05f, 1); p.seqSlideMs = R(0, 1000);
+        p.seqAccent = R(0, 1); p.seqNormal = R(0, 1); p.seqPreview = rng() & 1; p.seqOnMask = (uint32_t) rng() & 0xFFFF; p.seqSlideMask = (uint32_t) rng() & 0xFFFF;
+        p.seqAccMask = (uint32_t) rng() & 0xFFFF; for (auto& sn : p.seqNote) sn = (int8_t) (-24 + (int) (rng() % 49));
         e.setParams(p); e.setTransport(rng() & 1, R(0, 1000), R(40, 240));
         if (rng() % 3 == 0) e.noteOn(12 + (int) (rng() % 60), R(0, 1)); else if (rng() % 3 == 0) e.noteOff(12 + (int) (rng() % 60));
         if (rng() % 7 == 0) e.duckTrigger();
         e.setPitchBend(R(-1, 1));
         auto o = render(e, 1 + (int) (rng() % 2000), 1 + (int) (rng() % 512));
         for (float v : o) { CHECK(v == v && std::fabs(v) <= 1.0001f, "fuzz it %d value %g", it, v); if (!(v == v) || std::fabs(v) > 1.0001f) return; }
+    }
+}
+// render with the host transport advancing (120 bpm), as the plug-in does per block
+static std::vector<float> renderPlaying(ss::SubEngine& e, int n, double& ppq, double bpm = 120.0, int block = 256) {
+    std::vector<float> out((size_t) n);
+    for (int i = 0; i < n; i += block) {
+        const int len = std::min(block, n - i);
+        e.setTransport(true, ppq, bpm);
+        e.process(out.data() + i, len);
+        ppq += len * bpm / (60.0 * SR);
+    }
+    return out;
+}
+static ss::Params seqParams() {
+    ss::Params p = steady();
+    p.seqOn = true; p.seqStepBeats = 0.5f; p.seqSteps = 4; p.seqGate = 0.9f; p.seqSlideMs = 40.f;
+    p.seqOnMask = 0x7; p.seqSlideMask = 0x4; p.seqAccMask = 0x1;
+    p.seqNote[0] = 0; p.seqNote[1] = 12; p.seqNote[2] = 7; p.seqNote[3] = 0;
+    return p;
+}
+static void testSeq() {
+    {   // pitches follow the pattern, slides land on target, rests go quiet, pattern loops
+        ss::SubEngine e; ss::Params p = seqParams(); e.prepare(SR); e.setParams(p);
+        e.noteOn(33, 1.f);
+        double ppq = 0.0;
+        auto o = renderPlaying(e, 96000, ppq);
+        CHECK(std::fabs(freqOf(o, 2000, 10000) - midiToHz(33)) < 1.0, "step 0 root %.2f", freqOf(o, 2000, 10000));
+        CHECK(std::fabs(freqOf(o, 14000, 22000) - midiToHz(45)) < 2.0, "step 1 octave %.2f", freqOf(o, 14000, 22000));
+        CHECK(std::fabs(freqOf(o, 31000, 34500) - midiToHz(40)) < 2.0, "step 2 slide target %.2f", freqOf(o, 31000, 34500));
+        CHECK(rms(o, 42000, 47500) < 0.01f, "rest is silent %.4f", rms(o, 42000, 47500));
+        CHECK(std::fabs(freqOf(o, 50000, 58000) - midiToHz(33)) < 1.0, "loops back to step 0");
+        CHECK(e.seqPlayStep.load() >= -1 && e.seqPlayStep.load() < 4, "play step in range");
+        // the slide is continuous: no gap in the signal between step 1 and step 2
+        CHECK(rms(o, 23500, 24500) > 0.3f, "tied slide keeps ringing %.3f", rms(o, 23500, 24500));
+    }
+    {   // a slide glides in across a rest: the note is held through the rest, then slides to the target
+        ss::SubEngine e; ss::Params p = seqParams(); e.prepare(SR);
+        p.seqGate = 0.3f; p.seqSlideMs = 10.f; p.seqSteps = 4; p.seqOnMask = 0x5; p.seqSlideMask = 0x4;
+        p.seqNote[0] = 0; p.seqNote[2] = 7; e.setParams(p);
+        e.noteOn(33, 1.f);
+        double ppq = 0.0;
+        auto o = renderPlaying(e, 60000, ppq);
+        CHECK(rms(o, 15000, 23000) > 0.3f, "held through the rest %.3f", rms(o, 15000, 23000));
+        CHECK(std::fabs(freqOf(o, 25500, 27500) - midiToHz(40)) < 3.0, "slid across the rest %.2f", freqOf(o, 25500, 27500));
+        CHECK(rms(o, 33000, 36000) < 0.01f, "released after the slide note's gate");
+    }
+    {   // the key sets the root: an octave up plays an octave up; no key = silence; key up stops
+        ss::SubEngine e; ss::Params p = seqParams(); e.prepare(SR); e.setParams(p);
+        double ppq = 0.0;
+        auto o = renderPlaying(e, 12000, ppq);
+        CHECK(rms(o, 0, 12000) < 1e-4f, "no key, no sound");
+        e.noteOn(45, 1.f);
+        ppq = 2.0;                                              // jump to a step boundary
+        o = renderPlaying(e, 12000, ppq);
+        CHECK(std::fabs(freqOf(o, 2000, 10000) - midiToHz(45)) < 2.0, "root follows key");
+        e.noteOff(45);
+        o = renderPlaying(e, 24000, ppq);
+        CHECK(rms(o, 12000, 24000) < 0.01f, "key up silences the sequencer");
+    }
+    {   // stopped host: silent unless preview is on, then it runs by itself
+        ss::SubEngine e; ss::Params p = seqParams(); e.prepare(SR); e.setParams(p);
+        e.noteOn(33, 1.f);
+        e.setTransport(false, 0.0, 120.0);
+        auto o = render(e, 12000);
+        CHECK(rms(o, 0, 12000) < 1e-4f, "stopped, no preview");
+        p.seqPreview = true; e.setParams(p);
+        o = render(e, 24000);
+        CHECK(rms(o, 2000, 10000) > 0.2f, "preview runs while stopped");
+    }
+    {   // bit-identical to plain playing when the sequencer is off
+        ss::Params p = steady(); p.click = 0.3f;
+        ss::SubEngine a, b; a.prepare(SR); b.prepare(SR); a.setParams(p);
+        p.seqNote[1] = 5; p.seqOnMask = 0xFF; b.setParams(p);        // pattern data present but seqOn = false
+        a.noteOn(30, 0.8f); b.noteOn(30, 0.8f);
+        CHECK(render(a, 9000) == render(b, 9000), "seq off leaves the voice untouched");
     }
 }
 static void testDeterministic() {
@@ -218,7 +296,7 @@ static void testCurves() {
 
 int main() {
     testPitch(); testWaves(); testPitchEnvelope(); testAmpEnvelope(); testGlide(); testHeldNoteReturn();
-    testDuckBeat(); testDuckMidi(); testDrive(); testBlockIndependence(); testFuzz(); testDeterministic(); testCurves();
+    testDuckBeat(); testDuckMidi(); testDrive(); testBlockIndependence(); testFuzz(); testSeq(); testDeterministic(); testCurves();
     if (failures) { std::printf("%d check(s) FAILED\n", failures); return 1; }
     std::printf("all engine tests passed\n");
     return 0;

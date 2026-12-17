@@ -285,6 +285,161 @@ private:
     bool paintValue = true;
 };
 
+// The glide sequencer: per step an on cell, a note bar (semitones from the root), a slide cell and an accent cell.
+class SeqGrid : public Component, public SettableTooltipClient
+{
+public:
+    explicit SeqGrid (SubSwellProcessor& p) : proc (p) {}
+    float val (const String& id) const { return proc.apvts.getRawParameterValue (id)->load(); }
+    int count() const { return roundToInt (val (ids::seqSteps)); }
+    bool flag (const char* prefix, int i) const { return val (SubSwellProcessor::seqId (prefix, i)) > 0.5f; }
+    int note (int i) const { return roundToInt (val (SubSwellProcessor::seqId (ids::seqNotePrefix, i))); }
+
+    static constexpr int gutter = 54, rowH = 20, minNote = -24, maxNote = 24;
+    float colW() const { return (float) (getWidth() - gutter) / 16.f; }
+    Rectangle<float> col (int i) const { return { (float) gutter + (float) i * colW(), 0.f, colW(), (float) getHeight() }; }
+    Rectangle<float> onRow (int i) const { return col (i).withHeight ((float) rowH).reduced (2.f, 1.f); }
+    Rectangle<float> slideRow (int i) const { return col (i).withTop ((float) (getHeight() - 2 * rowH)).withHeight ((float) rowH).reduced (2.f, 1.f); }
+    Rectangle<float> accRow (int i) const { return col (i).withTop ((float) (getHeight() - rowH)).withHeight ((float) rowH).reduced (2.f, 1.f); }
+    Rectangle<float> noteArea() const { return Rectangle<float> ((float) gutter, (float) (rowH + 4), (float) getWidth() - (float) gutter, (float) (getHeight() - 3 * rowH - 10)); }
+    float noteY (int n) const
+    {
+        auto a = noteArea();
+        return a.getBottom() - a.getHeight() * ((float) (n - minNote) + 0.5f) / (float) (maxNote - minNote + 1);
+    }
+
+    void paint (Graphics& g) override
+    {
+        const int n = count();
+        const int playing = proc.engine.seqPlayStep.load();
+        auto area = noteArea();
+        g.setColour (pal::panelHi);
+        g.fillRoundedRectangle (area.expanded (0.f, 2.f), 4.f);
+        // octave guides
+        g.setFont (uiFont (9.f, true));
+        for (int o = minNote; o <= maxNote; o += 12)
+        {
+            const float y = noteY (o);
+            g.setColour (o == 0 ? pal::line.brighter (0.4f) : pal::line);
+            g.drawHorizontalLine ((int) y, area.getX(), area.getRight());
+            g.setColour (pal::dim);
+            g.drawText (o == 0 ? "root" : (o > 0 ? "+" : "") + String (o), 4, (int) y - 6, gutter - 8, 12, Justification::centredRight);
+        }
+        g.setColour (pal::dim);
+        g.setFont (uiFont (9.f, true));
+        g.drawText ("ON", 4, 2, gutter - 8, rowH - 2, Justification::centredRight);
+        g.drawText ("SLIDE", 4, getHeight() - 2 * rowH, gutter - 8, rowH, Justification::centredRight);
+        g.drawText ("ACCENT", 4, getHeight() - rowH, gutter - 8, rowH, Justification::centredRight);
+
+        int prev = -1;                      // last played step (slides glide in from it, across rests, wrapping round the loop)
+        for (int i = jmin (n, 16) - 1; i >= 0 && n > 1; --i)
+            if (flag (ids::seqOnPrefix, i)) { prev = i; break; }
+        for (int i = 0; i < 16; ++i)
+        {
+            const bool in = i < n, on = flag (ids::seqOnPrefix, i);
+            const float a = in ? 1.f : 0.3f;
+            if (i == playing && in)
+            {
+                g.setColour (pal::amber.withAlpha (0.14f));
+                g.fillRect (col (i).withTop (0.f));
+            }
+            // on / slide / accent cells
+            auto cell = [&] (Rectangle<float> r, bool lit, Colour c)
+            {
+                g.setColour (lit && in ? c : pal::panelHi);
+                g.fillRoundedRectangle (r, 3.f);
+                g.setColour ((lit && in ? c : pal::line).withMultipliedAlpha (a));
+                g.drawRoundedRectangle (r, 3.f, 1.f);
+            };
+            cell (onRow (i), on, pal::violet);
+            cell (slideRow (i), flag (ids::seqSlidePrefix, i), pal::amber);
+            cell (accRow (i), flag (ids::seqAccPrefix, i), Colour (0xffff5c7a));
+
+            if (on)
+            {
+                const float y = noteY (note (i));
+                auto c = col (i);
+                const bool slide = flag (ids::seqSlidePrefix, i) && prev >= 0 && prev != i;
+                if (slide)
+                {
+                    g.setColour (pal::amber.withMultipliedAlpha (a));
+                    g.drawLine (col (prev).getCentreX(), noteY (note (prev)), c.getCentreX(), y, 2.4f);
+                }
+                const bool acc = flag (ids::seqAccPrefix, i);
+                g.setColour ((acc ? Colour (0xffff5c7a) : pal::violet).withMultipliedAlpha (a));
+                g.fillRoundedRectangle (Rectangle<float> (c.getX() + 4.f, y - 3.f, c.getWidth() - 8.f, 6.f), 2.f);
+                g.setColour (pal::text.withMultipliedAlpha (a));
+                g.setFont (uiFont (9.f, true));
+                const int nn = note (i);
+                g.drawText ((nn > 0 ? "+" : "") + String (nn), c.toNearestInt().withY ((int) y - 17).withHeight (12), Justification::centred);
+                prev = i;
+            }
+        }
+    }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        proc.undo.beginNewTransaction ("Glide sequencer");
+        dragKind = None;
+        const int i = indexAt (e.position);
+        if (i < 0) return;
+        if (e.y < rowH + 2) { dragKind = OnRow;    paintValue = ! flag (ids::seqOnPrefix, i); }
+        else if (e.y >= getHeight() - rowH) { dragKind = AccRow;   paintValue = ! flag (ids::seqAccPrefix, i); }
+        else if (e.y >= getHeight() - 2 * rowH) { dragKind = SlideRow; paintValue = ! flag (ids::seqSlidePrefix, i); }
+        else dragKind = Notes;
+        apply (e.position);
+    }
+    void mouseDrag (const MouseEvent& e) override { if (dragKind != None) apply (e.position); }
+    void mouseDoubleClick (const MouseEvent& e) override
+    {
+        const int i = indexAt (e.position);
+        if (i >= 0 && dragKind == Notes) setInt (SubSwellProcessor::seqId (ids::seqNotePrefix, i), 0);
+    }
+
+private:
+    enum Kind { None, OnRow, SlideRow, AccRow, Notes };
+    int indexAt (Point<float> p) const
+    {
+        const int i = (int) ((p.x - (float) gutter) / colW());
+        return (p.x >= (float) gutter && i >= 0 && i < 16) ? i : -1;
+    }
+    void apply (Point<float> p)
+    {
+        const int i = indexAt (p);
+        if (i < 0) return;
+        switch (dragKind)
+        {
+            case OnRow:    setBool (SubSwellProcessor::seqId (ids::seqOnPrefix, i), paintValue); break;
+            case SlideRow: setBool (SubSwellProcessor::seqId (ids::seqSlidePrefix, i), paintValue); break;
+            case AccRow:   setBool (SubSwellProcessor::seqId (ids::seqAccPrefix, i), paintValue); break;
+            case Notes:
+            {
+                auto a = noteArea();
+                const float f = jlimit (0.f, 1.f, (a.getBottom() - p.y) / a.getHeight());
+                const int nn = jlimit (minNote, maxNote, minNote + (int) std::floor (f * (float) (maxNote - minNote + 1)));
+                setInt (SubSwellProcessor::seqId (ids::seqNotePrefix, i), nn);
+                setBool (SubSwellProcessor::seqId (ids::seqOnPrefix, i), true);
+                break;
+            }
+            case None: break;
+        }
+        repaint();
+    }
+    void setBool (const String& id, bool v) { setRaw (id, v ? 1.f : 0.f); }
+    void setInt (const String& id, int v) { setRaw (id, (float) v); }
+    void setRaw (const String& id, float v)
+    {
+        if (auto* prm = proc.apvts.getParameter (id))
+        {
+            if (std::abs (val (id) - v) < 0.01f) return;
+            prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); prm->endChangeGesture();
+        }
+    }
+    SubSwellProcessor& proc;
+    Kind dragKind = None;
+    bool paintValue = true;
+};
+
 PropertiesFile::Options hintOptions()
 {
     PropertiesFile::Options o;
@@ -330,13 +485,21 @@ public:
           duckView (p), stepRow (p),
           secOsc ("Oscillator", pal::violet), secPunch ("Punch (pitch envelope)", pal::amber), secAmp ("Amp envelope", pal::violet),
           secOut ("Output", pal::amber), secChar ("Character", pal::amber), secDuck ("Ducker", pal::violet),
-          capDuckInfo ("")
+          capDuckInfo (""),
+          seqOnTgl (apvts, ids::seqOn, "Glide sequencer on", pal::amber), seqPreviewTgl (apvts, ids::seqPreview, "Run while stopped", pal::amber),
+          seqGridBtns (apvts, ids::seqGrid, { "1/32", "1/16", "1/8", "1/16T", "1/8T" }, 5, {}, pal::amber),
+          seqSteps (apvts, ids::seqSteps, "Steps", {}, pal::amber), seqGate (apvts, ids::seqGate, "Gate", {}, pal::amber),
+          seqSlide (apvts, ids::seqSlide, "Slide time", {}, pal::amber), seqAccent (apvts, ids::seqAccent, "Accent", {}, pal::amber),
+          seqGrid (p), secSeq ("808 glide sequencer", pal::amber), capSeqInfo ("")
     {
         setWantsKeyboardFocus (false);
         addMouseListener (this, true);
         for (auto* c : std::initializer_list<Component*> { &secOsc, &secPunch, &secAmp, &secOut, &secChar, &secDuck, &helpBar })
             addAndMakeVisible (c);
+        addChildComponent (secSeq);
+        capSeqInfo.wrap = true;
         buildSections();
+        buildSeqSection();
         buildTopBar();
         applyHelpTexts();
         capDuckInfo.wrap = true;
@@ -358,6 +521,13 @@ public:
     }
 
     ~Content() override { stopTimer(); }
+
+    void setSeqPage (bool show)
+    {
+        seqPage = show;
+        seqPageBtn.setButtonText (seqPage ? "< SYNTH" : "GLIDE SEQ");
+        resized();
+    }
 
     bool handleKey (const KeyPress& k)
     {
@@ -403,19 +573,19 @@ public:
         // played note + level meter
         g.setColour (pal::dim);
         g.setFont (uiFont (10.f, true));
-        g.drawText ("NOTE", 664, 5, 120, 12, Justification::centredLeft);
+        g.drawText ("NOTE", 754, 5, 90, 12, Justification::centredLeft);
         g.setColour (pal::text);
         g.setFont (uiFont (13.f, true));
-        g.drawText (noteText (proc.engine.currentNote.load()), 664, 17, 150, 20, Justification::centredLeft);
+        g.drawText (noteText (proc.engine.currentNote.load()), 754, 17, 130, 20, Justification::centredLeft);
         const float lv = jlimit (0.f, 1.f, proc.engine.level.load());
-        auto m = Rectangle<float> (830.f, 14.f, 158.f, 10.f);
+        auto m = Rectangle<float> (880.f, 14.f, 108.f, 10.f);
         g.setColour (pal::panelHi);
         g.fillRoundedRectangle (m, 3.f);
         g.setColour (lv > 0.9f ? pal::amber : pal::violet);
         g.fillRoundedRectangle (m.withWidth (m.getWidth() * lv), 3.f);
         g.setColour (pal::dim);
         g.setFont (uiFont (9.f, true));
-        g.drawText ("OUT", 830, 26, 40, 11, Justification::centredLeft);
+        g.drawText ("OUT", 880, 26, 40, 11, Justification::centredLeft);
 
         if (hintVisible)
         {
@@ -451,6 +621,10 @@ public:
         secOut.setBounds (848, 48, 140, 206);
         secChar.setBounds (12, 260, 976, 104);
         secDuck.setBounds (12, 370, 976, 186);
+        seqPageBtn.setBounds (660, 8, 84, 28);
+        for (auto* c : std::initializer_list<Component*> { &secOsc, &secPunch, &secAmp, &secOut, &secChar, &secDuck }) c->setVisible (! seqPage);
+        secSeq.setVisible (seqPage);
+        secSeq.setBounds (12, 48, 976, 508);
         if (hintVisible)
         {
             hintClose.setVisible (true);
@@ -554,6 +728,15 @@ private:
         describe (slotB, "Compare B", "Switch to snapshot B.");
         describe (undoBtn, "Undo", "Undo the last change. Shortcut: Ctrl/Cmd+Z");
         describe (redoBtn, "Redo", "Redo. Shortcut: Ctrl/Cmd+Shift+Z");
+        describe (seqPageBtn, "Glide sequencer page", "Switch between the synth controls and the drill-style 808 glide sequencer.");
+        describe (seqOnTgl, "Glide sequencer", "On: the pattern plays the 808 for you. Hold a key and it becomes the root; every step plays the root plus its semitone offset. Off: Sub Swell plays like a normal mono synth.");
+        describe (seqGridBtns, "Step length", "How long one step lasts: 1/32, 1/16, 1/8 or the triplet versions 1/16T and 1/8T. Drill usually runs on 1/16.");
+        describe (seqPreviewTgl, "Run while stopped", "Plays the pattern from the sequencer's own clock while the host is stopped, so you can audition it.");
+        describe (seqSteps, "Steps", "Pattern length, 1 to 16 steps. Shorter patterns loop sooner.");
+        describe (seqGate, "Gate", "How much of each step the note rings before it is released. Tied slides stay open into the next step.");
+        describe (seqSlide, "Slide time", "How long the pitch takes to glide into a slide step. Long values give the signature drill 808 swoops.");
+        describe (seqAccent, "Accent", "Velocity of accented steps. Other steps play at a fixed softer velocity, so accents hit harder and punchier.");
+        describe (seqGrid, "Pattern", "ON row: click to switch a step on or off. Note area: click or drag up and down to set the semitone offset from the root (double-click resets it to the root). SLIDE: the step glides in from the previous note without retriggering. ACCENT: a harder hit.");
         describe (hintClose, "Dismiss", "Hide the setup tip.");
     }
 
@@ -649,8 +832,35 @@ private:
         };
     }
 
+    void buildSeqSection()
+    {
+        for (auto* c : std::initializer_list<Component*> { &seqOnTgl, &seqPreviewTgl, &seqGridBtns, &seqSteps, &seqGate, &seqSlide, &seqAccent, &seqGrid, &capSeqInfo })
+            secSeq.addAndMakeVisible (c);
+        secSeq.layout = [this] (Rectangle<int> r)
+        {
+            auto top = r.removeFromTop (78);
+            auto left = top.removeFromLeft (250);
+            seqOnTgl.setBounds (left.removeFromTop (24));
+            left.removeFromTop (2);
+            seqGridBtns.setBounds (left.removeFromTop (26).reduced (1, 1));
+            left.removeFromTop (2);
+            seqPreviewTgl.setBounds (left.removeFromTop (22));
+            top.removeFromLeft (6);
+            auto knobs = top.removeFromLeft (4 * 78);
+            for (auto* k : { &seqSteps, &seqGate, &seqSlide, &seqAccent }) k->setBounds (knobs.removeFromLeft (78).withHeight (72));
+            top.removeFromLeft (10);
+            capSeqInfo.setBounds (top);
+            r.removeFromTop (6);
+            seqGrid.setBounds (r);
+        };
+    }
+
     void buildTopBar()
     {
+        addAndMakeVisible (seqPageBtn);
+        seqPageBtn.setButtonText ("GLIDE SEQ");
+        seqPageBtn.setColour (TextButton::textColourOffId, pal::amber);
+        seqPageBtn.onClick = [this] { seqPage = ! seqPage; seqPageBtn.setButtonText (seqPage ? "< SYNTH" : "GLIDE SEQ"); resized(); };
         for (auto* b : { &prevBtn, &presetBtn, &nextBtn, &saveBtn, &slotA, &slotB, &undoBtn, &redoBtn })
             addAndMakeVisible (b);
         prevBtn.setButtonText ("<");  nextBtn.setButtonText (">");
@@ -732,13 +942,22 @@ private:
                           : trig == 1 ? "Host beat: lit steps dip the volume in time with the project tempo."
                                       : "MIDI: kick notes sent on the trigger channel dip the sub (and are not played).";
         if (capDuckInfo.text != info) { capDuckInfo.text = info; capDuckInfo.repaint(); }
+        {
+            const bool on = apvts.getRawParameterValue (ids::seqOn)->load() > 0.5f;
+            const int root = proc.lastMidiNote.load();
+            const String si = String (on ? "Hold a key to set the root note" : "Switch the sequencer on to play the pattern")
+                              + (on && root >= 0 ? " (root " + MidiMessage::getMidiNoteName (root, true, true, 3) + ")" : String())
+                              + ". Click the ON row to place notes, drag in the grid to set pitch, add SLIDE for long drill glides and ACCENT for harder hits.";
+            if (capSeqInfo.text != si) { capSeqInfo.text = si; capSeqInfo.repaint(); }
+        }
     }
 
     void timerCallback() override
     {
         refresh();
         pitchView.repaint(); ampView.repaint(); scope.repaint(); duckView.repaint(); stepRow.repaint();
-        repaint (Rectangle<int> (656, 0, 344, 44));
+        repaint (Rectangle<int> (746, 0, 254, 44));
+        if (seqPage) seqGrid.repaint();
     }
 
     SubSwellProcessor& proc;
@@ -765,6 +984,14 @@ private:
     StepRow stepRow;
     Section secOsc, secPunch, secAmp, secOut, secChar, secDuck;
     Caption capDuckInfo;
+    ParamToggle seqOnTgl, seqPreviewTgl;
+    ChoiceButtons seqGridBtns;
+    Knob seqSteps, seqGate, seqSlide, seqAccent;
+    SeqGrid seqGrid;
+    Section secSeq;
+    Caption capSeqInfo;
+    TextButton seqPageBtn;
+    bool seqPage = false;
     TextButton prevBtn, presetBtn, nextBtn, saveBtn, slotA, slotB, undoBtn, redoBtn, hintClose;
     HelpBar helpBar;
 };
@@ -798,6 +1025,8 @@ void SubSwellEditor::resized()
     content->setBounds (0, 0, baseWidth, baseHeight);
     content->setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) baseWidth));
 }
+
+void SubSwellEditor::showSeqPage (bool show) { if (content != nullptr) content->setSeqPage (show); }
 
 bool SubSwellEditor::keyPressed (const juce::KeyPress& k)
 {

@@ -11,6 +11,7 @@ constexpr int kDuckTable = 256;      // resolution of the duck curve lookup (x i
 constexpr int kCurvePoints = 9;      // editable curve points (the last one is pinned to 0)
 constexpr int kMaxSteps = 16;
 constexpr int kScope = 512;
+constexpr int kSeqSteps = 16;
 
 enum Wave { Sine = 0, Triangle, Saw, Square, Warm, kNumWaves };
 enum DriveType { Soft = 0, Tube, Fold, Hard, kNumDrives };
@@ -70,6 +71,19 @@ struct Params {
     float duckAttackMs = 2.f;
     int   duckMidiChannel = 10;  // MIDI trigger channel (0 = any)
     bool  duckFreeRun = false;   // run the beat clock while the host is stopped (preview)
+    // 808 glide sequencer (drill style). The held key is the root; each step plays root + semitone offset.
+    bool  seqOn = false;
+    float seqStepBeats = 0.25f;  // step length in quarter notes
+    int   seqSteps = 16;
+    float seqGate = 0.6f;        // note length as a fraction of a step (tied slides ignore it)
+    float seqSlideMs = 180.f;    // glide time on slide steps
+    float seqAccent = 1.f;       // velocity of accented steps (others play at seqNormal)
+    float seqNormal = 0.7f;
+    bool  seqPreview = false;    // run the clock while the host is stopped
+    uint32_t seqOnMask = 0;      // step plays
+    uint32_t seqSlideMask = 0;   // step slides in from the previous note (tied, no retrigger)
+    uint32_t seqAccMask = 0;     // accented step
+    int8_t seqNote[kSeqSteps] = {};   // semitone offset from the root
 };
 
 class SubEngine {
@@ -97,12 +111,15 @@ public:
 
     bool isActive() const { return env > 1e-6f || gate; }
     int  heldCount() const { return (int) held.size(); }
+    std::atomic<int> seqPlayStep { -1 };      // step being played, -1 = idle
 
 private:
     float renderOsc(float phase);
     float shape(float x);
     void  updateFilters();
     float duckGainAt(double ppq, double bpm, bool beatMode);
+    void  seqTrigger(long long idx);
+    void  seqRelease();
 
     Params P;
     double sr = 44100.0;
@@ -142,6 +159,11 @@ private:
     double midiDuckT = 1e9;                  // beats since the MIDI trigger
     float duckSm = 1.f;
     bool tableSet = false;
+    // glide sequencer
+    double seqFreePpq = 0.0;
+    long long seqLastIdx = -1000000000LL;
+    bool seqVoice = false;                   // the sequencer is holding the voice gate
+    bool seqTiedNext = false;                // next step slides in, so keep the gate open
 };
 
 } // namespace ss
