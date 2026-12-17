@@ -60,11 +60,28 @@ private:
     MotionFxProcessor& proc;
 };
 
-class MotionFxEditor : public juce::AudioProcessorEditor, private juce::Timer
+// XY pad for the macro morph: drag the puck between the four corner scenes.
+class MorphPad : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit MotionFxEditor (MotionFxProcessor&);
-    ~MotionFxEditor() override;
+    explicit MorphPad (MotionFxProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+private:
+    void setFrom (juce::Point<float>);
+    void setParam (const char* id, float v);
+    MotionFxProcessor& proc;
+};
+
+// The whole UI at its design size. MotionFxEditor wraps it and scales it to whatever size the host window has.
+class MotionFxUi : public juce::Component, private juce::Timer
+{
+public:
+    explicit MotionFxUi (MotionFxProcessor&);
+    ~MotionFxUi() override;
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -102,6 +119,7 @@ private:
     MfLookAndFeel laf;
     CurveEditor curve;
     StepGrid steps;
+    MorphPad morphPad;
     int lane = 0;
 
     // header
@@ -133,8 +151,40 @@ private:
     Combo glDiv, glLen, glRepeat;
     Knob glCrush, glRes, glChance, glVar, glMix;
 
+    // glitch randomizer
+    juce::TextButton randomizeB { "Randomize" }, undoRndB { "Undo" };
+    Knob rnDensity, rnVariety, rnMutate;
+
+    // stutter edit
+    juce::ToggleButton stOn { "STUTTER" }, stMidi { "Hold on MIDI notes" }, stReverse { "Reverse" };
+    std::unique_ptr<BA> stOnA, stMidiA, stReverseA;
+    Combo stRate;
+    Knob stGate, stDecay, stAccel, stMix;
+
+    // tremolo and auto-pan
+    juce::ToggleButton tremOn { "Tremolo" }, tremSync { "Sync" }, panOn { "Auto-Pan" }, panSync { "Sync" };
+    std::unique_ptr<BA> tremOnA, tremSyncA, panOnA, panSyncA;
+    Combo tremShape, tremRate, panShape, panRate;
+    Knob tremHz, tremDepth, tremStereo, panHz, panDepth, panPhase;
+
+    // macro morph
+    juce::ToggleButton mpOn { "Morph" };
+    std::unique_ptr<BA> mpOnA;
+    Knob mpAmt;
+    juce::TextButton setCorner[4];
+
     juce::TooltipWindow tips { this, 600 };
-    juce::Rectangle<int> pShaper, pHalf, pGlitch, pMeter, pHalfBar;
+    juce::Rectangle<int> pShaper, pHalf, pGlitch, pStutter, pTrem, pPan, pMorph, pMeter, pHalfBar;
     int lastShapeVersion = -1;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MotionFxUi)
+};
+
+class MotionFxEditor : public juce::AudioProcessorEditor
+{
+public:
+    explicit MotionFxEditor (MotionFxProcessor&);
+    void resized() override;
+private:
+    MotionFxUi ui;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MotionFxEditor)
 };

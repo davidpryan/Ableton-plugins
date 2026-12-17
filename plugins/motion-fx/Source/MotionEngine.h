@@ -1,6 +1,7 @@
 #pragma once
-// Motion FX DSP engine: glitch sequencer -> half-time -> drawn-LFO shapers.
+// Motion FX DSP engine: glitch sequencer -> half-time -> stutter edit -> drawn-LFO shapers -> tremolo -> auto-pan.
 // Header-only and JUCE-free so Tests/engine_test.cpp can drive it directly.
+#include "MotionExtras.h"
 #include "Shape.h"
 #include <algorithm>
 #include <array>
@@ -80,6 +81,33 @@ struct Params
     float glChance = 1.f;
     float glVariation = 0.f;
     float glMix = 1.f;
+
+    // stutter edit (wave 2)
+    bool stOn = false;
+    float stBeats = 0.125f;
+    float stGate = 1.f;
+    float stDecay = 0.f;
+    float stAccel = 0.f;
+    bool stReverse = false;
+    float stMix = 1.f;
+
+    // tremolo (wave 2)
+    bool tremOn = false;
+    int tremShape = 0;
+    bool tremSync = true;
+    float tremBeats = 0.5f;
+    float tremHz = 5.f;
+    float tremDepth = 0.5f;
+    float tremStereo = 0.f;     // 0..1 = 0..180 degrees between left and right
+
+    // auto-pan (wave 2)
+    bool panOn = false;
+    int panShape = 0;
+    bool panSync = true;
+    float panBeats = 2.f;
+    float panHz = 0.5f;
+    float panDepth = 0.7f;
+    float panPhase = 0.f;       // 0..1 offset
 
     float outDb = 0.f;
 
@@ -243,6 +271,7 @@ public:
     {
         sr = sampleRate > 0 ? sampleRate : 44100.0;
         for (auto& l : lanes) l.prepare (sr);
+        stutter.prepare (sr);
         const int big = (int) (sr * 14.0); // 2 bars at 35 bpm
         for (auto& r : htBuf) r.allocate (big);
         for (auto& r : glBuf) r.allocate ((int) (sr * 10.0));
@@ -267,6 +296,10 @@ public:
         glTapePos = 0; glAmt = 0.f; glCrushHold[0] = glCrushHold[1] = 0.f; glCrushCount = 0;
         internalBeats = 0.0;
         smoothInit = false;
+        stutter.reset();
+        for (auto& x : tremLfo) x.reset();
+        panLfo.reset();
+        tremAmt = panAmt = 0.f; tremDepthS = panDepthS = 0.f;
     }
 
     // midiTriggers: sample offsets within this block of incoming note-ons (for MIDI-triggered lanes)
@@ -302,9 +335,16 @@ public:
         int midiIdx = 0;
         // level-type controls glide over ~10 ms so automation and knob moves don't zipper
         const float tShMix = std::clamp (p.shaperMix, 0.f, 1.f), tHtMix = std::clamp (p.htMix, 0.f, 1.f), tGlMix = std::clamp (p.glMix, 0.f, 1.f);
+        const float tStMix = std::clamp (p.stMix, 0.f, 1.f);
+        const float fastCoef = 1.f - std::exp (-1.f / (0.003f * srf));   // 3 ms: stutter engages almost instantly
+        extras::Stutter::Settings stSet;
+        stSet.on = p.stOn; stSet.beats = p.stBeats; stSet.gate = p.stGate; stSet.decay = p.stDecay;
+        stSet.accel = p.stAccel; stSet.reverse = p.stReverse;
+        const float lfoCoef = 1.f - std::exp (-1.f / (0.002f * srf));    // 2 ms smoothing on the tremolo/pan LFOs
+        monoMode = mono;
         if (! smoothInit)
         {
-            sOut = outGain; sShMix = tShMix; sHtMix = tHtMix; sGlMix = tGlMix;
+            sOut = outGain; sShMix = tShMix; sHtMix = tHtMix; sGlMix = tGlMix; sStMix = tStMix;
             for (int k = 0; k < kLanes; ++k) lanes[k].depthS = std::clamp (p.lane[(size_t) k].depth, 0.f, 1.f);
             smoothInit = true;
         }
@@ -339,6 +379,7 @@ public:
             sShMix += (tShMix - sShMix) * rampCoef;
             sHtMix += (tHtMix - sHtMix) * rampCoef;
             sGlMix += (tGlMix - sGlMix) * rampCoef;
+            sStMix += (tStMix - sStMix) * rampCoef;
             for (int k = 0; k < kLanes; ++k) lanes[k].depthS += (std::clamp (p.lane[(size_t) k].depth, 0.f, 1.f) - lanes[k].depthS) * rampCoef;
 
             // ---- 1. glitch sequencer
@@ -347,9 +388,15 @@ public:
             // ---- 2. half-time
             processHalf (l, r, p, ppqNow, spb, rampCoef);
 
-            // ---- 3. shapers
+            // ---- 3. stutter edit
+            stutter.process (l, r, stSet, spb, sr, fastCoef, sStMix);
+
+            // ---- 4. shapers
             if (p.shaperOn) processShapers (l, r, p, ppqNow, beatsPerSample, smoothCoef, rampCoef, audioTrig, midiTrig);
             else for (auto& ln : lanes) ln.onAmt = 0.f;
+
+            // ---- 5. tremolo, 6. auto-pan
+            processTremPan (l, r, p, ppqNow, rampCoef, lfoCoef);
 
             L[i] = l * sOut;
             R[i] = r * sOut;
@@ -371,7 +418,48 @@ private:
     float envFast = 0.f, envSlow = 0.f;
     int holdOff = 0;
     bool smoothInit = false;
-    float sOut = 1.f, sShMix = 1.f, sHtMix = 1.f, sGlMix = 1.f;
+    float sOut = 1.f, sShMix = 1.f, sHtMix = 1.f, sGlMix = 1.f, sStMix = 1.f;
+    extras::Stutter stutter;
+    extras::Lfo tremLfo[2], panLfo;
+    float tremAmt = 0.f, panAmt = 0.f, tremDepthS = 0.f, panDepthS = 0.f;
+    bool monoMode = false;
+
+    // ---------------------------------------------------------- tremolo and auto-pan
+    void processTremPan (float& l, float& r, const Params& p, double ppqNow, float rampCoef, float lfoCoef)
+    {
+        tremAmt += ((p.tremOn ? 1.f : 0.f) - tremAmt) * rampCoef;
+        panAmt += ((p.panOn ? 1.f : 0.f) - panAmt) * rampCoef;
+        tremDepthS += (std::clamp (p.tremDepth, 0.f, 1.f) - tremDepthS) * rampCoef;
+        panDepthS += (std::clamp (p.panDepth, 0.f, 1.f) - panDepthS) * rampCoef;
+        if (tremAmt < 1.0e-4f && ! p.tremOn) tremAmt = 0.f;
+        if (panAmt < 1.0e-4f && ! p.panOn) panAmt = 0.f;
+        if (tremAmt <= 0.f && panAmt <= 0.f)
+        {   // keep the phases moving so switching on doesn't jump
+            if (! p.tremSync) for (auto& x : tremLfo) x.phase += std::clamp ((double) p.tremHz, 0.01, 50.0) / sr, x.phase -= std::floor (x.phase);
+            if (! p.panSync) panLfo.phase += std::clamp ((double) p.panHz, 0.01, 50.0) / sr, panLfo.phase -= std::floor (panLfo.phase);
+            return;
+        }
+        if (tremAmt > 0.f)
+        {
+            const double off[2] = { 0.0, 0.5 * (double) std::clamp (p.tremStereo, 0.f, 1.f) };
+            float g[2];
+            for (int c = 0; c < 2; ++c)
+            {
+                const float v = tremLfo[c].tick (p.tremShape, p.tremSync, std::max (1.0e-3f, p.tremBeats), p.tremHz, ppqNow, off[c], sr, lfoCoef);
+                const float u = 0.5f + 0.5f * v;                      // 0..1, 1 = full level
+                g[c] = 1.f - tremAmt * tremDepthS * (1.f - u);
+            }
+            l *= g[0]; r *= g[1];
+        }
+        if (panAmt > 0.f && ! monoMode)
+        {
+            const float v = panLfo.tick (p.panShape, p.panSync, std::max (1.0e-3f, p.panBeats), p.panHz, ppqNow, (double) p.panPhase, sr, lfoCoef);
+            const float pan = std::clamp (panAmt * panDepthS * v, -1.f, 1.f);
+            const float ang = (pan + 1.f) * 0.25f * kPi;              // equal power, 1.0 gain at the centre
+            l *= std::cos (ang) * 1.41421356f;
+            r *= std::sin (ang) * 1.41421356f;
+        }
+    }
 
     // ---------------------------------------------------------- shapers
     void processShapers (float& l, float& r, const Params& p, double ppqNow, double beatsPerSample,

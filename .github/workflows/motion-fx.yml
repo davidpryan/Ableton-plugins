@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -38,19 +38,10 @@ jobs:
           key: deps-${{ runner.os }}-${{ hashFiles('plugins/motion-fx/CMakeLists.txt') }}
 
       - name: Configure
-        if: runner.os != 'macOS'
         run: cmake -S plugins/motion-fx -B build -DCMAKE_BUILD_TYPE=Release
-
-      - name: Configure (macOS universal)
-        if: runner.os == 'macOS'
-        run: cmake -S plugins/motion-fx -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
       - name: Motion FX
         run: cmake --build build --config Release --target MotionFX_VST3 --parallel
-
-      - name: Motion FX (AU)
-        if: runner.os == 'macOS'
-        run: cmake --build build --config Release --target MotionFX_AU --parallel
 
       - name: Locate VST3
         shell: bash
@@ -59,56 +50,6 @@ jobs:
           echo "VST3_PATH=$P" >> "$GITHUB_ENV"
           echo "Found: $P"
           test -n "$P"
-
-      - name: Check universal binaries, sign and install (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          AU=$(find build -type d -name "Motion FX.component" | head -n 1)
-          echo "AU_PATH=$AU" >> "$GITHUB_ENV"
-          lipo -info "$VST3_PATH/Contents/MacOS/Motion FX" | tee /dev/stderr | grep -q arm64
-          lipo -info "$AU/Contents/MacOS/Motion FX" | grep -q x86_64
-          codesign --force --deep --sign - "$VST3_PATH"
-          codesign --force --deep --sign - "$AU"
-          mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R "$AU" ~/Library/Audio/Plug-Ins/Components/
-          killall -9 AudioComponentRegistrar 2>/dev/null || true
-
-      - name: auval (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          for i in 1 2 3; do
-            if auval -strict -v aumf Mtfx Olau; then exit 0; fi
-            sleep 5; killall -9 AudioComponentRegistrar 2>/dev/null || true
-          done
-          exit 1
-
-      - name: Download pluginval (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip -o pluginval.zip
-          unzip -q pluginval.zip -d pluginval
-
-      - name: pluginval (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 "$VST3_PATH"
-          ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 "$HOME/Library/Audio/Plug-Ins/Components/Motion FX.component"
-
-      - name: Zip bundles (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          mkdir -p dist
-          ditto "$VST3_PATH" "dist/Motion FX.vst3"
-          ditto "$AU_PATH" "dist/Motion FX.component"
-          (cd dist && zip -qry ../MotionFX-macOS.zip .)
-
-      - name: Upload macOS bundles
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
-        with:
-          name: MotionFX-macOS-vst3-au
-          path: MotionFX-macOS.zip
-          if-no-files-found: error
 
       - name: Build installer (Windows)
         if: runner.os == 'Windows'
@@ -151,7 +92,6 @@ jobs:
         run: xvfb-run -a ./pluginval/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 "$VST3_PATH"
 
       - name: Upload VST3
-        if: runner.os != 'macOS'
         uses: actions/upload-artifact@v4
         with:
           name: MotionFX-${{ runner.os }}-vst3

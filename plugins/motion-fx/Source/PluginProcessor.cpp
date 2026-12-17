@@ -12,6 +12,7 @@ const float kHtSpeeds[] = { 0.5f, 2.f / 3.f, 1.f / 3.f, 0.25f };
 const float kHtCycles[] = { 1.f, 2.f, 4.f, 8.f };
 const float kGlDivs[] = { 1.f, 0.5f, 1.f / 3.f, 0.25f, 1.f / 6.f, 0.125f };
 const float kGlRepeats[] = { 0.5f, 0.25f, 0.125f, 0.0625f, 0.03125f };
+const float kStDivs[] = { 1.f, 0.5f, 1.f / 3.f, 0.25f, 1.f / 6.f, 0.125f, 0.0625f };
 
 juce::String lid (int lane, const char* s) { return "l" + juce::String (lane + 1) + s; }
 }
@@ -25,6 +26,20 @@ juce::StringArray MotionFxProcessor::divisionNames()
 juce::StringArray MotionFxProcessor::targetNames()
 {
     return { "Volume", "Low-pass", "High-pass", "Band-pass", "Pan", "Width", "Crush", "Drive", "Wobble" };
+}
+juce::StringArray MotionFxProcessor::lfoShapeNames()
+{
+    return { "Sine", "Triangle", "Square", "Ramp Up", "Ramp Down", "Random" };
+}
+const juce::StringArray& MotionFxProcessor::morphDestNames()
+{
+    static const juce::StringArray n { "Trem Depth", "Pan Depth", "Half-Time Mix", "Glitch Mix", "Glitch Chance", "Glitch Vary", "Shaper Mix", "Lane 1 Depth" };
+    return n;
+}
+const juce::StringArray& MotionFxProcessor::morphDestIds()
+{
+    static const juce::StringArray n { "tremDepth", "panDepth", "htMix", "glMix", "glChance", "glVar", "shMix", "l1depth" };
+    return n;
 }
 juce::StringArray MotionFxProcessor::glitchNames()
 {
@@ -87,6 +102,45 @@ juce::AudioProcessorValueTreeState::ParameterLayout MotionFxProcessor::createLay
     fl ("htTone", "Half-Time Tone", NR (300.f, 20000.f, 1.f, 0.3f), 20000.f, hzStr);
     fl ("tapeTime", "Tape Stop Time", NR (50.f, 3000.f, 1.f, 0.5f), 600.f, msStr);
 
+    // ---- tremolo
+    bl ("tremOn", "Tremolo", false);
+    ch ("tremShape", "Tremolo Shape", lfoShapeNames(), 0);
+    bl ("tremSync", "Tremolo Sync", true);
+    ch ("tremRate", "Tremolo Rate", divisionNames(), 11);
+    fl ("tremHz", "Tremolo Rate Hz", NR (0.05f, 30.f, 0.001f, 0.4f), 5.f, [] (float v, int) { return juce::String (v, 2) + " Hz"; });
+    fl ("tremDepth", "Tremolo Depth", NR (0.f, 1.f), 0.6f, pct);
+    fl ("tremStereo", "Tremolo Stereo", NR (0.f, 1.f), 0.f, [] (float v, int) { return juce::String (juce::roundToInt (v * 180.f)) + " deg"; });
+
+    // ---- auto-pan
+    bl ("panOn", "Auto-Pan", false);
+    ch ("panShape", "Auto-Pan Shape", lfoShapeNames(), 0);
+    bl ("panSync", "Auto-Pan Sync", true);
+    ch ("panRate", "Auto-Pan Rate", divisionNames(), 3);
+    fl ("panHz", "Auto-Pan Rate Hz", NR (0.05f, 30.f, 0.001f, 0.4f), 0.5f, [] (float v, int) { return juce::String (v, 2) + " Hz"; });
+    fl ("panDepth", "Auto-Pan Depth", NR (0.f, 1.f), 0.7f, pct);
+    fl ("panPhase", "Auto-Pan Phase", NR (0.f, 1.f), 0.f, [] (float v, int) { return juce::String (juce::roundToInt (v * 360.f)) + " deg"; });
+
+    // ---- stutter edit
+    bl ("stOn", "Stutter", false);
+    bl ("stMidi", "Stutter on MIDI Notes", false);
+    ch ("stRate", "Stutter Rate", { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64" }, 3);
+    fl ("stGate", "Stutter Gate", NR (0.05f, 1.f), 1.f, pct);
+    fl ("stDecay", "Stutter Decay", NR (0.f, 1.f), 0.f, pct);
+    fl ("stAccel", "Stutter Speed-Up", NR (0.f, 1.f), 0.f, pct);
+    bl ("stReverse", "Stutter Reverse", false);
+    fl ("stMix", "Stutter Mix", NR (0.f, 1.f), 1.f, pct);
+
+    // ---- macro morph pad
+    bl ("mpOn", "Morph", false);
+    fl ("mpX", "Morph X", NR (0.f, 1.f), 0.f, pct);
+    fl ("mpY", "Morph Y", NR (0.f, 1.f), 0.f, pct);
+    fl ("mpAmt", "Morph Amount", NR (0.f, 1.f), 1.f, pct);
+
+    // ---- glitch randomizer
+    fl ("rnDensity", "Randomize Density", NR (0.f, 1.f), 0.5f, pct);
+    fl ("rnVariety", "Randomize Variety", NR (0.f, 1.f), 0.6f, pct);
+    fl ("rnMutate", "Randomize Mutate", NR (0.f, 1.f), 1.f, pct);
+
     // ---- glitch
     ch ("glDiv", "Glitch Step", { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" }, 3);
     {
@@ -110,7 +164,9 @@ MotionFxProcessor::MotionFxProcessor()
 {
     midiTrig.reserve (256);
     cacheParamPointers();
+    resetScenes();
     for (int k = 0; k < motion::kLanes; ++k) setShape (k, motion::parse (motion::shapeLibrary()[0].points), false);
+    rndSeed = (uint32_t) juce::Time::getMillisecondCounter() | 1u;
     applyFactory (0);
 }
 
@@ -155,6 +211,68 @@ void MotionFxProcessor::cacheParamPointers()
     pp.glCrush = P ("glCrush"); pp.glRes = P ("glRes"); pp.glChance = P ("glChance"); pp.glVar = P ("glVar");
     for (int i = 0; i < motion::kSteps; ++i) pp.steps[(size_t) i] = P ("s" + juce::String (i + 1));
     pp.output = P ("output");
+    pp.tremOn = P ("tremOn"); pp.tremShape = P ("tremShape"); pp.tremSync = P ("tremSync"); pp.tremRate = P ("tremRate");
+    pp.tremHz = P ("tremHz"); pp.tremDepth = P ("tremDepth"); pp.tremStereo = P ("tremStereo");
+    pp.panOn = P ("panOn"); pp.panShape = P ("panShape"); pp.panSync = P ("panSync"); pp.panRate = P ("panRate");
+    pp.panHz = P ("panHz"); pp.panDepth = P ("panDepth"); pp.panPhase = P ("panPhase");
+    pp.stOn = P ("stOn"); pp.stMidi = P ("stMidi"); pp.stRate = P ("stRate"); pp.stGate = P ("stGate"); pp.stDecay = P ("stDecay");
+    pp.stAccel = P ("stAccel"); pp.stReverse = P ("stReverse"); pp.stMix = P ("stMix");
+    pp.mpOn = P ("mpOn"); pp.mpX = P ("mpX"); pp.mpY = P ("mpY"); pp.mpAmt = P ("mpAmt");
+    for (int i = 0; i < motion::extras::kMorphDest; ++i) pp.dest[(size_t) i] = P (morphDestIds()[i]);
+}
+
+// ---- macro morph scenes
+void MotionFxProcessor::resetScenes()
+{
+    // corners: bottom-left Clean, top-left Pulse, top-right Chop, bottom-right Wreck.
+    // order: trem depth, pan depth, half-time mix, glitch mix, glitch chance, glitch vary, shaper mix, lane 1 depth
+    static const float d[motion::extras::NumCorners][motion::extras::kMorphDest] = {
+        { 0.f,  0.f,  0.f,  0.f,  1.f, 0.f, 1.f, 0.f  },
+        { 0.8f, 0.f,  0.f,  0.f,  1.f, 0.f, 1.f, 1.f  },
+        { 0.5f, 0.9f, 0.f,  0.8f, 0.7f, 0.3f, 1.f, 1.f },
+        { 0.3f, 0.4f, 0.7f, 1.f,  0.5f, 0.8f, 1.f, 0.6f } };
+    for (int c = 0; c < motion::extras::NumCorners; ++c)
+        for (int k = 0; k < motion::extras::kMorphDest; ++k) scene[(size_t) c][(size_t) k].store (d[c][k]);
+}
+
+void MotionFxProcessor::storeScene (int corner)
+{
+    corner = juce::jlimit (0, motion::extras::NumCorners - 1, corner);
+    for (int k = 0; k < motion::extras::kMorphDest; ++k)
+        scene[(size_t) corner][(size_t) k].store (pp.dest[(size_t) k]->load());
+}
+
+// ---- glitch randomizer
+void MotionFxProcessor::randomizeGlitch()
+{
+    std::array<int, motion::kSteps> cur {};
+    for (int i = 0; i < motion::kSteps; ++i) cur[(size_t) i] = juce::jlimit (0, motion::NumGlitchFx - 1, (int) pp.steps[(size_t) i]->load());
+    undoPattern = cur; hasUndo = true;
+    rndSeed = rndSeed * 1664525u + 1013904223u;
+    const auto out = motion::extras::randomizePattern (cur, rndSeed, apvts.getRawParameterValue ("rnDensity")->load(),
+                                                       apvts.getRawParameterValue ("rnVariety")->load(),
+                                                       apvts.getRawParameterValue ("rnMutate")->load(), motion::NumGlitchFx, lockMask);
+    for (int i = 0; i < motion::kSteps; ++i)
+        if (auto* prm = apvts.getParameter ("s" + juce::String (i + 1)))
+            if (out[(size_t) i] != cur[(size_t) i])
+            {
+                prm->beginChangeGesture();
+                prm->setValueNotifyingHost (prm->convertTo0to1 ((float) out[(size_t) i]));
+                prm->endChangeGesture();
+            }
+}
+
+void MotionFxProcessor::undoRandomize()
+{
+    if (! hasUndo) return;
+    for (int i = 0; i < motion::kSteps; ++i)
+        if (auto* prm = apvts.getParameter ("s" + juce::String (i + 1)))
+        {
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost (prm->convertTo0to1 ((float) undoPattern[(size_t) i]));
+            prm->endChangeGesture();
+        }
+    hasUndo = false;
 }
 
 motion::Params MotionFxProcessor::readParams()
@@ -194,6 +312,39 @@ motion::Params MotionFxProcessor::readParams()
     for (int i = 0; i < motion::kSteps; ++i)
         p.glSteps[(size_t) i] = juce::jlimit (0, motion::NumGlitchFx - 1, (int) v (pp.steps[(size_t) i]));
     p.outDb = v (pp.output);
+
+    // tremolo, auto-pan, stutter
+    p.tremOn = b (pp.tremOn); p.tremShape = juce::jlimit (0, motion::extras::NumLfoShapes - 1, (int) v (pp.tremShape));
+    p.tremSync = b (pp.tremSync);
+    p.tremBeats = motion::divisions()[(size_t) juce::jlimit (0, nd - 1, (int) v (pp.tremRate))].beats;
+    p.tremHz = v (pp.tremHz); p.tremDepth = v (pp.tremDepth); p.tremStereo = v (pp.tremStereo);
+    p.panOn = b (pp.panOn); p.panShape = juce::jlimit (0, motion::extras::NumLfoShapes - 1, (int) v (pp.panShape));
+    p.panSync = b (pp.panSync);
+    p.panBeats = motion::divisions()[(size_t) juce::jlimit (0, nd - 1, (int) v (pp.panRate))].beats;
+    p.panHz = v (pp.panHz); p.panDepth = v (pp.panDepth); p.panPhase = v (pp.panPhase);
+    p.stOn = b (pp.stOn) || (b (pp.stMidi) && heldNotes > 0);
+    p.stBeats = kStDivs[juce::jlimit (0, 6, (int) v (pp.stRate))];
+    p.stGate = v (pp.stGate); p.stDecay = v (pp.stDecay); p.stAccel = v (pp.stAccel); p.stReverse = b (pp.stReverse); p.stMix = v (pp.stMix);
+
+    // macro morph: blend the four corner scenes at the pad position, then mix that over the knob values by Amount
+    if (b (pp.mpOn))
+    {
+        std::array<motion::extras::Scene, motion::extras::NumCorners> sc;
+        for (int c = 0; c < motion::extras::NumCorners; ++c)
+            for (int k = 0; k < motion::extras::kMorphDest; ++k) sc[(size_t) c][(size_t) k] = scene[(size_t) c][(size_t) k].load();
+        const auto m = motion::extras::morphBlend (sc, v (pp.mpX), v (pp.mpY));
+        const float amt = std::clamp (v (pp.mpAmt), 0.f, 1.f);
+        auto mix = [&] (float base, int k) { return base + (m[(size_t) k] - base) * amt; };
+        p.tremDepth = mix (p.tremDepth, 0); p.panDepth = mix (p.panDepth, 1); p.htMix = mix (p.htMix, 2);
+        p.glMix = mix (p.glMix, 3); p.glChance = mix (p.glChance, 4); p.glVariation = mix (p.glVariation, 5);
+        p.shaperMix = mix (p.shaperMix, 6); p.lane[0].depth = mix (p.lane[0].depth, 7);
+        // the pad can bring effects in and out by itself: anything it sets above zero is running
+        if (amt > 0.f)
+        {
+            p.tremOn = p.tremOn || p.tremDepth > 0.001f; p.panOn = p.panOn || p.panDepth > 0.001f;
+            p.htOn = p.htOn || p.htMix > 0.001f; p.glOn = p.glOn || p.glMix > 0.001f;
+        }
+    }
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
@@ -213,8 +364,14 @@ void MotionFxProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiB
 
     midiTrig.clear();
     for (const auto m : midi)
-        if (m.getMessage().isNoteOn() && midiTrig.size() < midiTrig.capacity())
+    {
+        const auto msg = m.getMessage();
+        if (msg.isNoteOn() && midiTrig.size() < midiTrig.capacity())
             midiTrig.push_back (m.samplePosition);
+        if (msg.isNoteOn()) ++heldNotes;
+        else if (msg.isNoteOff()) heldNotes = juce::jmax (0, heldNotes - 1);
+        else if (msg.isAllNotesOff() || msg.isAllSoundOff()) heldNotes = 0;
+    }
     midi.clear();
 
     const auto p = readParams();
@@ -250,10 +407,11 @@ void MotionFxProcessor::applyFactory (int i)
         if (auto* q = apvts.getParameter (kv.first)) q->setValueNotifyingHost (q->convertTo0to1 (kv.second));
     for (int k = 0; k < motion::kLanes; ++k)
         setShape (k, motion::parse (pr.shapes[(size_t) k] ? pr.shapes[(size_t) k] : motion::shapeLibrary()[0].points), false);
+    resetScenes(); lockMask = 0; hasUndo = false;
     currentPreset = i; currentPresetName = pr.name;
 }
 
-void MotionFxProcessor::writeShapesToState (juce::ValueTree& s) const
+void MotionFxProcessor::writeShapesOnly (juce::ValueTree& s) const
 {
     juce::ValueTree sh ("SHAPES");
     for (int k = 0; k < motion::kLanes; ++k)
@@ -261,6 +419,38 @@ void MotionFxProcessor::writeShapesToState (juce::ValueTree& s) const
     auto old = s.getChildWithName ("SHAPES");
     if (old.isValid()) s.removeChild (old, nullptr);
     s.appendChild (sh, nullptr);
+}
+
+void MotionFxProcessor::writeShapesToState (juce::ValueTree& s) const
+{
+    writeShapesOnly (s);
+    juce::ValueTree mp ("MORPH");
+    for (int c = 0; c < motion::extras::NumCorners; ++c)
+    {
+        juce::StringArray vals;
+        for (int k = 0; k < motion::extras::kMorphDest; ++k) vals.add (juce::String (scene[(size_t) c][(size_t) k].load(), 4));
+        mp.setProperty ("c" + juce::String (c), vals.joinIntoString (","), nullptr);
+    }
+    mp.setProperty ("locks", (int) lockMask, nullptr);
+    auto old = s.getChildWithName ("MORPH");
+    if (old.isValid()) s.removeChild (old, nullptr);
+    s.appendChild (mp, nullptr);
+}
+
+void MotionFxProcessor::readMorphFromState (const juce::ValueTree& s)
+{
+    resetScenes();
+    lockMask = 0;
+    auto mp = s.getChildWithName ("MORPH");
+    if (! mp.isValid()) return;
+    for (int c = 0; c < motion::extras::NumCorners; ++c)
+    {
+        juce::StringArray vals;
+        vals.addTokens (mp.getProperty ("c" + juce::String (c)).toString(), ",", "");
+        for (int k = 0; k < motion::extras::kMorphDest && k < vals.size(); ++k)
+            scene[(size_t) c][(size_t) k].store (juce::jlimit (0.f, 1.f, vals[k].getFloatValue()));
+    }
+    lockMask = (uint32_t) (int) mp.getProperty ("locks", 0) & 0xFFFFu;
 }
 
 void MotionFxProcessor::readShapesFromState (const juce::ValueTree& s)
@@ -301,6 +491,7 @@ bool MotionFxProcessor::loadUserPreset (const juce::String& name)
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return false;
     auto s = juce::ValueTree::fromXml (*xml);
     readShapesFromState (s);
+    readMorphFromState (s);
     apvts.replaceState (s);
     currentPresetName = name;
     return true;
@@ -321,6 +512,7 @@ void MotionFxProcessor::setStateInformation (const void* data, int size)
             auto s = juce::ValueTree::fromXml (*xml);
             currentPresetName = s.getProperty ("presetName", "Init").toString();
             readShapesFromState (s);
+            readMorphFromState (s);
             apvts.replaceState (s);
         }
 }
