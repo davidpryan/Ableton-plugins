@@ -9,6 +9,11 @@ RetroBoxAudioProcessor::RetroBoxAudioProcessor()
       apvts(*this, &undo, "RetroBox", rb::createLayout()),
       presets(apvts)
 {
+    // Factory presets as host programs (Live's preset menu, Push, Ableton preset pack)
+    programs.count = [this] { int n = 0; for (const auto& p : presets.getEntries()) { if (! p.factory) break; ++n; } return n; };
+    programs.name  = [this] (int i) { return presets.getEntries()[(size_t) i].name; };
+    programs.load  = [this] (int i) { presets.load (i); };
+    programs.currentIndex = [this] { return presets.getCurrentIndex(); };
     // Bind every engine field to its parameter by id (ids == field names, enforced here).
 #define X(n) { auto* a = apvts.getRawParameterValue(#n); jassert(a != nullptr); if (a != nullptr) paramMap.push_back({ a, &ep.n }); }
     RB_PARAM_LIST(X)

@@ -49,9 +49,10 @@ another workflow (`workflow_call`), and uploads the pack as the
 
 Plug-ins whose factory presets live only in their own preset menu (they report a
 single program to the host) are listed as skipped in `pack-index.json`. To add
-them, expose the presets as JUCE programs (`getNumPrograms`,
-`setCurrentProgram`, `getProgramName`); that also lists them in Live's device
-preset menu and on Push.
+one, expose its presets as JUCE programs. The simplest way is to copy
+`Source/HostPrograms.h` from a plug-in that has it (for example Hat Roller) and
+wire its `count`, `name` and `load` callbacks to the plug-in's preset manager.
+That also lists the presets in Live's device preset menu and on Push.
 
 Run locally (Linux):
 

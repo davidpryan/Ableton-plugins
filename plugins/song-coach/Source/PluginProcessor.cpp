@@ -101,6 +101,11 @@ SongCoachProcessor::SongCoachProcessor()
                       .withInput("Audio In (key detection)", juce::AudioChannelSet::stereo(), false)),
       apvts(*this, &undo, "SongCoach", createLayout()), presets(apvts, &undo)
 {
+    // Factory presets as host programs (Live's preset menu, Push, Ableton preset pack)
+    programs.count = [this] { return presets.getNumFactory(); };
+    programs.name  = [this] (int i) { return presets.getNames()[i]; };
+    programs.load  = [this] (int i) { presets.loadIndex (i); };
+    programs.currentIndex = [this] { return presets.getCurrentIndex(); };
     for (auto* p : getParameters())
         if (auto* r = dynamic_cast<juce::RangedAudioParameter*>(p)) {
             allParams.push_back(r);

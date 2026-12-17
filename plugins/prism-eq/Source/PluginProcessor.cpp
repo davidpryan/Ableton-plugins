@@ -1,3 +1,4 @@
+#include "Presets.h"
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <chrono>
@@ -24,6 +25,14 @@ PrismEqProcessor::PrismEqProcessor()
                                        .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false)),
       apvts (*this, &undo, "STATE", params::createLayout())
 {
+    // Factory presets as host programs (Live's preset menu, Push, Ableton preset pack)
+    programs.count = [] { return (int) presets::factory().size(); };
+    programs.name  = [] (int i) { return presets::factory()[(size_t) i].name; };
+    programs.load  = [this] (int i)
+    {
+        presets::applyFactory (*this, i);
+        apvts.state.setProperty ("presetName", presets::factory()[(size_t) i].name, nullptr);
+    };
     pc.bind (apvts);
     for (auto& v : smartFit) v.store (0.f);
     for (auto& v : matchFit) v.store (0.f);

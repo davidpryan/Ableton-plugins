@@ -1,6 +1,7 @@
 // Sub Swell - processor: mono sub / 808 instrument with a built-in tempo-synced ducker.
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "HostPrograms.h"
 #include <array>
 #include <atomic>
 #include "Params.h"
@@ -25,10 +26,10 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 4.0; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return {}; }
+    int getNumPrograms() override { return programs.getNum(); }
+    int getCurrentProgram() override { return programs.getCurrent(); }
+    void setCurrentProgram (int i) override { programs.select (i); }
+    const juce::String getProgramName (int i) override { return programs.getName (i); }
     void changeProgramName(int, const juce::String&) override {}
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
@@ -70,6 +71,9 @@ private:
     int tableShape = -1;
     double sampleRate = 44100.0;
     int lastNoteOnChan = 0;
+
+    HostPrograms programs;   // last member: destroyed first
+
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SubSwellProcessor)
 };

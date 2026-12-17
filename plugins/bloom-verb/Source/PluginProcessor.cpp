@@ -109,6 +109,11 @@ BloomVerbAudioProcessor::BloomVerbAudioProcessor()
       apvts (*this, &undoManager, "BloomVerb", createParameterLayout()),
       presets (apvts)
 {
+    // Factory presets as host programs (Live's preset menu, Push, Ableton preset pack)
+    programs.count = [this] { int n = 0; for (const auto& p : presets.getAll()) { if (! p.factory) break; ++n; } return n; };
+    programs.name  = [this] (int i) { return presets.getAll()[(size_t) i].name; };
+    programs.load  = [this] (int i) { presets.loadIndex (i); };
+    programs.currentIndex = [this] { return presets.getCurrentIndex(); };
     raw = std::make_unique<Raw> (apvts);
     irThread = std::make_unique<IRThread> (*this);
     irThread->startThread();

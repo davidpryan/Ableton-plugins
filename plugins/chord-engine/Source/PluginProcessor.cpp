@@ -125,6 +125,11 @@ ChordEngineProcessor::ChordEngineProcessor()
       apvts(*this, &undo, "ChordEngine", createLayout()),
       presets(apvts, &undo)
 {
+    // Factory presets as host programs (Live's preset menu, Push, Ableton preset pack)
+    programs.count = [this] { return presets.getNumFactory(); };
+    programs.name  = [this] (int i) { return presets.getNames()[i]; };
+    programs.load  = [this] (int i) { presets.loadIndex (i); };
+    programs.currentIndex = [this] { return presets.getCurrentIndex(); };
     using namespace ids;
     auto R = [&](const char* id) { return apvts.getRawParameterValue(id); };
     p.source = R(source); p.style = R(style); p.keyRoot = R(keyRoot); p.scale = R(scale); p.chordKind = R(chordKind); p.chordOct = R(chordOct);

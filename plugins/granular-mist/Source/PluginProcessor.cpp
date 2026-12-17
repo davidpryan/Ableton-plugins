@@ -84,6 +84,11 @@ GranularMistAudioProcessor::GranularMistAudioProcessor()
       morph (apvts),
       presets (apvts, morph)
 {
+    // Factory presets as host programs (Live's preset menu, Push, Ableton preset pack)
+    programs.count = [this] { int n = 0; for (const auto& p : presets.getAll()) { if (! p.factory) break; ++n; } return n; };
+    programs.name  = [this] (int i) { return presets.getAll()[(size_t) i].name; };
+    programs.load  = [this] (int i) { presets.loadIndex (i); };
+    programs.currentIndex = [this] { return presets.getCurrentIndex(); };
     const auto& defs = paramDefs();
     raw.resize (defs.size()); prm.resize (defs.size());
     for (size_t k = 0; k < defs.size(); ++k)

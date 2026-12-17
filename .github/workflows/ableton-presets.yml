@@ -57,7 +57,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y $APT_DEPS
+        run: |
+          # A third-party apt source on the runner sometimes 403s; the Ubuntu archive is all we need.
+          sudo apt-get update || true
+          sudo apt-get install -y $APT_DEPS
       - name: Build preset dumper
         run: |
           cmake -S tools/ableton-presets/dumper -B build/dumper -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -81,7 +84,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y $APT_DEPS
+        run: |
+          # A third-party apt source on the runner sometimes 403s; the Ubuntu archive is all we need.
+          sudo apt-get update || true
+          sudo apt-get install -y $APT_DEPS
       - uses: actions/download-artifact@v4
         with:
           name: preset-dumper
