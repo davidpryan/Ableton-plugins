@@ -1,0 +1,174 @@
+name: Filter Lab
+
+on:
+  push:
+    paths: ['plugins/filter-lab/**', '.github/workflows/filter-lab.yml']
+  pull_request:
+    paths: ['plugins/filter-lab/**', '.github/workflows/filter-lab.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxinerama-dev libxrandr-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb
+
+      - name: Engine tests (no JUCE)
+        shell: bash
+        run: |
+          cmake -S plugins/filter-lab -B build-tests -DFILTERLAB_BUILD_TESTS=ON -DFILTERLAB_TESTS_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-tests --config Release
+          ctest --test-dir build-tests -C Release --output-on-failure
+
+      - name: Cache FetchContent
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-${{ runner.os }}-${{ hashFiles('plugins/filter-lab/CMakeLists.txt') }}
+
+      - name: Configure
+        run: cmake -S plugins/filter-lab -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Filter Lab
+        run: cmake --build build --config Release --target FilterLab_VST3 --parallel
+
+      - name: Locate VST3
+        shell: bash
+        run: |
+          P=$(find build -type d -name "Filter Lab.vst3" | head -n 1)
+          echo "VST3_PATH=$P" >> "$GITHUB_ENV"
+          echo "Found: $P"
+          test -n "$P"
+
+      - name: Download pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+
+      - name: Download pluginval (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip -o pluginval.zip
+          unzip pluginval.zip -d pluginval
+          chmod +x pluginval/pluginval
+
+      - name: pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process --timeout-ms 120000 "$env:VST3_PATH"
+
+      - name: pluginval (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ./pluginval/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 "$VST3_PATH"
+
+      - name: Build installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: plugins/filter-lab
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          $v = Join-Path $env:GITHUB_WORKSPACE $env:VST3_PATH
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVstSource=$v" installer\FilterLab.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FilterLab-Windows-installer
+          path: plugins/filter-lab/installer/Output/*.exe
+          if-no-files-found: error
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: FilterLab-${{ runner.os }}-vst3
+          path: ${{ env.VST3_PATH }}
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    env:
+      VST3: "build-mac/FilterLab_artefacts/Release/VST3/Filter Lab.vst3"
+      AU: "build-mac/FilterLab_artefacts/Release/AU/Filter Lab.component"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Engine tests (no JUCE)
+        run: |
+          cmake -S plugins/filter-lab -B build-tests -DFILTERLAB_BUILD_TESTS=ON -DFILTERLAB_TESTS_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-tests --config Release
+          ctest --test-dir build-tests -C Release --output-on-failure
+
+      - name: Configure (universal arm64 + x86_64)
+        run: |
+          cmake -S plugins/filter-lab -B build-mac -G Xcode \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build VST3 and AU
+        run: cmake --build build-mac --config Release --target FilterLab_VST3 FilterLab_AU -- -quiet
+
+      - name: Check universal binaries and ad-hoc sign
+        run: |
+          lipo -info "$VST3/Contents/MacOS/Filter Lab"
+          lipo -info "$AU/Contents/MacOS/Filter Lab"
+          lipo "$VST3/Contents/MacOS/Filter Lab" -verify_arch arm64 x86_64
+          lipo "$AU/Contents/MacOS/Filter Lab" -verify_arch arm64 x86_64
+          codesign --force --deep --sign - "$VST3"
+          codesign --force --deep --sign - "$AU"
+
+      - name: Download pluginval
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip -o pluginval.zip
+          unzip -q pluginval.zip -d pluginval
+
+      - name: pluginval (VST3)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 "$VST3"
+
+      - name: Install AU and run auval
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$AU" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i olau || true
+          auval -strict -v aufx Fltl Olau
+
+      - name: pluginval (AU)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 ~/Library/Audio/Plug-Ins/Components/"Filter Lab.component"
+
+      - name: Build macOS installer (.pkg)
+        run: |
+          ROOT=$(mktemp -d)
+          mkdir -p "$ROOT/vst3" "$ROOT/au"
+          cp -R "$VST3" "$ROOT/vst3/"
+          cp -R "$AU" "$ROOT/au/"
+          pkgbuild --root "$ROOT/vst3" --identifier com.olaudio.filterlab.vst3 --version 1.0.0 \
+            --install-location /Library/Audio/Plug-Ins/VST3 FilterLab-VST3.pkg
+          pkgbuild --root "$ROOT/au" --identifier com.olaudio.filterlab.au --version 1.0.0 \
+            --install-location /Library/Audio/Plug-Ins/Components FilterLab-AU.pkg
+          productbuild --package FilterLab-VST3.pkg --package FilterLab-AU.pkg FilterLab-1.0.0-macOS.pkg
+          mkdir -p mac-out
+          mv FilterLab-1.0.0-macOS.pkg mac-out/
+          (cd build-mac/FilterLab_artefacts/Release && zip -qry "$GITHUB_WORKSPACE/mac-out/FilterLab-macOS-VST3-AU.zip" "VST3/Filter Lab.vst3" "AU/Filter Lab.component")
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@v4
+        with:
+          name: FilterLab-macOS-universal
+          path: mac-out/*
+          if-no-files-found: error
