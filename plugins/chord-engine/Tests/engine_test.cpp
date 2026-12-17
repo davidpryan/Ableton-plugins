@@ -332,8 +332,107 @@ static void testRobustness() {
     for (auto& e : r.all) CHECK(e.note >= 0 && e.note < 128 && e.sample >= 0 && e.sample < 256);
 }
 
+static void testHarmony() {
+    // ---- voice leading analysis ----
+    {
+        auto r = analyzeVoiceLeading({ 60, 64, 67 }, { 60, 65, 69 });      // C -> F: root stays, 3rd->4th, 5th->6th
+        CHECK_EQ(r.totalMotion, 3); CHECK_EQ(r.commonTones, 1); CHECK_EQ(r.maxLeap, 2); CHECK(!r.parallelFifths && !r.parallelOctaves);
+        auto p5 = analyzeVoiceLeading({ 48, 55 }, { 50, 57 });             // both voices up a step, perfect fifth apart
+        CHECK(p5.parallelFifths);
+        auto p8 = analyzeVoiceLeading({ 48, 60 }, { 50, 62 }); CHECK(p8.parallelOctaves);
+        auto ok = analyzeVoiceLeading({ 48, 55 }, { 50, 54 });             // contrary motion: not parallel
+        CHECK(!ok.parallelFifths);
+        auto uneven = analyzeVoiceLeading({ 60, 64, 67 }, { 48, 60, 64, 67 });
+        CHECK_EQ((int) uneven.voices.size(), 4); CHECK_EQ(uneven.commonTones, 3);
+        CHECK_EQ(analyzeVoiceLeading({}, { 60, 64 }).totalMotion, 0);
+    }
+    // ---- voicing modes ----
+    {
+        int nb = 0;
+        CHECK(modeVoicing(VmOff, { 0, 4, 7 }, 48, nb).empty());
+        auto g = modeVoicing(VmGospel, { 0, 3, 7, 10 }, 48, nb);   // Cm7-ish: root C3
+        CHECK_EQ(nb, 2); CHECK(std::is_sorted(g.begin(), g.end()));
+        CHECK_EQ(g[0], 36); CHECK_EQ(g[1], 43);                                // root and fifth an octave down
+        std::set<int> pcs; for (size_t i = (size_t) nb; i < g.size(); ++i) pcs.insert(((g[i] % 12) + 12) % 12);
+        CHECK(pcs.count(3) && pcs.count(10) && pcs.count(2) && pcs.count(5));  // 3, b7, 9, 11
+        CHECK(!pcs.count(7));                                                  // fifth lives in the left hand
+        for (size_t i = (size_t) nb; i < g.size(); ++i) CHECK(g[i] > 48 && g[i] <= 48 + 24);
+        auto d = modeVoicing(VmGospel, { 0, 4, 7, 10 }, 55, nb);               // G7 -> 3, b7, 9, 13
+        std::set<int> dp; for (size_t i = (size_t) nb; i < d.size(); ++i) dp.insert(((d[i] % 12) + 12) % 12);
+        CHECK(dp.count((55 + 4) % 12) && dp.count((55 + 10) % 12) && dp.count((55 + 2) % 12) && dp.count((55 + 9) % 12));
+        auto f = modeVoicing(VmFutureBass, { 0, 4, 7, 11 }, 53, nb);
+        CHECK_EQ(nb, 2); CHECK_EQ(f[0], 41); CHECK_EQ(f[1], 53); CHECK(f.size() >= 7);
+        CHECK(f.back() - f.front() >= 24);                                     // wide stack
+        // fit to previous keeps the upper structure within an octave shift of the target
+        auto fit = fitUpperToPrevious(f, nb, { 90, 94 });
+        CHECK(fit[2] >= f[2]); CHECK_EQ(fit[0], f[0]);
+        CHECK(fitUpperToPrevious(f, nb, {}) == f);
+    }
+    // ---- engine integration: mode changes the played chord and keeps bass first ----
+    {
+        Runner r; r.s.source = SrcScale; r.s.style = StyleBlock; r.s.voiceLead = false; r.s.voiceMode = VmGospel; r.apply();
+        r.run(1, { { 10, 60, 100, true } });
+        std::set<int> ons; for (auto& e : r.all) if (e.on) ons.insert(e.note);
+        CHECK(ons.size() >= 5);
+        CHECK(*ons.begin() < 48);
+        Runner r0; r0.s.source = SrcScale; r0.s.voiceLead = false; r0.apply(); r0.run(1, { { 10, 60, 100, true } });
+        int n0 = 0; for (auto& e : r0.all) if (e.on) ++n0;
+        CHECK_EQ(n0, 3);                                                       // mode off is untouched
+        Runner rf; rf.s.source = SrcScale; rf.s.voiceMode = VmFutureBass; rf.apply(); rf.run(1, { { 10, 60, 100, true } });
+        int nf = 0; for (auto& e : rf.all) if (e.on) ++nf; CHECK(nf >= 7);
+    }
+    // ---- voicedProgression ----
+    {
+        Engine e; e.prepare(48000.0);
+        Settings s; s.progLen = 4; s.voiceLead = true; e.setSettings(s);
+        auto vp = e.voicedProgression();
+        CHECK_EQ((int) vp.size(), 4);
+        // smooth: with voice leading, each transition moves less than the root-position stack
+        int smooth = 0, plain = 0;
+        for (size_t i = 1; i < vp.size(); ++i) smooth += analyzeVoiceLeading(vp[i - 1], vp[i]).totalMotion;
+        Settings s2 = s; s2.voiceLead = false; e.setSettings(s2);
+        auto vp2 = e.voicedProgression();
+        for (size_t i = 1; i < vp2.size(); ++i) plain += analyzeVoiceLeading(vp2[i - 1], vp2[i]).totalMotion;
+        CHECK(smooth < plain);
+        Settings s3 = s; s3.voiceMode = VmGospel; e.setSettings(s3);
+        auto vp3 = e.voicedProgression(); CHECK_EQ((int) vp3.size(), 4); CHECK(vp3[0].size() > 4);
+    }
+    // ---- reharmonization ----
+    {
+        auto has = [](const std::vector<ReharmOption>& v, int root, int type) { for (auto& o : v) if (o.rootOffset == root && o.type == type) return true; return false; };
+        auto d = reharmonize(7, 8, 0, false);                                  // V7 -> I
+        CHECK(has(d, 1, 8));                                                   // tritone sub bII7
+        CHECK(has(d, 7, 23));                                                  // altered
+        auto m = reharmonize(0, 0, 5, false);                                  // I -> IV
+        CHECK(has(m, 9, 9));                                                   // vi7
+        CHECK(has(m, 0, 1 + 8));                                               // parallel minor (m7)
+        CHECK(has(m, 0, 17));                                                  // maj9
+        CHECK(has(m, 0, 8));                                                   // V7/IV = I7
+        auto mi = reharmonize(9, 1, 2, true);
+        CHECK(has(mi, 0, 7));                                                  // relative major
+        for (auto& o : d) CHECK(!(o.rootOffset == 7 && o.type == 8));          // never offers the chord itself
+        auto back = reharmonize(2, 9, 0, false); CHECK(has(back, 10, 8));      // backdoor into I
+        CHECK(reharmonize(0, -1, -1, false).size() > 0);                       // out-of-range type is tolerated
+        // whole progression
+        std::array<ProgSlot, kMaxProgSlots> sl {};
+        int offs[4] = { 0, 9, 2, 7 }, tps[4] = { 7, 9, 9, 8 };
+        for (int i = 0; i < 4; ++i) { sl[(size_t) i].rootOffset = offs[i]; sl[(size_t) i].type = tps[i]; }
+        auto orig = sl;
+        CHECK_EQ(reharmonizeProgression(sl, 4, false, 0.f, 5), 0);
+        for (int i = 0; i < 4; ++i) CHECK(sl[(size_t) i].rootOffset == orig[(size_t) i].rootOffset && sl[(size_t) i].type == orig[(size_t) i].type);
+        auto a = orig, b = orig;
+        const int na = reharmonizeProgression(a, 4, false, 1.f, 77), nb2 = reharmonizeProgression(b, 4, false, 1.f, 77);
+        CHECK(na > 0); CHECK_EQ(na, nb2);
+        for (int i = 0; i < 4; ++i) CHECK(a[(size_t) i].rootOffset == b[(size_t) i].rootOffset && a[(size_t) i].type == b[(size_t) i].type);   // deterministic
+        auto lk = orig; lk[1].locked = true; reharmonizeProgression(lk, 4, false, 1.f, 3);
+        CHECK(lk[1].rootOffset == orig[1].rootOffset && lk[1].type == orig[1].type);
+        auto au = orig; au[2].type = -1; reharmonizeProgression(au, 4, false, 1.f, 9);
+        CHECK(au[2].type == -1);                                               // auto slots untouched
+    }
+}
+
 int main() {
-    testTheory(); testBlockScale(); testStrum(); testArp(); testGroove(); testProgression(); testMapAndHold(); testMidiExport(); testRobustness();
+    testTheory(); testBlockScale(); testStrum(); testArp(); testGroove(); testProgression(); testMapAndHold(); testMidiExport(); testRobustness(); testHarmony();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

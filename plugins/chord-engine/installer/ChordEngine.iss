@@ -2,7 +2,7 @@
 #ifndef Vst3Dir
   #define Vst3Dir "..\build\ChordEngine_artefacts\Release\VST3\Chord Engine.vst3"
 #endif
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 
 [Setup]
 AppId={{B7D2E4F1-3A6C-4E58-8F19-7C2D5A9E1B34}

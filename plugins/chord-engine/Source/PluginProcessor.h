@@ -56,6 +56,7 @@ public:
     void randomizeGroove(float complexity);
     void randomizeArp();
     void regenerateProgression(bool newSeed);
+    int reharmonizeProgression(float amount);       // returns the number of chords changed
     void setProgSlot(int slot, int rootOffset, int type, int beats);
     void auditionNote(int note, bool on);           // routed through the engine like incoming MIDI
     float rawParam(const char* id) const { return apvts.getRawParameterValue(id)->load(); }
@@ -77,7 +78,7 @@ private:
             *fixedVel, *velFixed, *humVel, *humTime, *strumMs, *strumDir, *strumCurve, *trigLow, *trigHigh, *passThru, *scaleLock, *hold,
             *ksOn, *ksBase, *arpPattern, *arpRate, *arpFeel, *arpOctaves, *arpLen, *arpGate, *arpSwing, *arpHum, *arpRetrig,
             *gvRate, *gvFeel, *gvLen, *gvGate, *gvSwing, *progMode, *progLen, *audition, *seed, *outChannel, *midiOut,
-            *synthOn, *synthVol, *synthWave, *synthCutoff, *synthAttack, *synthRelease, *mapWrap, *mapWrapBase;
+            *synthOn, *synthVol, *synthWave, *synthCutoff, *synthAttack, *synthRelease, *mapWrap, *mapWrapBase, *voiceMode;
         std::array<std::atomic<float>*, ce::kSteps> aOn, aOct, aIdx, aVel, aGate, gOn, gVel, gLen;
         std::array<std::atomic<float>*, ce::kMaxProgSlots> pRoot, pType, pBeats, pInv, pLock;
     } p {};
