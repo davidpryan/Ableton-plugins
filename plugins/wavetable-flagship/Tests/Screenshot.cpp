@@ -139,6 +139,19 @@ int main()
     save (*editor, dir.getChildFile ("synth-lfo.png"));
     editor->selectModTab (12); settle (20);
     save (*editor, dir.getChildFile ("synth-macros.png"));
+    // wave 2: spectral warp and growl macros
+    {
+        const auto& list = proc.getPresetManager().getPresets();
+        for (int i = 0; i < (int) list.size(); ++i)
+            if (list[(size_t) i].isFactory && list[(size_t) i].name == "Spectral Growler") { proc.getPresetManager().loadByIndex (i); break; }
+        renderAudio (proc, 1, true);
+        for (int i = 0; i < 12; ++i) renderAudio (proc, 4, false);
+        editor->showPage (0); editor->selectModTab (4); settle (20);
+        save (*editor, dir.getChildFile ("spectral-growl.png"));
+        editor->selectModTab (12); settle (20);
+        save (*editor, dir.getChildFile ("growl-macros.png"));
+        check (findVisible<juce::TextButton> (*editor, [] (juce::TextButton& b) { return b.getButtonText() == "GROWL"; }) != nullptr, "GROWL button is on the Macros tab");
+    }
     // 3. MOD MATRIX
     editor->showPage (1); settle (20);
     save (*editor, dir.getChildFile ("matrix.png"));

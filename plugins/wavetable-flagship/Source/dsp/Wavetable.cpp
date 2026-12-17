@@ -52,6 +52,7 @@ WavetableData::WavetableData (const juce::String& n, const std::vector<std::vect
     static_assert ((1 << order) == kFrameSize);
     juce::dsp::FFT fft (order);
     std::vector<float> spectrum ((size_t) kFrameSize * 2), work ((size_t) kFrameSize * 2);
+    spectra.resize ((size_t) numFrames);
 
     for (int f = 0; f < numFrames; ++f)
     {
@@ -59,6 +60,7 @@ WavetableData::WavetableData (const juce::String& n, const std::vector<std::vect
         std::copy (sourceFrames[(size_t) f].begin(), sourceFrames[(size_t) f].end(), spectrum.begin());
         fft.performRealOnlyForwardTransform (spectrum.data(), true);
         spectrum[0] = spectrum[1] = 0.0f; // DC
+        spectral::analyse (spectrum.data(), spectra[(size_t) f]);
 
         for (int m = 0; m < kNumMips; ++m)
         {

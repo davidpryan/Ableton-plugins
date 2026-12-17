@@ -19,16 +19,30 @@ namespace
         return f[i] + fr * (f[i + 1] - f[i]);
     }
 
-    inline float readHermite (const float* f, float ph) noexcept
+    template <int N>
+    inline float readHermiteN (const float* f, float ph) noexcept
     {
-        const float x = ph * (float) kFS;
-        const int i = juce::jlimit (0, kFS - 1, (int) x);
+        const float x = ph * (float) N;
+        const int i = juce::jlimit (0, N - 1, (int) x);
         const float t = x - (float) i;
-        const float xm1 = f[i == 0 ? kFS - 1 : i - 1], x0 = f[i], x1 = f[i + 1], x2 = f[i + 2];
+        const float xm1 = f[i == 0 ? N - 1 : i - 1], x0 = f[i], x1 = f[i + 1], x2 = f[i + 2];
         const float c1 = 0.5f * (x1 - xm1);
         const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
         const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
         return ((c3 * t + c2) * t + c1) * t + x0;
+    }
+
+    inline float readHermite (const float* f, float ph) noexcept
+    {
+        return readHermiteN<kFS> (f, ph);
+    }
+
+    inline float readLinear1024 (const float* f, float ph) noexcept
+    {
+        const float x = ph * (float) spectral::kCycle;
+        const int i = juce::jlimit (0, spectral::kCycle - 1, (int) x);
+        const float fr = x - (float) i;
+        return f[i] + fr * (f[i + 1] - f[i]);
     }
 
     /** Extra harmonic content a warp adds, used to pick a darker mip so warps do not alias. */
@@ -203,6 +217,7 @@ void Oscillator::reset() noexcept
     samplePos.fill (-1.0);
     for (auto& g : grains) g.active = false;
     grainTimer = 0.0;
+    specCycle.valid = false;
 }
 
 void Oscillator::noteOn (float startPhase, float randomPhase, juce::uint32 seed) noexcept
@@ -215,6 +230,7 @@ void Oscillator::noteOn (float startPhase, float randomPhase, juce::uint32 seed)
     samplePos.fill (-1.0);
     for (auto& g : grains) g.active = false;
     grainTimer = 1.0; // spawn a grain immediately
+    specCycle.valid = false;
 }
 
 void Oscillator::render (const OscRenderParams& p, const WavetableData* table, const SampleData* sample,
@@ -282,6 +298,22 @@ void Oscillator::renderWavetable (const OscRenderParams& p, const WavetableData&
                            * warpHarmonicFactor (p.warp2, juce::jmax (p.warp2Amt0, p.warp2Amt1));
     const bool hq = p.highQuality;
 
+    // Spectral warps: build (or refresh) the warped cycle once per block for the whole oscillator
+    const bool spec1 = spectral::isSpectral (p.warp) && juce::jmax (p.warpAmt0, p.warpAmt1) > 0.0005f;
+    const bool spec2 = spectral::isSpectral (p.warp2) && juce::jmax (p.warp2Amt0, p.warp2Amt1) > 0.0005f;
+    const bool useSpec = spec1 || spec2;
+    const WarpMode phaseWarp1 = spec1 || spectral::isSpectral (p.warp) ? WarpMode::Off : p.warp;
+    const WarpMode phaseWarp2 = spec2 || spectral::isSpectral (p.warp2) ? WarpMode::Off : p.warp2;
+    if (useSpec)
+    {
+        float maxInc = 0.0f;
+        for (int u = 0; u < voices; ++u) maxInc = juce::jmax (maxInc, juce::jmax (p.freq0, p.freq1) * ratio[u] * (float) invSr);
+        const float phaseFactor = warpHarmonicFactor (phaseWarp1, juce::jmax (p.warpAmt0, p.warpAmt1))
+                                * warpHarmonicFactor (phaseWarp2, juce::jmax (p.warp2Amt0, p.warp2Amt1));
+        updateSpectralCycle (p, table, maxInc, phaseFactor);
+    }
+    const float specInvInterval = 1.0f / (float) kSpecInterval;
+
     for (int u = 0; u < voices; ++u)
     {
         const double inc0 = (double) (p.freq0 * ratio[u]) * invSr;
@@ -299,15 +331,29 @@ void Oscillator::renderWavetable (const OscRenderParams& p, const WavetableData&
             float amp = 1.0f;
             const float fmv = fm != nullptr ? fm[s] : 0.0f;
             float wp = (float) ph;
-            if (p.warp != WarpMode::Off)  wp = warpPhase (p.warp, wp, warpA[(size_t) s], fmv, amp);
-            if (p.warp2 != WarpMode::Off) wp = warpPhase (p.warp2, wp, warpB[(size_t) s], fmv, amp);
+            if (phaseWarp1 != WarpMode::Off) wp = warpPhase (phaseWarp1, wp, warpA[(size_t) s], fmv, amp);
+            if (phaseWarp2 != WarpMode::Off) wp = warpPhase (phaseWarp2, wp, warpB[(size_t) s], fmv, amp);
             wp = juce::jlimit (0.0f, 0.99999f, wp);
 
-            const float* fa = table.getFrame (frameA[(size_t) s], mip);
-            const float* fb = table.getFrame (frameB[(size_t) s], mip);
             float v;
-            if (hq) { const float a = readHermite (fa, wp), b = readHermite (fb, wp); v = a + frameFrac[(size_t) s] * (b - a); }
-            else    { const float a = readLinear (fa, wp), b = readLinear (fb, wp); v = a + frameFrac[(size_t) s] * (b - a); }
+            if (useSpec)
+            {
+                const float w = juce::jmin (1.0f, (float) (specCycle.age + s) * specInvInterval);
+                const float cur = hq ? readHermiteN<spectral::kCycle> (specCycle.cur.data(), wp) : readLinear1024 (specCycle.cur.data(), wp);
+                if (w >= 1.0f) v = cur;
+                else
+                {
+                    const float prv = hq ? readHermiteN<spectral::kCycle> (specCycle.prev.data(), wp) : readLinear1024 (specCycle.prev.data(), wp);
+                    v = prv + w * (cur - prv);
+                }
+            }
+            else
+            {
+                const float* fa = table.getFrame (frameA[(size_t) s], mip);
+                const float* fb = table.getFrame (frameB[(size_t) s], mip);
+                if (hq) { const float a = readHermite (fa, wp), b = readHermite (fb, wp); v = a + frameFrac[(size_t) s] * (b - a); }
+                else    { const float a = readLinear (fa, wp), b = readLinear (fb, wp); v = a + frameFrac[(size_t) s] * (b - a); }
+            }
 
             v *= amp * level[(size_t) s];
             outL[s] += v * gl;
@@ -320,6 +366,42 @@ void Oscillator::renderWavetable (const OscRenderParams& p, const WavetableData&
         }
         phase[(size_t) u] = ph;
     }
+    if (useSpec) specCycle.age = juce::jmin (kSpecInterval, specCycle.age + n);
+}
+
+void Oscillator::updateSpectralCycle (const OscRenderParams& p, const WavetableData& table, float maxIncrement, float phaseWarpFactor) noexcept
+{
+    auto& sc = specCycle;
+    const int numFrames = table.getNumFrames();
+    const float pos = juce::jlimit (0.0f, 1.0f, p.pos1) * (float) (numFrames - 1);
+    const int fa = juce::jlimit (0, numFrames - 1, (int) pos);
+    const int fb = juce::jmin (numFrames - 1, fa + 1);
+    const float frac = pos - (float) fa;
+    const int maxHarm = juce::jlimit (1, spectral::kHarm, (int) (0.45f / juce::jmax (1.0e-7f, maxIncrement * phaseWarpFactor)));
+
+    const bool same = sc.valid && sc.table == &table && sc.frameA == fa && sc.frameB == fb && std::abs (sc.frac - frac) < 0.004f
+                   && sc.maxHarm == maxHarm && sc.mode1 == p.warp && sc.mode2 == p.warp2
+                   && std::abs (sc.amt1 - p.warpAmt1) < 0.004f && std::abs (sc.amt2 - p.warp2Amt1) < 0.004f;
+    if (same) return;
+    if (sc.valid && sc.age < kSpecInterval && sc.table == &table) return;   // still crossfading to the last build
+
+    const auto& sa = table.getSpectrum (fa);
+    const auto& sb = table.getSpectrum (fb);
+    for (int k = 1; k <= spectral::kHarm; ++k)
+    {
+        specScratch[(size_t) k].re = sa[(size_t) k].re + frac * (sb[(size_t) k].re - sa[(size_t) k].re);
+        specScratch[(size_t) k].im = sa[(size_t) k].im + frac * (sb[(size_t) k].im - sa[(size_t) k].im);
+    }
+    if (spectral::isSpectral (p.warp))  spectral::apply (p.warp, p.warpAmt1, specScratch);
+    if (spectral::isSpectral (p.warp2)) spectral::apply (p.warp2, p.warp2Amt1, specScratch);
+
+    if (sc.valid) sc.prev = sc.cur;
+    spectral::synthesise (specScratch, maxHarm, sc.cur.data());
+    if (! sc.valid || sc.table != &table) { sc.prev = sc.cur; sc.age = kSpecInterval; }
+    else sc.age = 0;
+    sc.valid = true; sc.table = &table;
+    sc.frameA = fa; sc.frameB = fb; sc.frac = frac; sc.maxHarm = maxHarm;
+    sc.mode1 = p.warp; sc.mode2 = p.warp2; sc.amt1 = p.warpAmt1; sc.amt2 = p.warp2Amt1;
 }
 
 void Oscillator::renderSample (const OscRenderParams& p, const SampleData& smp, float* outL, float* outR, float* outMono, int n) noexcept

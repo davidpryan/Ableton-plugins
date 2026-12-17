@@ -1,4 +1,5 @@
 #include "PresetManager.h"
+#include "GrowlMacros.h"
 
 namespace tessera
 {
@@ -90,6 +91,13 @@ B& vel (B& b, PID dest, float amt) { return b.route (ModSource::Velocity, dest, 
 B& mod (B& b, ModSource s, PID dest, float amt, bool bipolar = false, ModSource aux = ModSource::None) { return b.route (s, dest, amt, bipolar, aux); }
 // Macro that scales how much a source (e.g. an LFO) modulates a destination
 B& MA (B& b, int m, const char* name, ModSource src, PID dest, float amt, bool bipolar = true) { return b.route (src, dest, amt, bipolar, MAC (m)).macroName (m - 1, name); }
+
+// Growl macro: wires macro `m` to growl style `style` for oscillator `o` (0..2) and filter `f` (1..2)
+B& growlM (B& b, int m, int style, int o = 0, int f = 1)
+{
+    growl::forEachRoute (style, o, f - 1, [&] (PID dest, float amt) { b.route (MAC (m), dest, amt); });
+    return b.macroName (m - 1, growl::style (style).name);
+}
 
 // ---- voicing -----------------------------------------------------------------------------
 B& mono (B& b, float glide = 0.0f, bool legato = true)
@@ -457,6 +465,158 @@ const std::vector<FactoryPreset>& getFactoryPresets()
               wheel (b, PID::oscAPos, 0.3f); vel (b, PID::flt1Cutoff, 0.1f);
               vol (b, -3.5f);
               b.description ("Smooth evolving bass where a slow harmonic sweep rises and falls, ideal under long chords.");
+          } },
+
+//==============================================================================
+// GROWL AND SPECTRAL (wave 2): spectral warps, growl macros and the new mod sources
+//==============================================================================
+        { "Spectral Growler", "Bass", [] (B& b)
+          {
+              osc (b, 0, "Growl", 0.7f, 0.3f, 2, 0.1f); sub (b, SubShape::Sine, 0.5f);
+              warp (b, 0, WarpMode::HarmShift, 0.15f);
+              flt (b, 1, FilterType::LadderLP, 2200, 0.25f, 0.15f, 0.3f);
+              mono (b); amp (b, 0.002f, 0.4f, 0.9f, 0.12f);
+              lfo (b, 1, d1_8, LfoShape::sine()); mod (b, LFO (1), PID::oscAWarpAmt, 0.3f); mod (b, LFO (1), PID::flt1Cutoff, 0.1f);
+              dist (b, DistMode::Tube, 0.4f, 0.8f); ott (b, 0.3f);
+              growlM (b, 1, 0); M (b, 2, "Sub", PID::subLevel, 0.4f); M (b, 3, "Cutoff", PID::flt1Cutoff, 0.3f); M (b, 4, "Grit", PID::fxDistDrive, 0.5f);
+              wheel (b, PID::oscAWarpAmt, 0.4f);
+              vol (b, -4.0f);
+              b.description ("Growl bass built on the Harm Shift spectral warp. Macro 1 swells the warp, the drive and the filter together.");
+          } },
+
+        { "Formant Snarl", "Bass", [] (B& b)
+          {
+              osc (b, 0, "Reese Stack", 0.65f, 0.25f, 3, 0.2f); sub (b, SubShape::Sine, 0.45f);
+              warp (b, 0, WarpMode::Smear, 0.2f);
+              flt (b, 1, FilterType::Formant, 900, 0.35f, 0.1f, 0.2f); b.set (PID::flt1Var, 0.2f);
+              mono (b); amp (b, 0.003f, 0.4f, 0.9f, 0.15f);
+              lfo (b, 1, d1_4D, LfoShape::triangle()); mod (b, LFO (1), PID::flt1Var, 0.45f);
+              dist (b, DistMode::SoftClip, 0.35f, 0.7f); ott (b, 0.3f);
+              growlM (b, 1, 1); M (b, 2, "Smear", PID::oscAWarpAmt, 0.5f); M (b, 3, "Cutoff", PID::flt1Cutoff, 0.3f); M (b, 4, "Grit", PID::fxDistDrive, 0.5f);
+              wheel (b, PID::flt1Var, 0.5f); vel (b, PID::flt1Cutoff, 0.1f);
+              vol (b, -4.5f);
+              b.description ("A talking reese: the vowel formants sweep on a dotted-quarter triangle, and Spec Smear blurs the harmonics.");
+          } },
+
+        { "Screamer", "Bass", [] (B& b)
+          {
+              osc (b, 0, "Digital Harsh", 0.6f, 0.2f, 2, 0.1f); sub (b, SubShape::Sine, 0.5f);
+              warp (b, 0, WarpMode::HarmStretch, 0.1f);
+              flt (b, 1, FilterType::DiodeLP, 3500, 0.35f, 0.2f, 0.3f);
+              mono (b); amp (b, 0.002f, 0.3f, 0.9f, 0.1f);
+              lfo (b, 1, d1_8T, LfoShape::sawDown()); mod (b, LFO (1), PID::oscAWarpAmt, 0.35f);
+              dist (b, DistMode::Diode, 0.5f, 0.8f); ott (b, 0.35f);
+              growlM (b, 1, 2); M (b, 2, "Cutoff", PID::flt1Cutoff, 0.3f); M (b, 3, "Sub", PID::subLevel, 0.4f); M (b, 4, "Crush", PID::fxDistMix, 0.2f);
+              wheel (b, PID::oscAWarpAmt, 0.4f); at (b, PID::flt1Res, 0.2f);
+              vol (b, -5.0f);
+              b.description ("Dubstep-style screech: Harm Stretch pulls the overtones apart, macro 1 adds resonance and drive.");
+          } },
+
+        { "Hollow Rattle", "Bass", [] (B& b)
+          {
+              osc (b, 0, "Analog Saw", 0.65f, 0.3f, 3, 0.2f); sub (b, SubShape::Triangle, 0.45f);
+              warp (b, 0, WarpMode::Comb, 0.3f);
+              flt (b, 1, FilterType::LP24, 2800, 0.2f, 0.1f, 0.3f);
+              mono (b); amp (b, 0.002f, 0.35f, 0.85f, 0.12f);
+              lfo (b, 1, d1_16, LfoShape::square()); mod (b, LFO (1), PID::oscAWarpAmt, 0.15f);
+              dist (b, DistMode::Tube, 0.35f, 0.7f); ott (b, 0.3f);
+              growlM (b, 1, 3); M (b, 2, "Cutoff", PID::flt1Cutoff, 0.3f); M (b, 3, "Detune", PID::oscADetune, 0.4f); M (b, 4, "Grit", PID::fxDistDrive, 0.5f);
+              wheel (b, PID::oscAWarpAmt, 0.4f);
+              vol (b, -4.5f);
+              b.description ("A hollow, buzzing bass: Spec Comb notches the harmonics while sixteenth gates make it rattle.");
+          } },
+
+        { "Fold Fury", "Bass", [] (B& b)
+          {
+              osc (b, 0, "FM 1:2", 0.65f, 0.35f, 2, 0.08f); sub (b, SubShape::Sine, 0.5f);
+              warp (b, 0, WarpMode::SpecFold, 0.2f);
+              flt (b, 1, FilterType::LadderLP, 4000, 0.3f, 0.15f, 0.3f);
+              mono (b); amp (b, 0.002f, 0.3f, 0.9f, 0.1f);
+              lfo (b, 1, d1_8, LfoShape::sine()); mod (b, LFO (1), PID::oscAWarpAmt, 0.4f); mod (b, LFO (1), PID::oscAPos, 0.15f);
+              dist (b, DistMode::LinearFold, 0.35f, 0.7f); ott (b, 0.35f);
+              growlM (b, 1, 5); M (b, 2, "Cutoff", PID::flt1Cutoff, 0.3f); M (b, 3, "Sub", PID::subLevel, 0.4f); M (b, 4, "Mix", PID::fxDistMix, 0.2f);
+              wheel (b, PID::oscAWarpAmt, 0.35f);
+              vol (b, -5.0f);
+              b.description ("Harsh folded growl: Spec Fold reflects the top of the spectrum back down, with wavefolding after it.");
+          } },
+
+        { "Wobble Speedup", "Bass", [] (B& b)
+          {
+              osc (b, 0, "Growl", 0.7f, 0.25f, 2, 0.1f); sub (b, SubShape::Sine, 0.5f);
+              warp (b, 0, WarpMode::TiltBright, 0.15f);
+              flt (b, 1, FilterType::LadderLP, 1200, 0.3f, 0.15f, 0.3f);
+              mono (b); amp (b, 0.002f, 0.4f, 0.9f, 0.12f);
+              lfo (b, 1, d1_8, LfoShape::triangle()); mod (b, LFO (1), PID::flt1Cutoff, 0.3f); mod (b, LFO (1), PID::oscAWarpAmt, 0.25f);
+              dist (b, DistMode::SoftClip, 0.35f, 0.7f); ott (b, 0.3f);
+              growlM (b, 1, 4); M (b, 2, "Resonance", PID::flt1Res, 0.4f); M (b, 3, "Sub", PID::subLevel, 0.4f); M (b, 4, "Grit", PID::fxDistDrive, 0.5f);
+              wheel (b, PID::flt1Cutoff, 0.3f);
+              vol (b, -3.5f);
+              b.description ("Wobble bass where macro 1 speeds up the LFO, from a slow throb into a fast snarl.");
+          } },
+
+        { "Wander Reese", "Bass", [] (B& b)
+          {
+              osc (b, 0, "Reese Stack", 0.6f, 0.2f, 3, 0.25f); osc (b, 1, "Analog Saw", 0.45f, 0.3f, 3, 0.3f); tune (b, 1, 0, 0, 12);
+              warp (b, 0, WarpMode::PhaseScatter, 0.2f);
+              sub (b, SubShape::Sine, 0.5f);
+              flt (b, 1, FilterType::LP24, 900, 0.2f, 0.15f, 0.4f);
+              amp (b, 0.003f, 0.5f, 0.9f, 0.18f);
+              mod (b, ModSource::Wander, PID::flt1Cutoff, 0.2f, true); mod (b, ModSource::Wander, PID::oscAWarpAmt, 0.35f, true);
+              mod (b, ModSource::Random2, PID::oscAPos, 0.15f, true);
+              dist (b, DistMode::SoftClip, 0.35f, 0.7f); ott (b, 0.3f);
+              M (b, 1, "Phase Scatter", PID::oscAWarpAmt, 0.5f); M (b, 2, "Detune", PID::oscADetune, 0.4f); M2 (b, 2, PID::oscBDetune, 0.4f);
+              M (b, 3, "Cutoff", PID::flt1Cutoff, 0.3f); M (b, 4, "Grit", PID::fxDistDrive, 0.5f);
+              wheel (b, PID::flt1Cutoff, 0.25f);
+              vol (b, -8.0f);
+              b.description ("A reese that never repeats: the Wander source drifts the filter and the phase scatter on its own, Random 2 picks a fresh timbre per note.");
+          } },
+
+        { "Gate Gnash", "Bass", [] (B& b)
+          {
+              osc (b, 0, "Growl", 0.7f, 0.3f, 2, 0.1f); sub (b, SubShape::Sine, 0.5f);
+              warp (b, 0, WarpMode::HarmShift, 0.1f);
+              flt (b, 1, FilterType::DiodeLP, 1800, 0.3f, 0.2f, 0.3f);
+              mono (b); amp (b, 0.002f, 0.4f, 0.9f, 0.12f);
+              mod (b, ModSource::VoiceAge, PID::oscAWarpAmt, 0.5f); mod (b, ModSource::Lift, PID::fxDistDrive, 0.2f);
+              mod (b, ModSource::Gate, PID::subLevel, 0.15f);
+              lfo (b, 1, d1_16, LfoShape::trianceGate()); mod (b, LFO (1), PID::oscAWarpAmt, 0.25f);
+              dist (b, DistMode::Tube, 0.4f, 0.8f); ott (b, 0.3f);
+              growlM (b, 1, 0); M (b, 2, "Cutoff", PID::flt1Cutoff, 0.3f); M (b, 3, "Sub", PID::subLevel, 0.4f); M (b, 4, "Grit", PID::fxDistDrive, 0.5f);
+              wheel (b, PID::oscAWarpAmt, 0.3f);
+              vol (b, -4.0f);
+              b.description ("A growl that opens up as the note ages (Voice Age) and gates in sixteenths, with the Lift source adding grit when keys are released fast.");
+          } },
+
+        { "Odd Man Out", "Lead", [] (B& b)
+          {
+              osc (b, 0, "Analog Saw", 0.6f, 0.3f, 4, 0.2f);
+              warp (b, 0, WarpMode::OddHarm, 0.5f);
+              flt (b, 1, FilterType::LP12, 7000, 0.15f, 0.0f, 0.5f);
+              amp (b, 0.01f, 0.5f, 0.8f, 0.3f);
+              lfoHz (b, 1, 4.5f, LfoShape::sine()); lfoFx (b, 1, 0.3f, 0.6f); mod (b, LFO (1), PID::oscAWarpAmt, 0.12f);
+              mod (b, ModSource::Random3, PID::oscAFine, 0.04f, true);
+              chorus (b, 0.3f); delay (b, 0.2f); reverb (b, 0.2f, 2.5f);
+              M (b, 1, "Hollow", PID::oscAWarpAmt, 0.5f); M (b, 2, "Brightness", PID::flt1Cutoff, 0.3f);
+              M (b, 3, "Width", PID::fxChorusMix, 0.5f); M (b, 4, "Space", PID::fxReverbMix, 0.4f);
+              wheel (b, PID::oscAWarpAmt, 0.3f); at (b, PID::flt1Cutoff, 0.2f);
+              vol (b, -6.0f);
+              b.description ("A clarinet-like lead: Odd Harmonics fades the even partials out, the mod wheel hollows it further.");
+          } },
+
+        { "Phase Cloud", "Pad", [] (B& b)
+          {
+              osc (b, 0, "Analog Saw", 0.45f, 0.3f, 5, 0.3f); osc (b, 1, "Choir", 0.3f, 0.3f, 3, 0.25f);
+              warp (b, 0, WarpMode::PhaseScatter, 0.35f); warp (b, 1, WarpMode::EvenHarm, 0.4f);
+              flt (b, 1, FilterType::LP12, 5000, 0.15f, 0.0f, 0.3f);
+              amp (b, 0.9f, 1.0f, 0.9f, 2.0f);
+              mod (b, ModSource::Wander, PID::oscAWarpAmt, 0.3f, true); mod (b, ModSource::Wander, PID::oscBPos, 0.25f, true);
+              mod (b, ModSource::VoiceAge, PID::flt1Cutoff, 0.15f);
+              chorus (b, 0.3f); reverb (b, 0.4f, 5.0f, 0.85f);
+              M (b, 1, "Scatter", PID::oscAWarpAmt, 0.5f); M (b, 2, "Hollow", PID::oscBWarpAmt, 0.5f);
+              M (b, 3, "Brightness", PID::flt1Cutoff, 0.3f); M (b, 4, "Space", PID::fxReverbMix, 0.4f);
+              wheel (b, PID::flt1Cutoff, 0.3f);
+              vol (b, -4.0f);
+              b.description ("A slow pad whose phases scatter and drift: the Wander source keeps the spectrum moving without any LFO.");
           } },
 
 //==============================================================================

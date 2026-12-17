@@ -7,7 +7,9 @@ namespace Choices
 {
     const juce::StringArray OscEngines { "Wavetable", "Sample", "Granular" };
     const juce::StringArray WarpModes { "Off", "Sync", "Window Sync", "Bend +", "Bend -", "Bend +/-", "PWM", "Asym",
-                                        "Flip", "Mirror", "Squeeze", "Quantize", "FM", "AM", "Ring Mod", "Phase Dist" };
+                                        "Flip", "Mirror", "Squeeze", "Quantize", "FM", "AM", "Ring Mod", "Phase Dist",
+                                        "Harm Stretch", "Harm Shift", "Spec Smear", "Spec Dark", "Spec Bright", "Spec Comb",
+                                        "Odd Harmonics", "Even Harmonics", "Phase Scatter", "Spec Fold" };
     const juce::StringArray WarpSources { "Osc A", "Osc B", "Osc C", "Sub", "Noise" };
     const juce::StringArray FilterRoutes { "Filter 1", "Filter 2", "Both", "Direct" };
     const juce::StringArray SubShapes { "Sine", "Triangle", "Saw", "Square", "Pulse", "Rounded" };

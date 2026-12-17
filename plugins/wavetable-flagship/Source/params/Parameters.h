@@ -57,7 +57,9 @@ namespace Choices
 
 // Enums matching the choice lists ------------------------------------------------
 enum class OscEngine { Wavetable, Sample, Granular };
-enum class WarpMode { Off, Sync, WindowSync, BendPlus, BendMinus, BendBoth, Pwm, Asym, Flip, Mirror, Squeeze, Quantize, FM, AM, RM, PhaseDist };
+enum class WarpMode { Off, Sync, WindowSync, BendPlus, BendMinus, BendBoth, Pwm, Asym, Flip, Mirror, Squeeze, Quantize, FM, AM, RM, PhaseDist,
+                      // wave 2: spectral warps (harmonic-domain, built per block from the wavetable spectrum)
+                      HarmStretch, HarmShift, Smear, TiltDark, TiltBright, Comb, OddHarm, EvenHarm, PhaseScatter, SpecFold };
 enum class WarpSource { OscA, OscB, OscC, Sub, Noise };
 enum class FilterRoute { F1, F2, Both, Direct };
 enum class SubShape { Sine, Triangle, Saw, Square, Pulse, Rounded };

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Wavetable.h"
+#include "SpectralWarp.h"
 #include "params/Parameters.h"
 #include <array>
 
@@ -62,6 +63,9 @@ private:
     void renderSample (const OscRenderParams& p, const SampleData& s, float* outL, float* outR, float* outMono, int n) noexcept;
     void renderGranular (const OscRenderParams& p, const SampleData& s, float* outL, float* outR, float* outMono, int n) noexcept;
 
+    /** Rebuilds the spectrally warped cycle when its inputs changed (at most every kSpecInterval samples). */
+    void updateSpectralCycle (const OscRenderParams& p, const WavetableData& table, float maxIncrement, float phaseWarpFactor) noexcept;
+
     float nextRandom() noexcept { rng = rng * 1664525u + 1013904223u; return (float) (rng >> 8) / 16777216.0f; }
 
     double sr = 48000.0, invSr = 1.0 / 48000.0;
@@ -69,6 +73,20 @@ private:
     std::array<double, kMaxUnison> samplePos {};
     juce::uint32 rng = 1;
     float randomPhaseAmount = 1.0f, startPhaseValue = 0.0f;
+
+    // spectral warp state: a cycle rebuilt from the wavetable spectrum, crossfaded from the previous one
+    static constexpr int kSpecInterval = 256;
+    struct SpectralCycle
+    {
+        std::array<float, (size_t) spectral::kCycle + spectral::kGuard> prev {}, cur {};
+        int age = kSpecInterval;
+        bool valid = false;
+        int frameA = -1, frameB = -1, maxHarm = -1;
+        float frac = -1.0f, amt1 = -1.0f, amt2 = -1.0f;
+        WarpMode mode1 = WarpMode::Off, mode2 = WarpMode::Off;
+        const WavetableData* table = nullptr;
+    } specCycle;
+    spectral::Spectrum specScratch {}, specScratchB {};
 
     struct Grain { bool active = false; double pos = 0, inc = 1; int length = 0, age = 0; float gainL = 0, gainR = 0; };
     std::array<Grain, kMaxGrains> grains {};

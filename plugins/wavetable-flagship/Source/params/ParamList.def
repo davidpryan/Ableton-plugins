@@ -19,10 +19,10 @@
     X(osc##P##Semi,      "osc" p "_semi",     label " Semitone",      Int,  -12, 12, 0, 0, None, "st", label)           \
     X(osc##P##Fine,      "osc" p "_fine",     label " Fine",          Float, -100, 100, 0, 0, None, "ct", label)        \
     X(osc##P##Pos,       "osc" p "_pos",      label " Position",      Float,  0, 1, 0, 0, None, "", label)              \
-    X(osc##P##WarpMode,  "osc" p "_warp",     label " Warp Mode",     Choice, 0, 15, 0, 0, WarpModes, "", label)        \
+    X(osc##P##WarpMode,  "osc" p "_warp",     label " Warp Mode",     Choice, 0, 25, 0, 0, WarpModes, "", label)        \
     X(osc##P##WarpAmt,   "osc" p "_warpamt",  label " Warp Amount",   Float,  0, 1, 0, 0, None, "", label)              \
     X(osc##P##WarpSrc,   "osc" p "_warpsrc",  label " Warp Source",   Choice, 0, 4, 0, 0, WarpSources, "", label)       \
-    X(osc##P##Warp2Mode, "osc" p "_warp2",    label " Warp 2 Mode",   Choice, 0, 15, 0, 0, WarpModes, "", label)        \
+    X(osc##P##Warp2Mode, "osc" p "_warp2",    label " Warp 2 Mode",   Choice, 0, 25, 0, 0, WarpModes, "", label)        \
     X(osc##P##Warp2Amt,  "osc" p "_warp2amt", label " Warp 2 Amount", Float,  0, 1, 0, 0, None, "", label)              \
     X(osc##P##Phase,     "osc" p "_phase",    label " Phase",         Float,  0, 1, 0, 0, None, "", label)              \
     X(osc##P##RandPhase, "osc" p "_rand",     label " Random Phase",  Float,  0, 1, 1, 0, None, "", label)              \

@@ -1,4 +1,5 @@
 #include "SynthPage.h"
+#include "presets/GrowlMacros.h"
 #include "../dsp/Lfo.h"
 #include <map>
 
@@ -327,13 +328,14 @@ ModStrip::ModStrip (UiContext& c) : Panel ("", col::accent), Animated (c.hub, *t
         tabChips.push_back (std::move (chip));
     }
     for (auto s : { ModSource::Velocity, ModSource::Note, ModSource::ModWheel, ModSource::PitchBend, ModSource::Aftertouch,
-                    ModSource::Slide, ModSource::Random, ModSource::Alternate, ModSource::Expression, ModSource::Sustain })
+                    ModSource::Slide, ModSource::Random, ModSource::Alternate, ModSource::Expression, ModSource::Sustain,
+                    ModSource::Random2, ModSource::Random3, ModSource::Lift, ModSource::Gate, ModSource::VoiceAge, ModSource::Wander })
     {
         auto chip = std::make_unique<SourceChip> (c, s);
         addAndMakeVisible (*chip);
         perfChips.push_back (std::move (chip));
     }
-    addAndMakeVisible (perfCap);
+    perfCap.setVisible (false);
 
     for (int e = 0; e < kNumEnvs; ++e)
     {
@@ -407,6 +409,34 @@ ModStrip::ModStrip (UiContext& c) : Panel ("", col::accent), Animated (c.hub, *t
         addChildComponent (*lab);
         macroNames.push_back (std::move (lab));
     }
+    growlButton = std::make_unique<juce::TextButton> ("GROWL");
+    growlButton->setTooltip ("Growl macros: pick a macro and a style, and Tessera wires it to spectral warps, filter, drive and LFO speed for bass growls and screeches.");
+    growlButton->onClick = [this]
+    {
+        juce::PopupMenu menu;
+        menu.addSectionHeader ("Assign a growl style to a macro");
+        for (int m = 0; m < kNumMacros; ++m)
+        {
+            juce::PopupMenu sub;
+            for (int s = 0; s < growl::numStyles(); ++s)
+                sub.addItem (1000 + m * 10 + s, juce::String (growl::style (s).name) + "  -  " + growl::style (s).description);
+            menu.addSubMenu ("Macro " + juce::String (m + 1), sub);
+        }
+        juce::Component::SafePointer<ModStrip> self (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (growlButton.get()), [self] (int r)
+        {
+            if (self == nullptr || r < 1000) return;
+            const int m = (r - 1000) / 10, s = (r - 1000) % 10;
+            auto& proc = self->ctx.proc;
+            const auto src = (ModSource) ((int) ModSource::Macro1 + m);
+            growl::forEachRoute (s, 0, 0, [&] (PID dest, float amt) { proc.getModMatrix().addRoute (src, dest, amt); });
+            // make the spectral warp audible: switch Osc A Warp 1 to the style's warp when it is off
+            if ((int) proc.getParams().get (PID::oscAWarpMode) == 0)
+                proc.setParameterPlain (PID::oscAWarpMode, (float) (int) growl::style (s).recommendedWarp);
+            proc.setMacroName (m, growl::style (s).name);
+        });
+    };
+    addChildComponent (*growlButton);
     selectTab (0);
 }
 
@@ -435,6 +465,7 @@ void ModStrip::selectTab (int t)
     {
         const bool v = t == 12;
         macroKnobs[(size_t) m]->setVisible (v); macroChips[(size_t) m]->setVisible (v); macroNames[(size_t) m]->setVisible (v);
+        if (m == 0) growlButton->setVisible (v);
     }
     seenMacroNames = -1;
     resized();
@@ -483,8 +514,8 @@ void ModStrip::resized()
     int x = top.getX();
     for (int i = 0; i < 13; ++i)
     {
-        const int w = i == 12 ? 66 : 46;
-        if (i == 4 || i == 12) x += 8;
+        const int w = i == 12 ? 60 : 40;
+        if (i == 4 || i == 12) x += 6;
         tabChips[(size_t) i]->setBounds (x, top.getY(), w, top.getHeight());
         x += w + 3;
     }
@@ -492,12 +523,12 @@ void ModStrip::resized()
     int rx = top.getRight();
     for (int i = (int) perfChips.size() - 1; i >= 0; --i)
     {
-        const int w = perfChips[(size_t) i]->source == ModSource::Slide ? 52 : 42;
+        const int w = perfChips[(size_t) i]->source == ModSource::Slide ? 42 : 36;
         rx -= w;
         perfChips[(size_t) i]->setBounds (rx, top.getY(), w, top.getHeight());
-        rx -= 3;
+        rx -= 2;
     }
-    perfCap.setBounds (rx - 90, top.getY(), 86, top.getHeight());
+    perfCap.setBounds (0, 0, 0, 0);   // no room for the caption with 16 performance sources; the chips explain themselves in tooltips
 
     auto body = r.reduced (8, 4).withTrimmedTop (4);   // y from 44
     auto envArea = body.removeFromLeft (560);
@@ -532,6 +563,7 @@ void ModStrip::resized()
     }
     // macros: 8 across the full width
     auto mr = r.reduced (8, 4).withTrimmedTop (4);
+    growlButton->setBounds (mr.removeFromRight (56).withSizeKeepingCentre (52, 26).withY (mr.getY() + 22));
     const int cw = mr.getWidth() / 8;
     for (int m = 0; m < kNumMacros; ++m)
     {

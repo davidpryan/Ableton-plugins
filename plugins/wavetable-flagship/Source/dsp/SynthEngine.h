@@ -48,7 +48,7 @@ public:
     void prepare (double sampleRate);
     void start (int note, float velocity, int midiChannel, float glideFromNote, bool glide, bool legato,
                 juce::uint32 seed, bool alternate, const BlockContext& ctx);
-    void release() noexcept;
+    void release (float releaseVelocity = 0.5f) noexcept;
     void steal() noexcept;        // very fast fade, then the voice frees itself
     void kill() noexcept;
 
@@ -84,6 +84,7 @@ private:
     bool active = false, released = false, stolen = false;
     int note = 60, channel = 1;
     float velocity = 1.0f, randomValue = 0.0f, alternateValue = 0.0f;
+    float random2 = 0.0f, random3 = 0.0f, liftValue = 0.5f, voiceAge = 0.0f;
     float mpeBend = 0.0f, slide = 0.0f, pressure = 0.0f;
     float drift = 0.0f, driftTarget = 0.0f;
     juce::uint32 rng = 1;
@@ -201,6 +202,10 @@ private:
     std::array<int, 128> noteStack {}; int noteStackSize = 0;
     std::array<float, 16> channelBend {}, channelSlide {}, channelPressure {};
     float lastNote = -1.0f;
+    float releaseVelocity = 0.5f;
+    double wanderPhase = 0.0;
+    float wanderA = 0.0f, wanderB = 0.0f;
+    juce::uint32 wanderRng = 12345u;
     bool alternate = false;
     juce::uint32 seedCounter = 1;
     float masterGainPrev = 0.5f;
