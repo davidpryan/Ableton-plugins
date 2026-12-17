@@ -70,6 +70,85 @@ float Engine::Filt::process (float x, float g, float res, float drive, int model
     return out;
 }
 
+// Classic voice-model filters -------------------------------------------------------------------
+// Jupiter: IR3109-style 4 x OTA cascade, feedback and output taken from a blend of the 2-pole and 4-pole taps.
+static float otaSlope (float* s, float x, float g, float res, float drive, float c)
+{
+    const float G = g / (1.f + g), beta = 1.f / (1.f + g);
+    const float G2 = G * G, G4 = G2 * G2;
+    const float S2 = beta * (G * s[0] + s[1]);
+    const float S4 = beta * (G2 * G * s[0] + G2 * s[1] + G * s[2] + s[3]);
+    const float Gm = (1.f - c) * G2 + c * G4, Sm = (1.f - c) * S2 + c * S4;
+    const float k = res * (2.6f * (1.f - c) + 4.15f * c);
+    float u = (x - k * Sm) / (1.f + k * Gm);
+    const float d = 1.f + drive * 2.5f;
+    u = std::tanh (u * d) / d;
+    float in = u, y2 = 0.f;
+    for (int i = 0; i < 4; ++i)
+    {
+        const float v = (in - s[i]) * G;
+        const float y = v + s[i];
+        s[i] = flush (y + v);
+        in = y;
+        if (i == 1) y2 = y;
+    }
+    // the 2-pole tap loses less level at resonance; balance the two so the slope knob is not a volume knob
+    return ((1.f - c) * y2 * (1.f + res * 0.35f) + c * in * (1.f + res * 0.6f));
+}
+
+float Engine::Filt::processClassic (float x, float g, float res, float drive, int vm, float ch, float gHp)
+{
+    float out = 0.f;
+    switch ((VoiceModel) vm)
+    {
+        case VoiceModel::Jupiter:
+            out = otaSlope (s, x, g, res, drive, ch);
+            break;
+        case VoiceModel::Prophet:
+            // CEM3320-style ladder: slightly asymmetric input stage, no bass compensation at high resonance
+            out = ladderN (s, 4, x, g, res * 4.3f, drive * 0.8f + 0.1f, true) * 1.1f;
+            break;
+        case VoiceModel::OB:
+        case VoiceModel::CS:
+        {
+            if (vm == (int) VoiceModel::CS)
+            {
+                // series 12 dB resonant high-pass in front of the low-pass
+                const float kh = 1.25f;
+                const float b1 = 1.f / (1.f + gHp * (gHp + kh)), b2 = gHp * b1, b3 = gHp * b2;
+                const float w3 = x - h2;
+                const float w1 = b1 * h1 + b2 * w3;
+                const float w2 = h2 + b2 * h1 + b3 * w3;
+                h1 = flush (2.f * w1 - h1); h2 = flush (2.f * w2 - h2);
+                x = x - kh * w1 - w2;
+            }
+            const float d = 1.f + drive * 2.5f;
+            x = std::tanh (x * d) / d;
+            // SEM never quite self-oscillates; the CS low-pass can sing
+            const float k = vm == (int) VoiceModel::OB ? 2.f - 1.93f * res : std::max (0.03f, 2.f - 2.f * res);
+            const float a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+            const float v3 = x - ic2;
+            float v1 = a1 * ic1 + a2 * v3;
+            const float v2 = ic2 + a2 * ic1 + a3 * v3;
+            v1 = std::tanh (v1 * 0.7f) / 0.7f;
+            ic1 = flush (2.f * v1 - ic1); ic2 = flush (2.f * v2 - ic2);
+            const float lp = v2, hp = x - k * v1 - v2;
+            if (vm == (int) VoiceModel::CS) { out = lp * 1.25f; break; }
+            // SEM mode: LP -> notch -> BP -> HP
+            const float notch = lp + hp, bp = v1 * std::min (k, 1.f) * 1.3f;
+            const float m = clampf (ch, 0.f, 1.f) * 3.f;
+            if (m < 1.f)      out = lp + (notch - lp) * m;
+            else if (m < 2.f) out = notch + (bp - notch) * (m - 1.f);
+            else              out = bp + (hp - bp) * (m - 2.f);
+            out *= 1.2f;
+            break;
+        }
+        case VoiceModel::Dream: break;
+    }
+    if (! std::isfinite (out)) { reset(); return 0.f; }
+    return out;
+}
+
 bool Engine::HalfBand::push (float x, float& out)
 {
     // 33-tap windowed-sinc half-band low-pass (cut-off fs/4), computed once
@@ -150,8 +229,18 @@ void Engine::reset()
         Voice v;
         v.driftOffset = rndBi() * 3.f;
         v.phase = (double) (rnd() >> 8) / 16777216.0;
+        // voice cards: fixed per voice slot (like the hardware), from a hash so the main random
+        // sequence (and so the 1.0 Dream voice) is unchanged
+        auto card = [i] (uint32_t salt)
+        {
+            uint32_t h = (uint32_t) (i + 1) * 2654435761u ^ salt * 2246822519u;
+            h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16;
+            return (float) (h >> 8) / 8388608.f - 1.f;
+        };
+        v.cardCut = card (1); v.cardEnv = card (2); v.cardDet = card (3); v.cardDet2 = card (4); v.cardGain = card (5);
         voice[i] = v;
     }
+    chanPress = 0.f;
     monoStack.clear(); pedalHeld.clear(); keysDown.clear(); arpHeld.clear(); arpSeq.clear(); arpSounding.clear();
     arpRunning = false; arpGateOpen = false; arpLatched = false; lastArpOn = st.arpOn; lastArpHold = st.arpHold;
     sustainDown = false; bend = 0.f; wheel = 0.f;
@@ -227,6 +316,15 @@ void Engine::setNotePressure (int ch, float v) { if (ch >= 0 && ch < 16) chPress
 void Engine::setNoteSlide (int ch, float v) { if (ch >= 0 && ch < 16) chSlide[ch] = clampf (v, 0.f, 1.f); }
 
 void Engine::noteOff (int note) { userNoteOff (note); }
+
+void Engine::aftertouch (float v) { chanPress = clampf (v, 0.f, 1.f); }
+
+void Engine::polyPressure (int note, float v)
+{
+    v = clampf (v, 0.f, 1.f);
+    for (auto& vc : voice)
+        if (vc.active && vc.note == note) vc.polyPress = v;
+}
 
 void Engine::allNotesOff()
 {
@@ -360,7 +458,10 @@ void Engine::startVoice (Voice& v, int note, float vel, bool retrigger, float de
         v.filt.reset(); v.fEnv.kill(); v.aEnv.kill(); v.hpState = 0.f; v.phase2 = 0.0;
         v.phase = (double) (rnd() >> 8) / 16777216.0;
         v.driftNow = v.driftTarget = 0.f;
+        if (st.voiceModel != (int) VoiceModel::Dream)   // free-running analog oscillators
+            v.phaseB = (double) (rnd() >> 8) / 16777216.0;
     }
+    if (fresh || retrigger) v.polyPress = 0.f;
     if (glideFromLast && st.glide > 0.001f && lastNoteSemis > 0.f)
         v.curSemis = fresh || st.mode == (int) PlayMode::Poly ? lastNoteSemis : v.curSemis;
     else if (fresh || st.glide <= 0.001f)
@@ -637,6 +738,193 @@ void Engine::processChorus (float& l, float& r)
 }
 
 // ------------------------------------------------------------------------------------------------
+// Classic voice models: two oscillators, the model's modulation path and filter, per-voice cards.
+void Engine::renderClassicVoice (Voice& v, size_t vi, int pos, int sub, int os, double srO, float nyqO, float* vl, float* vr,
+                                 float cFA, float cFD, float cFR, float cAA, float cAD, float cAR, float aSus, float res)
+{
+    const int vm = st.voiceModel;
+    const bool jup = vm == (int) VoiceModel::Jupiter, pro = vm == (int) VoiceModel::Prophet;
+    const bool ob = vm == (int) VoiceModel::OB, cs = vm == (int) VoiceModel::CS;
+    const float vint = clampf (st.vintage, 0.f, 1.f);
+    const float ch = clampf (st.modelChar, 0.f, 1.f);
+    const float xm = clampf (st.xmod, 0.f, 1.f);
+    const float touch = clampf (st.touch, 0.f, 1.f);
+    const float lvl2 = clampf (st.osc2Level, 0.f, 1.f);
+    const int w2 = std::max (0, std::min (st.osc2Wave, 4));
+
+    if (st.glide > 0.001f)
+    {
+        const float a = 1.f - std::exp (-4.f * (float) sub / (st.glide * (float) sr));
+        v.curSemis += ((float) v.note - v.curSemis) * a;
+    }
+    else v.curSemis = (float) v.note;
+
+    if (((ageCounter + vi * 7 + (uint64_t) pos) & 0x3ff) == 0) v.driftTarget = rndBi();
+    v.driftNow += (v.driftTarget - v.driftNow) * 0.002f;
+    // VCO models drift more than the Juno DCO; the OB's discrete VCOs most of all
+    const float driftCents = (v.driftNow * 6.f + v.driftOffset) * st.drift * (ob ? 2.2f : (cs ? 1.4f : 1.7f));
+
+    v.lfoFade = std::min (1.f, v.lfoFade + v.lfoFadeInc * (float) sub);
+    const float lfoV = lfoValue * v.lfoFade;
+    const int mch = st.mpe ? v.channel : 0;
+    const float press = std::max (st.mpe && mch > 0 ? 0.f : chanPress, v.polyPress);
+    // CS-style touch: aftertouch also deepens the vibrato
+    const float vibSemis = lfoV * (st.lfoPitch + wheel * 0.8f + (cs ? press * touch * 0.6f : 0.f));
+    const float mpeBend = (st.mpe && mch > 0) ? chBend[mch] * st.mpeBendRange : 0.f;
+    const float mpePress = (st.mpe && mch > 0) ? chPress[mch] * st.mpePressure : 0.f;
+    const float mpeSlide = (st.mpe && mch > 0) ? (chSlide[mch] - 0.5f) * 2.f * st.mpeSlide : 0.f;
+    const float octShift = (st.range == 0) ? -12.f : (st.range == 2 ? 12.f : 0.f);
+    const float common = v.curSemis + octShift + st.tuneCents * 0.01f + (v.detuneCents + driftCents) * 0.01f
+                         + bend * st.bendRange + mpeBend + vibSemis;
+    const float semis1 = common + v.cardDet * vint * 0.05f;
+    const float semis2 = common + st.osc2Semi + st.osc2Fine * 0.01f + v.cardDet2 * vint * 0.05f;
+    const double inc1Base = std::min (0.45, 440.0 * std::pow (2.0, ((double) semis1 - 69.0) / 12.0) / srO);
+    const double incB = std::min (0.45, 440.0 * std::pow (2.0, ((double) semis2 - 69.0) / 12.0) / srO);
+
+    const float pwBase = clampf (st.pulseWidth + lfoV * st.pwmDepth * 0.42f, 0.05f, 0.95f);
+
+    // filter cutoff (control rate)
+    float oct = st.filterEnv * v.fEnv.v * 5.f
+              + (st.lfoFilter + wheel * 1.0f) * lfoV
+              + st.keyTrack * ((float) v.note - 60.f) / 12.f
+              + st.velFilter * (v.vel - 0.5f) * 3.f
+              + mpePress + mpeSlide
+              + v.cardCut * vint * 0.35f
+              + press * touch * (cs ? 2.5f : 1.5f)
+              + (cs ? touch * (v.vel - 0.5f) * 2.f : 0.f);   // CS initial-touch brilliance
+    float fc = cutoffSm * std::exp2 (oct);
+    fc = clampf (fc, 20.f, std::min (20000.f, nyqO));
+    const float g = (float) std::tan (kPi * (double) fc / srO);
+    const float gMax = (float) std::tan (kPi * 0.45);
+    float gHp = 0.f;
+    if (cs)
+    {
+        const float fh = clampf (20.f * std::exp2 (ch * 7.f + st.keyTrack * ((float) v.note - 60.f) / 12.f), 15.f, nyqO * 0.8f);
+        gHp = (float) std::tan (kPi * (double) fh / srO);
+    }
+
+    // Prophet Poly-Mod destination weights: Freq A -> PW A -> Filter
+    const float wFreq = pro ? std::max (0.f, 1.f - 2.f * ch) : 0.f;
+    const float wPw = pro ? 1.f - std::fabs (2.f * ch - 1.f) : 0.f;
+    const float wFilt = pro ? std::max (0.f, 2.f * ch - 1.f) : 0.f;
+
+    // voice card: envelope speed and level
+    const float envScale = 1.f / (1.f + v.cardEnv * vint * 0.18f);
+    const float fa = std::min (1.f, cFA * envScale), fd = std::min (1.f, cFD * envScale), fr = std::min (1.f, cFR * envScale);
+    const float aa = std::min (1.f, cAA * envScale), ad = std::min (1.f, cAD * envScale), ar = std::min (1.f, cAR * envScale);
+    const float velGain = 1.f - st.velAmp + st.velAmp * v.vel;
+    const float trem = 1.f - st.lfoAmp * (0.5f + 0.5f * lfoV);
+    const float cardGain = 1.f + v.cardGain * vint * 0.11f;
+    const float touchAmp = 1.f + (cs ? press * touch * 0.25f : 0.f);
+    const float modelGain = jup ? 1.0f : (pro ? 0.95f : (ob ? 1.25f : 1.0f));
+    const float gl = std::cos ((v.pan + 1.f) * (float) kPi * 0.25f) * 1.4142f;
+    const float gr = std::sin ((v.pan + 1.f) * (float) kPi * 0.25f) * 1.4142f;
+    const float osInv = 1.f / (float) os;
+
+    for (int i = 0; i < sub; ++i)
+    {
+        updateEnv (v.fEnv, fa, fd, st.fS, fr);
+        updateEnv (v.aEnv, aa, ad, aSus, ar);
+        const float ampNow = v.aEnv.v * velGain * trem * cardGain * touchAmp * 1.6f;
+        // filter env -> osc 1 pitch (Prophet: the Poly-Mod envelope source, sent to the PM destination)
+        const float envMod = st.modEnv * v.fEnv.v;
+        const double envF = (! pro && std::fabs (envMod) > 1e-5f) ? (double) std::exp2 (envMod * 2.f) : 1.0;
+        float acc = 0.f;
+
+        for (int o = 0; o < os; ++o)
+        {
+            // --- oscillator 2 / Osc B
+            const double pB = v.phaseB;
+            float b = 0.f;
+            switch ((Osc2Wave) w2)
+            {
+                case Osc2Wave::Saw:      b = (float) (2.0 * pB - 1.0 - polyBlep (pB, incB)); break;
+                case Osc2Wave::Pulse:
+                {
+                    double q = pB - 0.5; if (q < 0.0) q += 1.0;
+                    b = (pB < 0.5 ? 1.f : -1.f) + polyBlep (pB, incB) - polyBlep (q, incB);
+                    break;
+                }
+                case Osc2Wave::Triangle: b = (float) (4.0 * std::fabs (pB - 0.5) - 1.0); break;
+                case Osc2Wave::Sine:     b = std::sin (2.f * (float) kPi * (float) pB); break;
+                case Osc2Wave::Noise:    b = rndBi(); break;
+            }
+
+            // --- osc 1 frequency, pulse width and filter modulation
+            double inc1 = inc1Base * envF;
+            float pw = pwBase, gNow = g;
+            if ((jup || ob) && xm > 0.0005f)
+                inc1 *= (double) std::exp2 (xm * 3.f * b);                  // cross-mod: VCO2 -> VCO1 FM
+            else if (pro)
+            {
+                // Poly-Mod sources: Osc B (audio rate, up to +-4 oct on Freq A) and the filter envelope (+-2 oct)
+                const float pmB = xm * b, pm = pmB + envMod;
+                if (std::fabs (pm) > 1e-5f)
+                {
+                    if (wFreq > 0.f) inc1 *= (double) std::exp2 ((pmB * 4.f + envMod * 2.f) * wFreq);
+                    if (wPw > 0.f) pw = clampf (pw + pm * wPw * 0.45f, 0.03f, 0.97f);
+                    if (wFilt > 0.f) gNow = std::min (gMax, g * std::exp2 ((pmB * 4.f + envMod * 3.f) * wFilt));
+                }
+            }
+            inc1 = std::min (0.45, std::max (1.0e-7, inc1));
+
+            // --- osc 1
+            const double p = v.phase;
+            float s1 = 0.f;
+            if (st.saw > 0.001f)
+            {
+                float sw = (float) (2.0 * p - 1.0 - polyBlep (p, inc1));
+                if (pro || ob) sw -= 0.12f * sw * sw * sw;                   // VCO ramp curvature
+                s1 += st.saw * sw;
+            }
+            if (st.pulse > 0.001f)
+            {
+                double q = p - pw; if (q < 0.0) q += 1.0;
+                float pu = p < pw ? 1.f : -1.f;
+                pu += polyBlep (p, inc1) - polyBlep (q, inc1);
+                s1 += st.pulse * pu;
+            }
+            float s = s1 + lvl2 * b;
+            if (cs && xm > 0.0005f)
+            {
+                // with saw and pulse both off, the ring modulator still gets a raw ramp from osc 1
+                const float ring = (st.saw <= 0.001f && st.pulse <= 0.001f ? (float) (2.0 * p - 1.0) : s1) * b * 1.5f;
+                s = s * (1.f - xm) + ring * xm;                             // ring modulator
+            }
+            if (st.sub > 0.001f)
+            {
+                const float sg = v.subState ? 1.f : -1.f;
+                s += st.sub * (st.osc1Sync ? sg : sg + (p < 0.5 ? sg : -sg) * polyBlep (p, inc1));
+            }
+            if (st.noise > 0.001f) s += st.noise * rndBi();
+
+            // --- advance (osc 1 hard-synced to osc 2 when Sync is on)
+            v.phase += inc1;
+            if (v.phase >= 1.0) { v.phase -= std::floor (v.phase); if (! st.osc1Sync) v.subState = ! v.subState; }
+            v.phaseB += incB;
+            if (v.phaseB >= 1.0)
+            {
+                v.phaseB -= 1.0;
+                if (st.osc1Sync)
+                {
+                    v.phase = (v.phaseB / incB) * inc1;
+                    if (v.phase >= 1.0) v.phase -= std::floor (v.phase);
+                    v.subState = ! v.subState;
+                }
+            }
+
+            acc += v.filt.processClassic (s * 0.3f * modelGain, gNow, res, st.drive, vm, ch, gHp);
+        }
+        const float out = acc * osInv * ampNow;
+        for (int o = 0; o < os; ++o)
+        {
+            vl[i * os + o] += out * gl;
+            vr[i * os + o] += out * gr;
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
 void Engine::render (float* left, float* right, int n)
 {
     updateHpf();
@@ -681,10 +969,17 @@ void Engine::render (float* left, float* right, int n)
         const float shape = clampf (st.oscShape, 0.f, 1.f);
 
         float vl[kSub * 4] = {}, vr[kSub * 4] = {};
+        const bool classic = st.voiceModel > (int) VoiceModel::Dream && st.voiceModel <= (int) VoiceModel::CS;
         for (size_t vi = 0; vi < voice.size(); ++vi)
         {
             Voice& v = voice[vi];
             if (! v.active) continue;
+            if (classic)
+            {
+                renderClassicVoice (v, vi, pos, sub, os, srO, nyqO, vl, vr, cFA, cFD, cFR, cAA, cAD, cAR, aSus, res);
+                if (v.aEnv.stage == Env::Idle && ! v.gate) { v.active = false; v.aEnv.kill(); v.fEnv.kill(); }
+                continue;
+            }
 
             if (st.glide > 0.001f)
             {

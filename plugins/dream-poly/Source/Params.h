@@ -35,7 +35,17 @@ namespace dp
         inline constexpr const char* os = "os";             inline constexpr const char* mpe = "mpe";
         inline constexpr const char* mpeBend = "mpeBend";   inline constexpr const char* mpePress = "mpePress";
         inline constexpr const char* mpeSlide = "mpeSlide";
+        // 1.1 classic voice models (appended so 1.0 sessions and automation load unchanged)
+        inline constexpr const char* vModel = "vModel";     inline constexpr const char* osc2Wave = "osc2Wave";
+        inline constexpr const char* osc2Level = "osc2Level"; inline constexpr const char* osc2Semi = "osc2Semi";
+        inline constexpr const char* osc2Fine = "osc2Fine"; inline constexpr const char* osc1Sync = "osc1Sync";
+        inline constexpr const char* xmod = "xmod";         inline constexpr const char* modEnv = "modEnv";
+        inline constexpr const char* vChar = "vChar";       inline constexpr const char* touch = "touch";
+        inline constexpr const char* vintage = "vintage";
     }
+
+    // Display text for the model-dependent Character control
+    juce::String characterText (int voiceModel, float v);
 
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     // cached raw pointers to every parameter, in the order of the layout
@@ -48,6 +58,7 @@ namespace dp
             *lfoRate, *lfoDelay, *lfoWave, *lfoPitch, *lfoFilter, *lfoAmp, *hpf,
             *cutoff, *res, *fenv, *key, *velF, *drive, *fA, *fD, *fS, *fR, *aA, *aD, *aS, *aR, *vca, *velA,
             *chorus, *chorusMix, *arpOn, *arpHold, *arpMode, *arpRate, *arpOct, *arpGate, *arpSwing, *volume,
-            *oscModel, *oscShape, *filterModel, *fMorph, *os, *mpe, *mpeBend, *mpePress, *mpeSlide;
+            *oscModel, *oscShape, *filterModel, *fMorph, *os, *mpe, *mpeBend, *mpePress, *mpeSlide,
+            *vModel, *osc2Wave, *osc2Level, *osc2Semi, *osc2Fine, *osc1Sync, *xmod, *modEnv, *vChar, *touch, *vintage;
     };
 }

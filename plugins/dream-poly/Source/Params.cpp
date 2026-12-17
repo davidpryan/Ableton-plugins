@@ -101,7 +101,50 @@ Layout createLayout()
     l.add (std::make_unique<API> (juce::ParameterID { id::mpeBend, 1 }, "MPE Bend Range", 1, 96, 48));
     f (l, id::mpePress, "MPE Pressure", { 0.f, 4.f }, 1.f, [] (float v, int) { return juce::String (v, 2) + " oct"; });
     f (l, id::mpeSlide, "MPE Slide", { 0.f, 4.f }, 1.5f, [] (float v, int) { return juce::String (v, 2) + " oct"; });
+
+    // 1.1 classic voice models
+    c (l, id::vModel, "Voice Model", { "Dream", "Jupiter", "Prophet", "OB", "CS" }, 0);
+    c (l, id::osc2Wave, "Osc 2 Wave", { "Saw", "Pulse", "Triangle", "Sine", "Noise" }, 0);
+    f (l, id::osc2Level, "Osc 2 Level", { 0.f, 1.f }, 0.6f, pctText);
+    l.add (std::make_unique<API> (juce::ParameterID { id::osc2Semi, 1 }, "Osc 2 Semi", -24, 24, 0));
+    f (l, id::osc2Fine, "Osc 2 Fine", { -50.f, 50.f }, 7.f, [] (float v, int) { return juce::String (v, 1) + " ct"; });
+    b (l, id::osc1Sync, "Osc Sync", false);
+    f (l, id::xmod, "Cross Mod", { 0.f, 1.f }, 0.f, pctText);
+    f (l, id::modEnv, "Env > Osc 1", { -1.f, 1.f }, 0.f, [] (float v, int) { return juce::String (v * 24.f, 1) + " st"; });
+    f (l, id::vChar, "Model Character", { 0.f, 1.f }, 0.5f, pctText);
+    f (l, id::touch, "Touch", { 0.f, 1.f }, 0.5f, pctText);
+    f (l, id::vintage, "Vintage", { 0.f, 1.f }, 0.3f, pctText);
     return l;
+}
+
+juce::String characterText (int model, float v)
+{
+    switch (model)
+    {
+        case 1: return juce::String (juce::roundToInt (12.f + 12.f * v)) + " dB";
+        case 2:
+        {
+            if (v < 0.1f) return "Freq A";
+            if (v > 0.9f) return "Filter";
+            if (std::abs (v - 0.5f) < 0.06f) return "PW A";
+            return v < 0.5f ? "Freq+PW" : "PW+Filt";
+        }
+        case 3:
+        {
+            const float m = v * 3.f;
+            if (m < 0.2f) return "LP";
+            if (std::abs (m - 1.f) < 0.2f) return "Notch";
+            if (std::abs (m - 2.f) < 0.2f) return "BP";
+            if (m > 2.8f) return "HP";
+            return m < 1.f ? "LP>Notch" : (m < 2.f ? "Notch>BP" : "BP>HP");
+        }
+        case 4:
+        {
+            const float hz = 20.f * std::exp2 (v * 7.f);
+            return juce::String (juce::roundToInt (hz)) + " Hz";
+        }
+        default: return juce::String (juce::roundToInt (v * 100.f)) + "%";
+    }
 }
 
 void Raw::attach (juce::AudioProcessorValueTreeState& a)
@@ -117,6 +160,8 @@ void Raw::attach (juce::AudioProcessorValueTreeState& a)
     arpMode = g (id::arpMode); arpRate = g (id::arpRate); arpOct = g (id::arpOct); arpGate = g (id::arpGate); arpSwing = g (id::arpSwing); volume = g (id::volume);
     oscModel = g (id::oscModel); oscShape = g (id::oscShape); filterModel = g (id::filterModel); fMorph = g (id::fMorph); os = g (id::os);
     mpe = g (id::mpe); mpeBend = g (id::mpeBend); mpePress = g (id::mpePress); mpeSlide = g (id::mpeSlide);
+    vModel = g (id::vModel); osc2Wave = g (id::osc2Wave); osc2Level = g (id::osc2Level); osc2Semi = g (id::osc2Semi); osc2Fine = g (id::osc2Fine);
+    osc1Sync = g (id::osc1Sync); xmod = g (id::xmod); modEnv = g (id::modEnv); vChar = g (id::vChar); touch = g (id::touch); vintage = g (id::vintage);
 }
 
 dream::Settings Raw::read() const
@@ -140,6 +185,9 @@ dream::Settings Raw::read() const
     s.volume = std::pow (10.f, volume->load() / 20.f);
     s.oscModel = (int) oscModel->load(); s.oscShape = oscShape->load(); s.filterModel = (int) filterModel->load(); s.filterMorph = fMorph->load();
     s.oversample = (int) os->load(); s.mpe = mpe->load() > 0.5f; s.mpeBendRange = mpeBend->load(); s.mpePressure = mpePress->load(); s.mpeSlide = mpeSlide->load();
+    s.voiceModel = (int) vModel->load(); s.osc2Wave = (int) osc2Wave->load(); s.osc2Level = osc2Level->load(); s.osc2Semi = osc2Semi->load();
+    s.osc2Fine = osc2Fine->load(); s.osc1Sync = osc1Sync->load() > 0.5f; s.xmod = xmod->load(); s.modEnv = modEnv->load();
+    s.modelChar = vChar->load(); s.touch = touch->load(); s.vintage = vintage->load();
     return s;
 }
 }
