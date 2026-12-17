@@ -26,6 +26,25 @@ reads as about +6 dB in the low bands.
 your loudness goal. Stereo width per band (share of energy in the side signal) against the target's range, plus overall
 and low-end correlation, clip count and DC offset.
 
+**Energy Map (1.1).** How the whole arrangement moves. The plug-in cuts what it hears into one-second slices and
+folds level, brightness, low-end weight and stereo width into a single 0 to 100 energy value per slice, relative to
+the loudest part of the song. The curve is drawn over time with the detected sections (Low / Medium / High) shaded
+behind it, and the energy peak marked. Choose a **Genre Template** (Pop, Hip-Hop / Trap, EDM / Dance, Rock, Lo-fi /
+Chill, Ambient / Cinematic, Singer-Songwriter, R&B / Neo-Soul, House / Techno) to see the typical shape of that style
+as a dashed curve with its section names (intro, verse, chorus, drop and so on); the title shows how closely you match
+(0 to 100). *Follow target* picks the template that goes with the Target. Below the map, the arrangement notes say
+what to change, for example a flat arrangement, a long stretch with no change, a sudden jump with no lead-in, an early
+peak, silent gaps, an ending at full energy, or the biggest place you stray from the template. Very long songs are
+folded into coarser slices (up to 1200 are kept). Press Play at the start of the song, or Reset, so the map starts
+at zero.
+
+**Alerts (1.1).** A checklist of 13 common mix mistakes, checked every second: clipping, inter-sample peaks over
+0 dBTP, out of phase, mono sum loses level, DC offset, left/right imbalance, bass too wide, sub rumble under 30 Hz,
+mud (160-400 Hz), boxiness (400 Hz-1 kHz), harshness (2-5 kHz), sibilance (5-10 kHz) and squashed dynamics. Each row is
+green when clear, red while active, and amber when it happened earlier (with how many times and when it last
+happened). Hover a row for why it matters and what to do in Live. The tab shows how many are active. The tonal alerts
+compare the last 10 seconds to the selected Target, so they follow the genre you pick.
+
 **References.** Four slots (A to D) for reference tracks (WAV, AIFF, FLAC, MP3, OGG; also M4A/AAC on macOS), up to
 15 minutes each. Tracks are decoded and resampled on a background thread and analysed once.
 

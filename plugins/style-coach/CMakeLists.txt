@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(StyleCoach VERSION 1.0.0 LANGUAGES C CXX)
+project(StyleCoach VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,7 +8,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(SC_BUILD_TESTS "Build the JUCE-free core test (Tests/core_test.cpp)" OFF)
 option(SC_TESTS_ONLY  "With SC_BUILD_TESTS: skip fetching JUCE and the plug-in" OFF)
 
-set(SC_CORE_SOURCES Source/Core/Analyzer.cpp Source/Core/Targets.cpp Source/Core/Advisor.cpp)
+set(SC_CORE_SOURCES Source/Core/Analyzer.cpp Source/Core/Targets.cpp Source/Core/Advisor.cpp Source/Core/Energy.cpp)
 
 if(SC_BUILD_TESTS)
     add_executable(style_coach_core_test Tests/core_test.cpp ${SC_CORE_SOURCES})

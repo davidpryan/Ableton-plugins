@@ -652,4 +652,222 @@ void WaveformView::mouseDoubleClick (const juce::MouseEvent&)
 {
     if (track != nullptr && onRegion) onRegion (0, 0);
 }
+
+//==============================================================================
+namespace
+{
+juce::String clockStr (double sec)
+{
+    const int s = juce::roundToInt (std::max (0.0, sec));
+    return juce::String (s / 60) + ":" + juce::String (s % 60).paddedLeft ('0', 2);
+}
+}
+
+void EnergyView::setData (const ArrangementReport& r, const GenreTemplate* t)
+{
+    rep = r;
+    hasTpl = t != nullptr;
+    if (t != nullptr) tpl = *t;
+    repaint();
+}
+
+void EnergyView::paint (juce::Graphics& g)
+{
+    g.setColour (panel);
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.f);
+    auto r = getLocalBounds().reduced (14);
+    g.setColour (text); g.setFont (font (14.f, true));
+    auto head = r.removeFromTop (20);
+    g.drawText ("Arrangement energy", head, juce::Justification::centredLeft);
+    if (rep.valid && rep.match >= 0 && hasTpl)
+    {
+        g.setColour (rep.match >= 70 ? good : rep.match >= 50 ? warn : bad);
+        g.drawText (juce::String (juce::roundToInt (rep.match)) + "% like the " + juce::String (tpl.name) + " template", head, juce::Justification::centredRight);
+    }
+    r.removeFromTop (6);
+
+    auto area = r.toFloat();
+    auto plot = area.withTrimmedLeft (26).withTrimmedBottom (20).withTrimmedTop (4);
+    g.setColour (panel2); g.fillRoundedRectangle (plot.expanded (4.f), 6.f);
+
+    if (rep.curve.empty())
+    {
+        g.setColour (dim); g.setFont (font (13.f));
+        g.drawFittedText ("Play your song from the start. The map fills in as it plays (one point per second) and shows where the song builds, drops and rests.",
+                          plot.reduced (30).toNearestInt(), juce::Justification::centred, 4);
+        return;
+    }
+
+    const double total = std::max (1.0, rep.seconds);
+    auto xFor = [&] (double sec) { return plot.getX() + (float) (sec / total) * plot.getWidth(); };
+    auto yFor = [&] (double e) { return plot.getBottom() - (float) juce::jlimit (0.0, 100.0, e) / 100.f * plot.getHeight(); };
+
+    // sections
+    static const Colour lv[3] = { Colour (0xff3b7bd6), Colour (0xffb9a3ff), Colour (0xffff8c5a) };
+    if (rep.valid)
+        for (auto& s : rep.sections)
+        {
+            auto sr = juce::Rectangle<float> (xFor (s.start), plot.getY(), xFor (s.end) - xFor (s.start), plot.getHeight());
+            g.setColour (lv[s.level].withAlpha (0.10f)); g.fillRect (sr);
+            g.setColour (lv[s.level].withAlpha (0.55f)); g.setFont (font (10.5f, true));
+            if (sr.getWidth() > 42) g.drawText (juce::String (s.label).toUpperCase(), sr.withHeight (14.f).translated (0, 2), juce::Justification::centred);
+            g.setColour (edge); g.drawVerticalLine ((int) sr.getX(), plot.getY(), plot.getBottom());
+        }
+
+    for (float e = 0; e <= 100; e += 25)
+    {
+        g.setColour (edge.withAlpha (0.5f)); g.drawHorizontalLine ((int) yFor (e), plot.getX(), plot.getRight());
+        g.setColour (dim); g.setFont (font (10.f));
+        g.drawText (juce::String ((int) e), juce::Rectangle<float> (plot.getX() - 28, yFor (e) - 6, 22, 12), juce::Justification::centredRight);
+    }
+    // time axis
+    const double step = total > 600 ? 120 : total > 240 ? 60 : total > 90 ? 30 : 10;
+    for (double t = 0; t <= total; t += step)
+    {
+        g.setColour (dim); g.setFont (font (10.f));
+        g.drawText (clockStr (t), juce::Rectangle<float> (xFor (t) - 20, plot.getBottom() + 4, 40, 12), juce::Justification::centred);
+    }
+
+    // template ghost
+    if (hasTpl)
+    {
+        juce::Path tp;
+        for (int i = 0; i <= 200; ++i)
+        {
+            const float x = plot.getX() + plot.getWidth() * (float) i / 200.f, y = yFor (tpl.at ((double) i / 200.0));
+            if (i == 0) tp.startNewSubPath (x, y); else tp.lineTo (x, y);
+        }
+        g.setColour (targetCol.withAlpha (0.8f));
+        const float dl[] = { 5.f, 4.f };
+        juce::Path dashed;
+        juce::PathStrokeType (1.6f).createDashedStroke (dashed, tp, dl, 2);
+        g.fillPath (dashed);
+        // template section names along the top
+        double all = 0, run = 0;
+        for (auto& p : tpl.parts) all += p.length;
+        g.setFont (font (9.5f)); g.setColour (targetCol.withAlpha (0.85f));
+        for (auto& p : tpl.parts)
+        {
+            const float x0 = plot.getX() + plot.getWidth() * (float) (run / all), w = plot.getWidth() * (float) (p.length / all);
+            run += p.length;
+            if (w > 40) g.drawText (p.label, juce::Rectangle<float> (x0, plot.getBottom() - 14.f, w, 12.f), juce::Justification::centred);
+        }
+    }
+
+    // your curve
+    juce::Path line, fill;
+    const double hop = rep.seconds / (double) rep.curve.size();
+    for (size_t i = 0; i < rep.curve.size(); ++i)
+    {
+        const float x = xFor (((double) i + 0.5) * hop), y = yFor (rep.curve[i]);
+        if (i == 0) { line.startNewSubPath (x, y); fill.startNewSubPath (x, plot.getBottom()); fill.lineTo (x, y); }
+        else { line.lineTo (x, y); fill.lineTo (x, y); }
+    }
+    fill.lineTo (xFor (rep.seconds), plot.getBottom()); fill.closeSubPath();
+    g.setColour (mixCol.withAlpha (0.16f)); g.fillPath (fill);
+    g.setColour (mixCol); g.strokePath (line, juce::PathStrokeType (2.f, juce::PathStrokeType::curved));
+
+    // peak marker
+    if (rep.valid)
+    {
+        g.setColour (refCol);
+        const float px = xFor (rep.peakTime);
+        g.fillEllipse (px - 3.5f, yFor (rep.curve[std::min (rep.curve.size() - 1, (size_t) (rep.peakTime / hop))]) - 3.5f, 7.f, 7.f);
+    }
+
+    // hover
+    if (hoverX >= plot.getX() && hoverX <= plot.getRight())
+    {
+        const double sec = (hoverX - plot.getX()) / plot.getWidth() * total;
+        const size_t idx = std::min (rep.curve.size() - 1, (size_t) (sec / hop));
+        g.setColour (text.withAlpha (0.6f)); g.drawVerticalLine ((int) hoverX, plot.getY(), plot.getBottom());
+        juce::String msg = clockStr (sec) + "   energy " + juce::String (juce::roundToInt (rep.curve[idx]));
+        if (hasTpl) msg << "   template " << juce::String (juce::roundToInt (tpl.at (sec / total))) << " (" << juce::String (tpl.partAt (sec / total)) << ")";
+        auto box = juce::Rectangle<float> (230.f + (hasTpl ? 130.f : 0.f), 20.f).withPosition (std::min (hoverX + 8.f, plot.getRight() - 230.f - (hasTpl ? 130.f : 0.f)), plot.getY() + 14.f);
+        g.setColour (bg.withAlpha (0.92f)); g.fillRoundedRectangle (box, 4.f);
+        g.setColour (text); g.setFont (font (11.5f)); g.drawText (msg, box.reduced (6, 0), juce::Justification::centredLeft);
+    }
+    if (! rep.valid)
+    {
+        g.setColour (warn); g.setFont (font (12.f));
+        g.drawText ("Keep playing: sections and tips need about 20 seconds.", plot.withHeight (20.f).translated (0, 4), juce::Justification::centred);
+    }
+}
+
+//==============================================================================
+void AlertsView::setData (const AlertEngine& a, double n, bool hasAudio)
+{
+    st = a.states(); now = n; audio = hasAudio;
+    repaint();
+}
+
+int AlertsView::rowAt (int y) const
+{
+    const int top = 58, rowH = 32;
+    const int i = (y - top) / rowH;
+    return (y >= top && i >= 0 && i < kNumAlerts) ? i : -1;
+}
+
+void AlertsView::paint (juce::Graphics& g)
+{
+    g.setColour (panel);
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.f);
+    auto r = getLocalBounds().reduced (14);
+    g.setColour (text); g.setFont (font (14.f, true));
+    auto head = r.removeFromTop (20);
+    g.drawText ("Mix-mistake alerts", head, juce::Justification::centredLeft);
+    int active = 0, seen = 0;
+    for (auto& a : st) { active += a.active ? 1 : 0; seen += (a.count > 0 && ! a.active) ? 1 : 0; }
+    g.setFont (font (12.f));
+    g.setColour (active > 0 ? bad : (seen > 0 ? warn : good));
+    g.drawText (! audio ? "Waiting for audio" : active > 0 ? juce::String (active) + " active now" : seen > 0 ? "None now, " + juce::String (seen) + " seen earlier" : "All clear so far",
+                head, juce::Justification::centredRight);
+    r.removeFromTop (4);
+    g.setColour (dim); g.setFont (font (11.f));
+    g.drawText ("Checked every second while audio plays. Hover a row for why it matters and how to fix it in Live. Reset clears the history.", r.removeFromTop (28), juce::Justification::centredLeft);
+
+    const int rowH = 32;
+    int y = 58;
+    for (int k = 0; k < kNumAlerts; ++k, y += rowH)
+    {
+        const auto& a = st[(size_t) k];
+        const auto& info = alertInfo (k);
+        auto row = juce::Rectangle<int> (14, y, getWidth() - 28, rowH - 3);
+        g.setColour (k == hover ? panel2.brighter (0.1f) : panel2);
+        g.fillRoundedRectangle (row.toFloat(), 5.f);
+        const Colour c = a.active ? severityColour (info.severity) : (a.count > 0 ? warn.withAlpha (0.8f) : good.withAlpha (0.7f));
+        g.setColour (c);
+        g.fillEllipse ((float) row.getX() + 10.f, (float) row.getCentreY() - 5.f, 10.f, 10.f);
+        auto tr = row.reduced (30, 0);
+        g.setColour (a.active || a.count > 0 ? text : dim); g.setFont (font (13.f, a.active));
+        g.drawText (info.name, tr.removeFromLeft (230), juce::Justification::centredLeft);
+        g.setFont (font (12.f));
+        g.setColour (a.active ? c : dim);
+        juce::String s;
+        if (a.count == 0) s = audio ? "OK" : "";
+        else
+        {
+            s = a.active ? "ACTIVE  " : "";
+            s << juce::String (a.detail);
+            s << "   (" << a.count << (a.count == 1 ? " time" : " times") << ", last at " << clockStr (a.lastTime) << ")";
+        }
+        g.drawText (s, tr, juce::Justification::centredLeft);
+    }
+
+    if (hover >= 0)
+    {
+        const auto& info = alertInfo (hover);
+        auto box = juce::Rectangle<int> (14, y + 4, getWidth() - 28, getHeight() - y - 14);
+        if (box.getHeight() > 30)
+        {
+            g.setColour (bg.withAlpha (0.6f)); g.fillRoundedRectangle (box.toFloat(), 6.f);
+            juce::AttributedString as;
+            as.append (juce::String (info.name) + "\n", font (13.f, true), severityColour (info.severity));
+            as.append (juce::String (info.why) + "\n", font (12.f), dim);
+            as.append ("What to do: ", font (12.f, true), mixCol);
+            as.append (juce::String (info.how), font (12.f), text);
+            as.draw (g, box.reduced (10, 6).toFloat());
+        }
+    }
+}
 }
