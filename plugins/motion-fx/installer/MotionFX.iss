@@ -1,7 +1,7 @@
 ; Inno Setup script for Motion FX (VST3, 64-bit only)
 ; Build the plugin first (Release), then compile this script with ISCC.
 #define MyAppName "Motion FX"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "OlAudio"
 #ifndef VstSource
   #define VstSource "..\build\MotionFX_artefacts\Release\VST3\Motion FX.vst3"

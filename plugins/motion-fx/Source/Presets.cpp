@@ -100,6 +100,31 @@ const std::vector<Preset>& factoryPresets()
         { "Crushed Gates", "Glitch", glitch ("cgcgcg..cgcgcgff", { { "l1on", 0 }, { "glCrush", 0.8f } }), {} },
         { "Octave Sparkle", "Glitch", glitch ("..o...o...o.o.oo", { { "l1on", 0 }, { "glRepeat", 2 }, { "glMix", 0.8f } }), {} },
         { "Grimes Glitch Pop", "Glitch", glitch ("....r...v...rrt.", { { "l1target", 0 }, { "l1rate", 8 }, { "l1depth", 0.6f }, { "glChance", 0.8f } }), { kDuck } },
+
+        // ---- Tremolo and auto-pan (wave 2). tremShape/panShape: 0 Sine, 1 Triangle, 2 Square, 3 Ramp Up, 4 Ramp Down, 5 Random
+        { "Tremolo Classic", "Tremolo/Pan", { { "l1on", 0 }, { "tremOn", 1 }, { "tremSync", 0 }, { "tremHz", 5.5f }, { "tremDepth", 0.65f } }, {} },
+        { "Tremolo 1/8 Sync", "Tremolo/Pan", { { "l1on", 0 }, { "tremOn", 1 }, { "tremShape", 1 }, { "tremRate", 11 }, { "tremDepth", 0.8f } }, {} },
+        { "Hard Chop 1/16", "Tremolo/Pan", { { "l1on", 0 }, { "tremOn", 1 }, { "tremShape", 2 }, { "tremRate", 14 }, { "tremDepth", 1.f } }, {} },
+        { "Stereo Shimmer", "Tremolo/Pan", { { "l1on", 0 }, { "tremOn", 1 }, { "tremSync", 0 }, { "tremHz", 3.f }, { "tremDepth", 0.7f }, { "tremStereo", 1.f } }, {} },
+        { "Auto-Pan 1 Bar", "Tremolo/Pan", { { "l1on", 0 }, { "panOn", 1 }, { "panRate", 3 }, { "panDepth", 0.8f } }, {} },
+        { "Ping-Pong 1/4", "Tremolo/Pan", { { "l1on", 0 }, { "panOn", 1 }, { "panShape", 2 }, { "panRate", 8 }, { "panDepth", 1.f } }, {} },
+        { "Drifting Pan", "Tremolo/Pan", { { "l1on", 0 }, { "panOn", 1 }, { "panShape", 5 }, { "panRate", 5 }, { "panDepth", 0.7f }, { "tremOn", 1 }, { "tremSync", 0 }, { "tremHz", 0.4f }, { "tremDepth", 0.25f } }, {} },
+
+        // ---- Stutter edit. Press Stutter (or play a note with Stutter on MIDI Notes on) to loop the last slice.
+        { "Stutter 1/16", "Stutter", { { "l1on", 0 }, { "stRate", 3 } }, {} },
+        { "Stutter Roll", "Stutter", { { "l1on", 0 }, { "stRate", 1 }, { "stAccel", 0.7f }, { "stDecay", 0.2f } }, {} },
+        { "Gated Stutter 1/32", "Stutter", { { "l1on", 0 }, { "stRate", 5 }, { "stGate", 0.5f } }, {} },
+        { "Reverse Stutter Fade", "Stutter", { { "l1on", 0 }, { "stRate", 2 }, { "stReverse", 1 }, { "stDecay", 0.8f } }, {} },
+        { "MIDI Stutter Keys", "Stutter", { { "l1on", 0 }, { "stMidi", 1 }, { "stRate", 4 }, { "stGate", 0.8f } }, {} },
+
+        // ---- Macro morph. Drag the pad: bottom-left clean, top-left pulse, top-right chop, bottom-right wreck.
+        { "Morph Pad Performance", "Morph", { { "l1target", 0 }, { "l1rate", 11 }, { "tremRate", 11 }, { "tremShape", 1 }, { "panRate", 3 }, { "mpOn", 1 }, { "mpX", 0.35f }, { "mpY", 0.5f },
+            { "glDiv", 3 }, { "glRepeat", 2 }, { "htCycle", 2 }, { "s13", 1 }, { "s14", 1 }, { "s15", 2 }, { "s16", 3 }, { "s8", 7 }, { "s4", 5 } }, { kGate8 } },
+        { "Morph Tremolo Swell", "Morph", { { "l1on", 0 }, { "tremRate", 14 }, { "tremShape", 2 }, { "mpOn", 1 }, { "mpX", 0.f }, { "mpY", 0.6f } }, {} },
+
+        // ---- Glitch randomizer starting points (hit Randomize to re-roll)
+        { "Random Glitch Sparse", "Glitch", glitch ("r...v...r...t...", { { "l1on", 0 }, { "rnDensity", 0.3f }, { "rnVariety", 0.5f } }), {} },
+        { "Random Glitch Dense", "Glitch", glitch ("rvtsocgfrvtsocgf", { { "l1on", 0 }, { "rnDensity", 0.85f }, { "rnVariety", 1.f }, { "glChance", 0.8f } }), {} },
     };
     return p;
 }

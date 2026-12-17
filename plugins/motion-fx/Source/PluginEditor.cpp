@@ -338,6 +338,67 @@ void CurveEditor::mouseDoubleClick (const juce::MouseEvent& e)
     dragPoint = -1;
 }
 
+// ============================================================ morph pad
+void MorphPad::setParam (const char* id, float v)
+{
+    if (auto* prm = proc.apvts.getParameter (id)) prm->setValueNotifyingHost (juce::jlimit (0.f, 1.f, v));
+}
+
+void MorphPad::setFrom (juce::Point<float> pt)
+{
+    auto r = getLocalBounds().toFloat().reduced (10.f);
+    setParam ("mpX", (pt.x - r.getX()) / r.getWidth());
+    setParam ("mpY", (r.getBottom() - pt.y) / r.getHeight());
+    repaint();
+}
+
+void MorphPad::mouseDown (const juce::MouseEvent& e)
+{
+    for (auto* id : { "mpX", "mpY" }) if (auto* prm = proc.apvts.getParameter (id)) prm->beginChangeGesture();
+    if (auto* on = proc.apvts.getParameter ("mpOn")) if (on->getValue() < 0.5f) on->setValueNotifyingHost (1.f);   // grabbing the pad turns Morph on
+    setFrom (e.position);
+}
+void MorphPad::mouseDrag (const juce::MouseEvent& e) { setFrom (e.position); }
+void MorphPad::mouseUp (const juce::MouseEvent&)
+{
+    for (auto* id : { "mpX", "mpY" }) if (auto* prm = proc.apvts.getParameter (id)) prm->endChangeGesture();
+}
+void MorphPad::mouseDoubleClick (const juce::MouseEvent&)
+{
+    setParam ("mpX", 0.f); setParam ("mpY", 0.f); repaint();
+}
+
+void MorphPad::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (10.f);
+    g.setColour (juce::Colour (0xff120f1c)); g.fillRoundedRectangle (r.expanded (4.f), 6.f);
+    const juce::Colour cc[4] = { juce::Colour (0xff5ee6c2), juce::Colour (0xffb18cff), juce::Colour (0xffffcc66), juce::Colour (0xffff6b6b) };
+    const juce::Point<float> cp[4] = { { r.getX(), r.getBottom() }, { r.getX(), r.getY() }, { r.getRight(), r.getY() }, { r.getRight(), r.getBottom() } };
+    {
+        juce::Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (r.toNearestInt());
+        for (int i = 0; i < 4; ++i)
+        {
+            const float dx = cp[i].x < r.getCentreX() ? 1.f : -1.f, dy = cp[i].y < r.getCentreY() ? 1.f : -1.f;
+            g.setGradientFill (juce::ColourGradient (cc[i].withAlpha (0.4f), cp[i].x, cp[i].y, cc[i].withAlpha (0.f),
+                                                     cp[i].x + dx * r.getWidth() * 0.8f, cp[i].y + dy * r.getHeight() * 0.8f, true));
+            g.fillRect (r);
+        }
+    }
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.drawLine (r.getCentreX(), r.getY(), r.getCentreX(), r.getBottom());
+    g.drawLine (r.getX(), r.getCentreY(), r.getRight(), r.getCentreY());
+    g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+    const char* names[4] = { "CLEAN", "PULSE", "CHOP", "WRECK" };
+    const juce::Justification js[4] = { juce::Justification::bottomLeft, juce::Justification::topLeft, juce::Justification::topRight, juce::Justification::bottomRight };
+    for (int i = 0; i < 4; ++i) { g.setColour (cc[i].withAlpha (0.9f)); g.drawText (names[i], r.reduced (4.f).toNearestInt(), js[i]); }
+    const bool on = proc.apvts.getRawParameterValue ("mpOn")->load() > 0.5f;
+    const float x = proc.apvts.getRawParameterValue ("mpX")->load(), y = proc.apvts.getRawParameterValue ("mpY")->load();
+    const juce::Point<float> pk (r.getX() + x * r.getWidth(), r.getBottom() - y * r.getHeight());
+    g.setColour ((on ? accent2 : dim).withAlpha (0.35f)); g.fillEllipse (pk.x - 11.f, pk.y - 11.f, 22.f, 22.f);
+    g.setColour (on ? juce::Colours::white : dim); g.fillEllipse (pk.x - 5.f, pk.y - 5.f, 10.f, 10.f);
+}
+
 // ============================================================ step grid
 int StepGrid::stepAt (juce::Point<int> p) const
 {
@@ -371,6 +432,7 @@ void StepGrid::paint (juce::Graphics& g)
         g.fillRoundedRectangle (r, 4.f);
         if (i % 4 == 0) { g.setColour (juce::Colours::white.withAlpha (0.25f)); g.fillRect (r.getX(), r.getBottom() - 3.f, r.getWidth(), 3.f); }
         if (on && i == cur) { g.setColour (juce::Colours::white); g.drawRoundedRectangle (r, 4.f, 2.f); }
+        if (proc.isStepLocked (i)) { g.setColour (juce::Colours::white.withAlpha (0.9f)); g.fillEllipse (r.getRight() - 9.f, r.getY() + 3.f, 6.f, 6.f); }
         g.setColour (fx ? juce::Colours::black.withAlpha (0.8f) : dim);
         g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
         g.drawText (fx ? fxShort[fx] : juce::String (i + 1), r, juce::Justification::centred);
@@ -381,6 +443,7 @@ void StepGrid::mouseDown (const juce::MouseEvent& e)
 {
     const int st = stepAt (e.getPosition());
     if (e.mods.isPopupMenu()) { setStep (st, 0); return; }
+    if (e.mods.isShiftDown()) { proc.toggleStepLock (st); repaint(); return; }   // locked steps are kept by Randomize
     juce::PopupMenu m;
     const auto names = MotionFxProcessor::glitchNames();
     const int curFx = (int) proc.apvts.getRawParameterValue ("s" + juce::String (st + 1))->load();
@@ -401,8 +464,8 @@ void StepGrid::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheel
 }
 
 // ============================================================ editor
-MotionFxEditor::MotionFxEditor (MotionFxProcessor& p)
-    : AudioProcessorEditor (&p), proc (p), curve (p), steps (p)
+MotionFxUi::MotionFxUi (MotionFxProcessor& p)
+    : proc (p), curve (p), steps (p), morphPad (p)
 {
     setLookAndFeel (&laf);
 
@@ -533,7 +596,7 @@ MotionFxEditor::MotionFxEditor (MotionFxProcessor& p)
     addAndMakeVisible (glOn); glOnA = std::make_unique<BA> (proc.apvts, "glOn", glOn);
     glOn.setTooltip ("Step sequencer that fires a glitch effect on each step");
     addAndMakeVisible (steps);
-    steps.setTooltip ("Click a step to choose its effect, right-click to clear, scroll to cycle");
+    steps.setTooltip ("Click a step to choose its effect, right-click to clear, scroll to cycle. Shift-click locks a step so Randomize leaves it alone.");
     setupCombo (glDiv, "Step", { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" }, "Length of each step");
     {
         juce::StringArray lens; for (int i = 1; i <= motion::kSteps; ++i) lens.add (juce::String (i));
@@ -548,14 +611,103 @@ MotionFxEditor::MotionFxEditor (MotionFxProcessor& p)
     setupKnob (glMix, "Mix", "Blend of glitched and dry");
     bindKnob (glCrush, "glCrush"); bindKnob (glRes, "glRes"); bindKnob (glChance, "glChance"); bindKnob (glVar, "glVar"); bindKnob (glMix, "glMix");
 
+    // ---- glitch randomizer
+    addAndMakeVisible (randomizeB); addAndMakeVisible (undoRndB);
+    randomizeB.setTooltip ("Re-roll the 16 steps from Density, Variety and Mutate. Shift-click a step to lock it first.");
+    undoRndB.setTooltip ("Go back to the pattern before the last Randomize");
+    randomizeB.onClick = [this] { proc.randomizeGlitch(); steps.repaint(); };
+    undoRndB.onClick = [this] { proc.undoRandomize(); steps.repaint(); };
+    setupKnob (rnDensity, "Density", "How many steps get an effect");
+    setupKnob (rnVariety, "Variety", "Low: mostly Repeat, Reverse and Gate. High: every effect in the mix.");
+    setupKnob (rnMutate, "Mutate", "How many steps change on each Randomize (100% = a full re-roll)");
+    bindKnob (rnDensity, "rnDensity"); bindKnob (rnVariety, "rnVariety"); bindKnob (rnMutate, "rnMutate");
+
+    // ---- stutter edit
+    stOn.setComponentID ("big");
+    addAndMakeVisible (stOn); stOnA = std::make_unique<BA> (proc.apvts, "stOn", stOn);
+    stOn.setTooltip ("Loops the slice that just played. Automate or hold it to stutter in time with the song.");
+    addAndMakeVisible (stMidi); stMidiA = std::make_unique<BA> (proc.apvts, "stMidi", stMidi);
+    stMidi.setTooltip ("Stutters for as long as a note is held on the MIDI track routed to this plug-in");
+    addAndMakeVisible (stReverse); stReverseA = std::make_unique<BA> (proc.apvts, "stReverse", stReverse);
+    stReverse.setTooltip ("Plays each repeat backwards");
+    setupCombo (stRate, "Slice", { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64" }, "Length of the looped slice");
+    bindCombo (stRate, "stRate");
+    setupKnob (stGate, "Gate", "How much of each repeat sounds (low = choppy)");
+    setupKnob (stDecay, "Decay", "Each repeat gets quieter");
+    setupKnob (stAccel, "Speed-Up", "Each repeat gets shorter, so the stutter speeds up");
+    setupKnob (stMix, "Mix", "Blend of stutter and dry");
+    bindKnob (stGate, "stGate"); bindKnob (stDecay, "stDecay"); bindKnob (stAccel, "stAccel"); bindKnob (stMix, "stMix");
+
+    // ---- tremolo
+    addAndMakeVisible (tremOn); tremOnA = std::make_unique<BA> (proc.apvts, "tremOn", tremOn);
+    tremOn.setTooltip ("Level modulation. Sine and Triangle are smooth, Square chops, Random holds a new level each cycle.");
+    addAndMakeVisible (tremSync); tremSyncA = std::make_unique<BA> (proc.apvts, "tremSync", tremSync);
+    tremSync.setTooltip ("On: locked to the song (Rate). Off: runs at the Hz rate.");
+    setupCombo (tremShape, "Shape", MotionFxProcessor::lfoShapeNames(), "Wave shape of the tremolo");
+    setupCombo (tremRate, "Rate", MotionFxProcessor::divisionNames(), "Tremolo cycle length when Sync is on");
+    bindCombo (tremShape, "tremShape"); bindCombo (tremRate, "tremRate");
+    setupKnob (tremHz, "Hz", "Tremolo rate when Sync is off");
+    setupKnob (tremDepth, "Depth", "How deep the level dips");
+    setupKnob (tremStereo, "Stereo", "Offsets the right channel's cycle (180 deg = left and right alternate)");
+    bindKnob (tremHz, "tremHz"); bindKnob (tremDepth, "tremDepth"); bindKnob (tremStereo, "tremStereo");
+
+    // ---- auto-pan
+    addAndMakeVisible (panOn); panOnA = std::make_unique<BA> (proc.apvts, "panOn", panOn);
+    panOn.setTooltip ("Moves the sound between left and right with equal power");
+    addAndMakeVisible (panSync); panSyncA = std::make_unique<BA> (proc.apvts, "panSync", panSync);
+    panSync.setTooltip ("On: locked to the song (Rate). Off: runs at the Hz rate.");
+    setupCombo (panShape, "Shape", MotionFxProcessor::lfoShapeNames(), "Wave shape of the pan movement");
+    setupCombo (panRate, "Rate", MotionFxProcessor::divisionNames(), "Pan cycle length when Sync is on");
+    bindCombo (panShape, "panShape"); bindCombo (panRate, "panRate");
+    setupKnob (panHz, "Hz", "Pan rate when Sync is off");
+    setupKnob (panDepth, "Depth", "How far the sound travels from the centre");
+    setupKnob (panPhase, "Phase", "Where in the cycle the pan starts");
+    bindKnob (panHz, "panHz"); bindKnob (panDepth, "panDepth"); bindKnob (panPhase, "panPhase");
+
+    // ---- macro morph
+    addAndMakeVisible (mpOn); mpOnA = std::make_unique<BA> (proc.apvts, "mpOn", mpOn);
+    mpOn.setTooltip ("Drive tremolo, auto-pan, half-time, glitch and shaper amounts from the pad. Anything the pad sets above zero runs.");
+    addAndMakeVisible (morphPad);
+    morphPad.setTooltip ("Drag between the four corner scenes. Double-click to go back to Clean.");
+    setupKnob (mpAmt, "Amount", "How far the pad moves things away from the knob settings");
+    bindKnob (mpAmt, "mpAmt");
+    {
+        static const char* nm[4] = { "Set Clean", "Set Pulse", "Set Chop", "Set Wreck" };
+        for (int i = 0; i < 4; ++i)
+        {
+            setCorner[i].setButtonText (nm[i]);
+            setCorner[i].setTooltip (juce::String ("Store the current Trem Depth, Pan Depth, Half-Time Mix, Glitch Mix/Chance/Vary, Shaper Mix and Lane 1 Depth knobs as the ")
+                                     + juce::String (nm[i]).fromFirstOccurrenceOf (" ", false, false).toLowerCase() + " corner");
+            setCorner[i].onClick = [this, i] { proc.storeScene (i); };
+            addAndMakeVisible (setCorner[i]);
+        }
+    }
+
     selectLane (0);
-    setSize (1000, 636);
+    setSize (1000, 1038);
     startTimerHz (30);
 }
 
-MotionFxEditor::~MotionFxEditor() { setLookAndFeel (nullptr); }
+MotionFxUi::~MotionFxUi() { setLookAndFeel (nullptr); }
 
-void MotionFxEditor::setupKnob (Knob& k, const juce::String& title, const juce::String& tip)
+MotionFxEditor::MotionFxEditor (MotionFxProcessor& p) : AudioProcessorEditor (&p), ui (p)
+{
+    addAndMakeVisible (ui);
+    const int w = ui.getWidth(), h = ui.getHeight();
+    setResizable (true, true);
+    setResizeLimits (w / 2, h / 2, w * 2, h * 2);
+    getConstrainer()->setFixedAspectRatio ((double) w / (double) h);
+    setSize (w * 4 / 5, h * 4 / 5);
+}
+
+void MotionFxEditor::resized()
+{
+    const float s = (float) getWidth() / (float) ui.getWidth();
+    ui.setTransform (juce::AffineTransform::scale (s));
+    ui.setTopLeftPosition (0, 0);
+}
+
+void MotionFxUi::setupKnob (Knob& k, const juce::String& title, const juce::String& tip)
 {
     k.s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 16);
     k.s.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
@@ -568,7 +720,7 @@ void MotionFxEditor::setupKnob (Knob& k, const juce::String& title, const juce::
     addAndMakeVisible (k.s); addAndMakeVisible (k.name);
 }
 
-void MotionFxEditor::setupCombo (Combo& c, const juce::String& title, const juce::StringArray& items, const juce::String& tip)
+void MotionFxUi::setupCombo (Combo& c, const juce::String& title, const juce::StringArray& items, const juce::String& tip)
 {
     c.box.addItemList (items, 1);
     c.box.setTooltip (tip);
@@ -577,16 +729,16 @@ void MotionFxEditor::setupCombo (Combo& c, const juce::String& title, const juce
     addAndMakeVisible (c.box); addAndMakeVisible (c.name);
 }
 
-void MotionFxEditor::bindKnob (Knob& k, const juce::String& id)
+void MotionFxUi::bindKnob (Knob& k, const juce::String& id)
 {
     k.att.reset();
     k.att = std::make_unique<SA> (proc.apvts, id, k.s);
     if (auto* prm = proc.apvts.getParameter (id))   // double-click resets to the default, like every other knob
         k.s.setDoubleClickReturnValue (true, (double) prm->convertFrom0to1 (prm->getDefaultValue()));
 }
-void MotionFxEditor::bindCombo (Combo& c, const juce::String& id) { c.att.reset(); c.att = std::make_unique<CA> (proc.apvts, id, c.box); }
+void MotionFxUi::bindCombo (Combo& c, const juce::String& id) { c.att.reset(); c.att = std::make_unique<CA> (proc.apvts, id, c.box); }
 
-void MotionFxEditor::selectLane (int k)
+void MotionFxUi::selectLane (int k)
 {
     lane = juce::jlimit (0, motion::kLanes - 1, k);
     for (int i = 0; i < motion::kLanes; ++i) laneTab[i].setToggleState (i == lane, juce::dontSendNotification);
@@ -602,7 +754,7 @@ void MotionFxEditor::selectLane (int k)
     curve.setLane (lane);
 }
 
-void MotionFxEditor::editShape (std::function<void (motion::Shape&)> fn)
+void MotionFxUi::editShape (std::function<void (motion::Shape&)> fn)
 {
     auto s = proc.getShape (lane);
     fn (s);
@@ -610,7 +762,7 @@ void MotionFxEditor::editShape (std::function<void (motion::Shape&)> fn)
     curve.repaint();
 }
 
-void MotionFxEditor::refreshPresetMenu()
+void MotionFxUi::refreshPresetMenu()
 {
     presetBox.clear (juce::dontSendNotification);
     auto& menu = *presetBox.getRootMenu();
@@ -633,7 +785,7 @@ void MotionFxEditor::refreshPresetMenu()
     presetBox.setText (proc.currentPresetName, juce::dontSendNotification);
 }
 
-void MotionFxEditor::stepPreset (int d)
+void MotionFxUi::stepPreset (int d)
 {
     const int n = (int) motionfx::factoryPresets().size();
     proc.applyFactory (((proc.currentPreset + d) % n + n) % n);
@@ -641,20 +793,24 @@ void MotionFxEditor::stepPreset (int d)
     curve.repaint(); steps.repaint();
 }
 
-void MotionFxEditor::timerCallback()
+void MotionFxUi::timerCallback()
 {
     if (! presetBox.isPopupActive()) presetBox.setText (proc.currentPresetName, juce::dontSendNotification);
     const bool synced = sync.getToggleState();
     rate.box.setEnabled (synced); hz.s.setEnabled (! synced);
     const int t = (int) proc.apvts.getRawParameterValue (lid (lane, "target"))->load();
     res.s.setEnabled (t == motion::LowPass || t == motion::HighPass || t == motion::BandPass);
+    tremRate.box.setEnabled (tremSync.getToggleState()); tremHz.s.setEnabled (! tremSync.getToggleState());
+    panRate.box.setEnabled (panSync.getToggleState()); panHz.s.setEnabled (! panSync.getToggleState());
+    undoRndB.setEnabled (proc.canUndoRandomize());
     curve.repaint();
     steps.repaint();
+    morphPad.repaint();
     repaint (pMeter);
     repaint (pHalfBar);
 }
 
-void MotionFxEditor::paint (juce::Graphics& g)
+void MotionFxUi::paint (juce::Graphics& g)
 {
     g.setGradientFill (juce::ColourGradient (bg2, 0, 0, bg1, 0, (float) getHeight(), false));
     g.fillAll();
@@ -662,9 +818,9 @@ void MotionFxEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (22.f, juce::Font::bold));
     g.drawText ("MOTION FX", 16, 8, 200, 32, juce::Justification::centredLeft);
     g.setColour (dim); g.setFont (12.f);
-    g.drawText ("shapers  /  half-time  /  glitch", 150, 8, 220, 32, juce::Justification::centredLeft);
+    g.drawText ("shapers / glitch / stutter / trem / pan / morph", 150, 8, 250, 32, juce::Justification::centredLeft);
 
-    for (auto r : { pShaper, pHalf, pGlitch })
+    for (auto r : { pShaper, pHalf, pGlitch, pStutter, pTrem, pPan, pMorph })
     {
         g.setColour (panel); g.fillRoundedRectangle (r.toFloat(), 10.f);
         g.setColour (juce::Colours::white.withAlpha (0.06f)); g.drawRoundedRectangle (r.toFloat(), 10.f, 1.f);
@@ -693,19 +849,19 @@ void MotionFxEditor::paint (juce::Graphics& g)
     }
 }
 
-void MotionFxEditor::placeKnob (Knob& k, juce::Rectangle<int> r)
+void MotionFxUi::placeKnob (Knob& k, juce::Rectangle<int> r)
 {
     k.name.setBounds (r.removeFromTop (15));
     k.s.setBounds (r);
 }
 
-void MotionFxEditor::placeCombo (Combo& c, juce::Rectangle<int> r)
+void MotionFxUi::placeCombo (Combo& c, juce::Rectangle<int> r)
 {
     c.name.setBounds (r.removeFromTop (15));
     c.box.setBounds (r.removeFromTop (24));
 }
 
-void MotionFxEditor::resized()
+void MotionFxUi::resized()
 {
     auto area = getLocalBounds().reduced (12);
     auto head = area.removeFromTop (44);
@@ -770,10 +926,43 @@ void MotionFxEditor::resized()
         placeKnob (xlo, row4.removeFromLeft (kw2)); placeKnob (xhi, row4.removeFromLeft (kw2)); placeKnob (trig, row4);
     }
 
-    // bottom panels
-    pHalf = area.removeFromLeft (380);
-    area.removeFromLeft (8);
-    pGlitch = area;
+    // glitch panel (full width)
+    pGlitch = area.removeFromTop (196);
+    area.removeFromTop (8);
+    {
+        auto r = pGlitch.reduced (10);
+        auto top = r.removeFromTop (28);
+        glOn.setBounds (top.removeFromLeft (90).reduced (0, 1));
+        r.removeFromTop (6);
+        steps.setBounds (r.removeFromTop (34));
+        r.removeFromTop (4);
+        auto row = r.removeFromTop (100);
+        auto combos = row.removeFromLeft (190);
+        auto c1 = combos.removeFromTop (42);
+        placeCombo (glDiv, c1.removeFromLeft (90)); c1.removeFromLeft (6); placeCombo (glLen, c1);
+        combos.removeFromTop (4);
+        placeCombo (glRepeat, combos.removeFromTop (42).withWidth (90));
+        row.removeFromLeft (8);
+        auto rnd = row.removeFromRight (330);
+        row.removeFromRight (10);
+        const int kw = row.getWidth() / 5;
+        placeKnob (glCrush, row.removeFromLeft (kw)); placeKnob (glRes, row.removeFromLeft (kw));
+        placeKnob (glChance, row.removeFromLeft (kw)); placeKnob (glVar, row.removeFromLeft (kw)); placeKnob (glMix, row);
+        // randomizer
+        auto btns = rnd.removeFromLeft (84);
+        randomizeB.setBounds (btns.removeFromTop (30).reduced (0, 1)); btns.removeFromTop (6);
+        undoRndB.setBounds (btns.removeFromTop (30).reduced (0, 1));
+        rnd.removeFromLeft (6);
+        const int rw = rnd.getWidth() / 3;
+        placeKnob (rnDensity, rnd.removeFromLeft (rw)); placeKnob (rnVariety, rnd.removeFromLeft (rw)); placeKnob (rnMutate, rnd);
+    }
+
+    // half-time and stutter
+    auto row3 = area.removeFromTop (182);
+    area.removeFromTop (8);
+    pHalf = row3.removeFromLeft (380);
+    row3.removeFromLeft (8);
+    pStutter = row3;
     {
         auto r = pHalf.reduced (10);
         auto top = r.removeFromTop (28);
@@ -795,22 +984,58 @@ void MotionFxEditor::resized()
         tapeStop.setBounds (stopArea.reduced (6, 14));
     }
     {
-        auto r = pGlitch.reduced (10);
-        auto top = r.removeFromTop (28);
-        glOn.setBounds (top.removeFromLeft (90).reduced (0, 1));
-        r.removeFromTop (6);
-        steps.setBounds (r.removeFromTop (34));
-        r.removeFromTop (4);
+        auto r = pStutter.reduced (10);
+        auto top = r.removeFromTop (36);
+        stOn.setBounds (top.removeFromLeft (130).reduced (0, 1));
+        top.removeFromLeft (12);
+        stMidi.setBounds (top.removeFromLeft (170).reduced (0, 5));
+        top.removeFromLeft (8);
+        stReverse.setBounds (top.removeFromLeft (90).reduced (0, 5));
+        r.removeFromTop (14);
         auto row = r.removeFromTop (100);
-        auto combos = row.removeFromLeft (190);
-        auto c1 = combos.removeFromTop (42);
-        placeCombo (glDiv, c1.removeFromLeft (90)); c1.removeFromLeft (6); placeCombo (glLen, c1);
-        combos.removeFromTop (4);
-        placeCombo (glRepeat, combos.removeFromTop (42).withWidth (90));
+        placeCombo (stRate, row.removeFromLeft (110).withTrimmedRight (10));
         row.removeFromLeft (8);
-        const int kw = row.getWidth() / 5;
-        auto kr = row;
-        placeKnob (glCrush, kr.removeFromLeft (kw)); placeKnob (glRes, kr.removeFromLeft (kw));
-        placeKnob (glChance, kr.removeFromLeft (kw)); placeKnob (glVar, kr.removeFromLeft (kw)); placeKnob (glMix, kr);
+        const int kw = row.getWidth() / 4;
+        placeKnob (stGate, row.removeFromLeft (kw)); placeKnob (stDecay, row.removeFromLeft (kw));
+        placeKnob (stAccel, row.removeFromLeft (kw)); placeKnob (stMix, row);
+    }
+
+    // tremolo, auto-pan, morph
+    auto row4 = area;
+    pTrem = row4.removeFromLeft (336);
+    row4.removeFromLeft (8);
+    pPan = row4.removeFromLeft (336);
+    row4.removeFromLeft (8);
+    pMorph = row4;
+    auto lfoPanel = [this] (juce::Rectangle<int> panel, juce::ToggleButton& on, juce::ToggleButton& sy, Combo& shape, Combo& rateC, Knob& k1, Knob& k2, Knob& k3)
+    {
+        auto r = panel.reduced (10);
+        auto top = r.removeFromTop (28);
+        on.setBounds (top.removeFromLeft (96).reduced (0, 1));
+        r.removeFromTop (6);
+        auto c = r.removeFromTop (42);
+        placeCombo (shape, c.removeFromLeft (98)); c.removeFromLeft (6);
+        sy.setBounds (c.removeFromLeft (52).withTrimmedTop (15).withHeight (24)); c.removeFromLeft (6);
+        placeCombo (rateC, c);
+        r.removeFromTop (8);
+        auto k = r.removeFromTop (88);
+        const int kw = k.getWidth() / 3;
+        placeKnob (k1, k.removeFromLeft (kw)); placeKnob (k2, k.removeFromLeft (kw)); placeKnob (k3, k);
+    };
+    lfoPanel (pTrem, tremOn, tremSync, tremShape, tremRate, tremDepth, tremStereo, tremHz);
+    lfoPanel (pPan, panOn, panSync, panShape, panRate, panDepth, panPhase, panHz);
+    {
+        auto r = pMorph.reduced (10);
+        auto top = r.removeFromTop (28);
+        mpOn.setBounds (top.removeFromLeft (84).reduced (0, 1));
+        r.removeFromTop (2);
+        morphPad.setBounds (r.removeFromLeft (r.getHeight() + 8).expanded (0, 4).withTrimmedBottom (0));
+        r.removeFromLeft (6);
+        placeKnob (mpAmt, r.removeFromTop (70));
+        auto bw = r.getWidth() / 2;
+        auto b1 = r.removeFromTop (28);
+        setCorner[1].setBounds (b1.removeFromLeft (bw).reduced (1)); setCorner[2].setBounds (b1.reduced (1));
+        auto b2 = r.removeFromTop (28);
+        setCorner[0].setBounds (b2.removeFromLeft (bw).reduced (1)); setCorner[3].setBounds (b2.reduced (1));
     }
 }

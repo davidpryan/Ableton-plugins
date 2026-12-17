@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MotionFX VERSION 1.0.0 LANGUAGES C CXX)
+project(MotionFX VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,3 +43,17 @@ target_compile_definitions(MotionFX PUBLIC
 target_link_libraries(MotionFX
     PRIVATE juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
+
+# Renders the editor to PNG (run under xvfb-run on Linux): MotionFXScreenshot <output dir>
+option(MOTIONFX_BUILD_SCREENSHOT "Build the editor screenshot tool" OFF)
+if(MOTIONFX_BUILD_SCREENSHOT)
+    juce_add_console_app(MotionFXScreenshot PRODUCT_NAME "MotionFXScreenshot")
+    target_sources(MotionFXScreenshot PRIVATE
+        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Presets.cpp Tests/Screenshot.cpp)
+    target_include_directories(MotionFXScreenshot PRIVATE Source)
+    target_compile_definitions(MotionFXScreenshot PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
+        JucePlugin_Name="Motion FX" JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=1
+        JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0 JucePlugin_VersionString="${PROJECT_VERSION}")
+    target_link_libraries(MotionFXScreenshot PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+endif()
