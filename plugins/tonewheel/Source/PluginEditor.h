@@ -2,7 +2,7 @@
 #include "PluginProcessor.h"
 
 // One drawbar: drag down to pull it out (louder), up to push it in. Wheel and double-click (reset) work too.
-class Drawbar : public juce::Component
+class Drawbar : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     Drawbar (juce::RangedAudioParameter& p, int index, const juce::String& label);
