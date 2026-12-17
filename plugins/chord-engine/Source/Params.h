@@ -69,4 +69,6 @@ inline constexpr const char* synthWave = "synthWave";
 inline constexpr const char* synthCutoff = "synthCutoff";
 inline constexpr const char* synthAttack = "synthAttack";
 inline constexpr const char* synthRelease = "synthRelease";
+// ---- 1.1 ----
+inline constexpr const char* voiceMode = "voiceMode";
 }

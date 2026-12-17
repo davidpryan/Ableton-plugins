@@ -143,6 +143,24 @@ const std::vector<PresetManager::Entry>& PresetManager::factory() {
             P("Progression", "Minor Strum Ballad", V{ {SRC,2}, {PMODE,0}, {STY,1}, {SCL,1}, {KIND,1}, {SMS,70}, {SDIR,1}, {WAVE,2} } + progression("i VI III VII"));
         }
 
+        // ---- Gospel and future bass voicing modes (1.1) ----
+        {
+            const char* VM = ids::voiceMode;
+            P("Gospel", "Gospel Praise 2-5-1", V{ {SRC,2}, {PMODE,0}, {STY,0}, {SCL,0}, {VM,1}, {WAVE,1}, {VL,1} } + progression("IVmaj7 iii7 ii7 V7"));
+            P("Gospel", "Gospel Walk-Up", V{ {SRC,2}, {PMODE,0}, {STY,1}, {SCL,0}, {VM,1}, {SMS,45}, {WAVE,1}, {VL,1} } + progression("I iii7 IV V7"));
+            P("Gospel", "Sunday Slow Hymn", V{ {SRC,2}, {PMODE,0}, {STY,0}, {SCL,0}, {VM,1}, {WAVE,4}, {REL,0.5f} } + progression("Imaj7 IVmaj7 ii7 V7", 8));
+            P("Gospel", "Gospel Shout Stabs", V{ {SRC,2}, {PMODE,0}, {STY,3}, {SCL,0}, {VM,1}, {GRATE,2}, {GGATE,0.5f}, {WAVE,1} } + rhythm("x..x..x.x..x..x.") + progression("I7 IV7 I7 V7"));
+            P("Gospel", "Minor Gospel Ballad", V{ {SRC,2}, {PMODE,0}, {STY,1}, {SCL,1}, {VM,1}, {SMS,70}, {WAVE,2} } + progression("i7 iv7 bVII7 bIIImaj7"));
+            P("Gospel", "Gospel Keys Play", { {SRC,1}, {STY,0}, {SCL,0}, {KIND,1}, {ids::voiceMode,1}, {WAVE,1}, {VL,1} });
+            P("Gospel", "Gospel Organ Swell", V{ {SRC,2}, {PMODE,0}, {STY,0}, {SCL,0}, {VM,1}, {WAVE,3}, {ATK,0.4f} } + progression("I IV V IV", 4));
+            P("Future Bass", "Supersaw Lift", V{ {SRC,2}, {PMODE,0}, {STY,0}, {SCL,0}, {VM,2}, {WAVE,1}, {CUT,0.8f}, {VL,1} } + progression("Imaj7 V7 vi7 IVmaj7"));
+            P("Future Bass", "Future Bass Chop", V{ {SRC,2}, {PMODE,0}, {STY,3}, {SCL,0}, {VM,2}, {GRATE,2}, {GGATE,0.45f}, {WAVE,1}, {CUT,0.85f} } + rhythm("x.x.x.xx.x.x.x.x") + progression("IVmaj7 V7 iii7 vi7"));
+            P("Future Bass", "Emotional Minor Drop", V{ {SRC,2}, {PMODE,0}, {STY,0}, {SCL,1}, {VM,2}, {WAVE,1}, {CUT,0.7f} } + progression("i7 bVI bIII bVII"));
+            P("Future Bass", "Glass Pad Wash", V{ {SRC,2}, {PMODE,0}, {STY,0}, {SCL,0}, {VM,2}, {WAVE,4}, {REL,0.7f}, {ATK,0.35f} } + progression("Imaj7 iii7 IVmaj7 V7", 8));
+            P("Future Bass", "Arpeggio Rain", V{ {SRC,2}, {PMODE,0}, {STY,2}, {SCL,0}, {VM,2}, {APAT,0}, {ARATE,2}, {AOCT,1}, {AGATE,0.5f}, {WAVE,2} } + progression("vi7 IVmaj7 I V7"));
+            P("Future Bass", "Future Bass Play", { {SRC,1}, {STY,0}, {SCL,0}, {KIND,1}, {ids::voiceMode,2}, {WAVE,1}, {VL,1} });
+        }
+
         // ---- Chord map sets (manual source, keys C3..B3; other octaves reuse them) ----
         for (int i = 0; i < ce::numChordSets(); ++i)
             P("Chord Map", (juce::String("Map: ") + ce::chordSetName(i)).toRawUTF8(),

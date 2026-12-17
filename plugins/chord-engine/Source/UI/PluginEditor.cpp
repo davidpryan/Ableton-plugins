@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "Pages.h"
+#include "VoicingPage.h"
 #include <map>
 
 using namespace juce;
@@ -50,7 +51,8 @@ public:
         pages.push_back (std::make_unique<ArpPage> (ctx));
         pages.push_back (std::make_unique<GroovePage> (ctx));
         pages.push_back (std::make_unique<ProgPage> (ctx));
-        const char* tabNames[] = { "PLAY", "CHORD MAP", "ARP", "GROOVE", "PROGRESSION" };
+        pages.push_back (std::make_unique<VoicingPage> (ctx));
+        const char* tabNames[] = { "PLAY", "CHORD MAP", "ARP", "GROOVE", "PROGRESSION", "VOICING" };
         for (size_t i = 0; i < pages.size(); ++i)
         {
             addChildComponent (*pages[i]);
@@ -75,7 +77,7 @@ public:
 
         helpBar.setHelp ({}, defaultHelp());
         const int startPage = propsFile->getIntValue ("lastPage", 0);
-        showPage (jlimit (0, 4, startPage));
+        showPage (jlimit (0, 5, startPage));
         syncPreview (true);
         startTimerHz (30);
     }
@@ -150,7 +152,7 @@ public:
         slotB.setBounds (x, 8, 30, 28);                  x += 42;
         undoBtn.setBounds (x, 8, 40, 28);                x += 42;
         redoBtn.setBounds (x, 8, 40, 28);
-        for (size_t i = 0; i < tabs.size(); ++i) tabs[i].setBounds (258 + (int) i * 146, 50, 140, 30);
+        for (size_t i = 0; i < tabs.size(); ++i) tabs[i].setBounds (258 + (int) i * 122, 50, 117, 30);
 
         secKey.setBounds (12, 92, 238, 128);
         secSrc.setBounds (12, 226, 238, 124);
@@ -382,7 +384,7 @@ private:
     ce::Engine preview;
     Ctx ctx;
     std::vector<std::unique_ptr<Page>> pages;
-    std::array<TextButton, 5> tabs;
+    std::array<TextButton, 6> tabs;
     int current = 0, tick = 0;
     float flash = 0.f;
 

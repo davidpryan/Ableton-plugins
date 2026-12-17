@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <vector>
 #include "Theory.h"
+#include "Harmony.h"
 
 namespace ce {
 
@@ -37,6 +38,7 @@ struct Settings {
     int keyRoot = 0, scale = 0, chordKind = 0, chordOct = 2;
     // voicing
     int inversion = 0, spread = 0, octave = 0, bass = 0; bool voiceLead = true;
+    int voiceMode = 0;                 // VoiceMode: 0 off, 1 gospel, 2 future bass
     // dynamics
     bool fixedVel = false; int velFixed = 100; float humVel = 0.f, humTime = 0.f;
     // strum
@@ -96,6 +98,8 @@ public:
 
     // chord the given trigger key would produce with the current settings (no state change)
     ResolvedChord previewChord(int key) const;
+    // voiced notes (bass included) of progression slots [0, progLen), chained through voice leading like playback does
+    std::vector<std::vector<int>> voicedProgression() const;
 
     // ---- information for the UI (written by the audio thread) ----
     std::atomic<uint64_t> soundingMask[2] { {0}, {0} };
@@ -115,7 +119,7 @@ private:
     ResolvedChord resolveManual(int key) const;
     ResolvedChord resolveScale(int key) const;
     ResolvedChord resolveSlot(int slot) const;
-    std::vector<int> voiceFor(const ResolvedChord&, const std::vector<int>* prev) const;
+    std::vector<int> voiceFor(const ResolvedChord&, const std::vector<int>* prev, int* nBassOut = nullptr) const;
     Trig makeTrig(const ResolvedChord&, int key, int vel, bool physical);
     void startTrig(Trig&, int64_t at);
     void releaseTrig(const Trig&, int64_t at);

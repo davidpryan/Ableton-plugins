@@ -115,6 +115,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChordEngineProcessor::create
     L.add(fp(synthCutoff, "Synth Brightness", 0.f, 1.f, 0.6f, "%", pct));
     L.add(fp(synthAttack, "Synth Attack", 0.f, 1.f, 0.1f, "%", pct));
     L.add(fp(synthRelease, "Synth Release", 0.f, 1.f, 0.3f, "%", pct));
+    L.add(std::make_unique<Choice>(pid(voiceMode), "Voicing Mode", names(ce::kNumVoiceModes, ce::voiceModeName), 0));
     return L;
 }
 
@@ -138,7 +139,7 @@ ChordEngineProcessor::ChordEngineProcessor()
     p.progMode = R(progMode); p.progLen = R(progLen); p.audition = R(audition); p.seed = R(seed);
     p.outChannel = R(outChannel); p.midiOut = R(midiOut);
     p.synthOn = R(synthOn); p.synthVol = R(synthVol); p.synthWave = R(synthWave); p.synthCutoff = R(synthCutoff);
-    p.synthAttack = R(synthAttack); p.synthRelease = R(synthRelease); p.mapWrap = R(mapWrap); p.mapWrapBase = R(mapWrapBase);
+    p.synthAttack = R(synthAttack); p.synthRelease = R(synthRelease); p.mapWrap = R(mapWrap); p.mapWrapBase = R(mapWrapBase); p.voiceMode = R(voiceMode);
     for (int i = 0; i < ce::kSteps; ++i) {
         p.aOn[(size_t) i] = R(idn("aOn", i).toRawUTF8()); p.aOct[(size_t) i] = R(idn("aOct", i).toRawUTF8());
         p.aIdx[(size_t) i] = R(idn("aIdx", i).toRawUTF8()); p.aVel[(size_t) i] = R(idn("aVel", i).toRawUTF8());
@@ -170,6 +171,7 @@ ce::Settings ChordEngineProcessor::buildSettings() const {
     s.chordKind = juce::jlimit(0, ce::numChordKinds() - 1, I(p.chordKind)); s.chordOct = juce::jlimit(0, 5, I(p.chordOct));
     s.inversion = I(p.inversion); s.spread = juce::jlimit(0, ce::numSpreads() - 1, I(p.spread)); s.octave = I(p.octave);
     s.bass = juce::jlimit(0, ce::numBassModes() - 1, I(p.bass)); s.voiceLead = B(p.voiceLead);
+    s.voiceMode = juce::jlimit(0, ce::kNumVoiceModes - 1, I(p.voiceMode));
     s.fixedVel = B(p.fixedVel); s.velFixed = I(p.velFixed); s.humVel = p.humVel->load(); s.humTime = p.humTime->load();
     s.strumMs = p.strumMs->load(); s.strumDir = I(p.strumDir); s.strumCurve = p.strumCurve->load();
     s.trigLow = I(p.trigLow); s.trigHigh = I(p.trigHigh); s.passThru = B(p.passThru); s.scaleLock = B(p.scaleLock); s.hold = B(p.hold);
@@ -269,6 +271,19 @@ void ChordEngineProcessor::randomizeArp() {
 void ChordEngineProcessor::setProgSlot(int slot, int rootOffset, int type, int beats) {
     undo.beginNewTransaction("Edit chord");
     setParam(idn("pRoot", slot), (float) rootOffset); setParam(idn("pType", slot), (float) (type + 1)); setParam(idn("pBeats", slot), (float) beats);
+}
+
+int ChordEngineProcessor::reharmonizeProgression(float amount) {
+    undo.beginNewTransaction("Reharmonize");
+    const auto s = buildSettings();
+    auto slots = s.prog;
+    const int n = ce::reharmonizeProgression(slots, s.progLen, ce::scaleIsMinorish(s.scale), amount,
+                                             (uint32_t) (1 + juce::Random::getSystemRandom().nextInt(100000)));
+    for (int i = 0; i < s.progLen; ++i) {
+        if (slots[(size_t) i].rootOffset == s.prog[(size_t) i].rootOffset && slots[(size_t) i].type == s.prog[(size_t) i].type) continue;
+        setParam(idn("pRoot", i), (float) slots[(size_t) i].rootOffset); setParam(idn("pType", i), (float) (slots[(size_t) i].type + 1));
+    }
+    return n;
 }
 
 void ChordEngineProcessor::regenerateProgression(bool newSeed) {

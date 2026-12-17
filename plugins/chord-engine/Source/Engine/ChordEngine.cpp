@@ -146,7 +146,18 @@ ResolvedChord Engine::resolveKey(int key) const {
     return none;
 }
 
-std::vector<int> Engine::voiceFor(const ResolvedChord& rc, const std::vector<int>* prev) const {
+std::vector<int> Engine::voiceFor(const ResolvedChord& rc, const std::vector<int>* prev, int* nBassOut) const {
+    if (nBassOut) *nBassOut = s_.bass == 3 ? 2 : (s_.bass > 0 ? 1 : 0);
+    if (s_.voiceMode > 0) {
+        int nb = 0;
+        auto m = modeVoicing(s_.voiceMode, rc.iv, rc.rootNote + 12 * s_.octave, nb);
+        if (!m.empty()) {
+            if (s_.voiceLead && prev && !prev->empty()) m = fitUpperToPrevious(m, nb, *prev);
+            if (m.size() > 24) m.resize(24);
+            if (nBassOut) *nBassOut = nb;
+            return m;
+        }
+    }
     VoicingOpts o;
     o.inversion = std::clamp(s_.inversion + rc.extraInv, -3, 3); o.spread = s_.spread; o.octave = s_.octave; o.bass = 0;
     auto notes = voiceChord(rc.iv, rc.rootNote, o);
@@ -176,12 +187,25 @@ ResolvedChord Engine::previewChord(int key) const {
     return rc;
 }
 
+std::vector<std::vector<int>> Engine::voicedProgression() const {
+    std::vector<std::vector<int>> out;
+    std::vector<int> prev;
+    for (int i = 0; i < std::clamp(s_.progLen, 0, kMaxProgSlots); ++i) {
+        int nb = 0;
+        auto notes = voiceFor(resolveSlot(i), prev.empty() ? nullptr : &prev, &nb);
+        prev.assign(notes.begin() + std::min<size_t>((size_t) nb, notes.size()), notes.end());
+        out.push_back(std::move(notes));
+    }
+    return out;
+}
+
 Engine::Trig Engine::makeTrig(const ResolvedChord& rc, int key, int vel, bool physical) {
     Trig t; t.id = nextId_++; t.key = key; t.vel = vel; t.physical = physical;
-    auto notes = voiceFor(rc, &prevVoiced_);
+    int nBass = 0;
+    auto notes = voiceFor(rc, &prevVoiced_, &nBass);
     // remember the upper structure for voice leading (bass notes excluded)
     prevVoiced_.clear();
-    for (size_t i = (s_.bass == 3 ? 2 : (s_.bass > 0 ? 1 : 0)); i < notes.size(); ++i) prevVoiced_.push_back(notes[i]);
+    for (size_t i = (size_t) nBass; i < notes.size(); ++i) prevVoiced_.push_back(notes[i]);
     t.n = (int) std::min<size_t>(notes.size(), t.notes.size());
     for (int i = 0; i < t.n; ++i) t.notes[(size_t) i] = notes[(size_t) i];
     uiChordRoot.store(rc.rootPc); uiChordType.store(rc.type);
