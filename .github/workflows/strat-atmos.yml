@@ -1,3 +1,4 @@
+# Windows and Linux builds. macOS (universal VST3 + AU, auval, pluginval) comes from the shared macos.yml.
 name: Strat Atmos
 
 on:
@@ -30,7 +31,7 @@ jobs:
       - name: Build plug-in, standalone app and engine tests
         run: cmake --build build-sa --config Release --target StratAtmos_VST3 StratAtmos_Standalone strat_atmos_engine_test --parallel
 
-      - name: Engine tests (tone stacks, oversampling, convolution, cabinets, amps, pedals, presets, gate, tuner, delay, reverb)
+      - name: Engine tests (tone stacks, oversampling, convolution, cabinets, amps, high-gain models, pedalboard, shoegaze wall, presets, gate, tuner, delay, reverb)
         shell: bash
         run: |
           T=$(find build-sa -type f \( -name strat_atmos_engine_test -o -name strat_atmos_engine_test.exe \) | head -n 1)
@@ -93,76 +94,3 @@ jobs:
           path: ${{ env.VST3_PATH }}
           if-no-files-found: error
 
-  macos:
-    runs-on: macos-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Configure (universal arm64 + x86_64)
-        run: |
-          cmake -S plugins/strat-atmos -B build-mac -G Xcode \
-            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
-            -DSTRATATMOS_BUILD_TESTS=ON
-
-      - name: Build VST3, AU, standalone app and engine tests
-        run: cmake --build build-mac --config Release --target StratAtmos_VST3 StratAtmos_AU StratAtmos_Standalone strat_atmos_engine_test -- -quiet
-
-      - name: Engine tests
-        run: ./build-mac/Release/strat_atmos_engine_test
-
-      - name: Check universal binaries and ad-hoc sign
-        run: |
-          R="build-mac/StratAtmos_artefacts/Release"
-          for B in "$R/VST3/Strat Atmos.vst3" "$R/AU/Strat Atmos.component" "$R/Standalone/Strat Atmos.app"; do
-            lipo -info "$B/Contents/MacOS/Strat Atmos"
-            lipo "$B/Contents/MacOS/Strat Atmos" -verify_arch arm64 x86_64
-            codesign --force --deep --sign - "$B"
-          done
-
-      - name: Download pluginval
-        run: |
-          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip -o pluginval.zip
-          unzip -q pluginval.zip -d pluginval
-
-      - name: pluginval (VST3)
-        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 "build-mac/StratAtmos_artefacts/Release/VST3/Strat Atmos.vst3"
-
-      - name: Install AU and run auval
-        run: |
-          mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R "build-mac/StratAtmos_artefacts/Release/AU/Strat Atmos.component" ~/Library/Audio/Plug-Ins/Components/
-          killall -9 AudioComponentRegistrar 2>/dev/null || true
-          sleep 3
-          auval -a | grep -i olau || true
-          auval -strict -v aufx Stat Olau
-
-      - name: pluginval (AU)
-        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 "$HOME/Library/Audio/Plug-Ins/Components/Strat Atmos.component"
-
-      - name: Build macOS installer (.pkg)
-        run: |
-          R="build-mac/StratAtmos_artefacts/Release"
-          ROOT=$(mktemp -d)
-          mkdir -p "$ROOT/vst3" "$ROOT/au" "$ROOT/app"
-          cp -R "$R/VST3/Strat Atmos.vst3" "$ROOT/vst3/"
-          cp -R "$R/AU/Strat Atmos.component" "$ROOT/au/"
-          cp -R "$R/Standalone/Strat Atmos.app" "$ROOT/app/"
-          pkgbuild --root "$ROOT/vst3" --identifier com.olaudio.stratatmos.vst3 --version 1.0.0 \
-            --install-location /Library/Audio/Plug-Ins/VST3 StratAtmos-VST3.pkg
-          pkgbuild --root "$ROOT/au" --identifier com.olaudio.stratatmos.au --version 1.0.0 \
-            --install-location /Library/Audio/Plug-Ins/Components StratAtmos-AU.pkg
-          pkgbuild --root "$ROOT/app" --identifier com.olaudio.stratatmos.app --version 1.0.0 \
-            --install-location /Applications StratAtmos-App.pkg
-          productbuild --package StratAtmos-VST3.pkg --package StratAtmos-AU.pkg --package StratAtmos-App.pkg StratAtmos-1.0.0-macOS.pkg
-          mkdir -p mac-out
-          mv StratAtmos-1.0.0-macOS.pkg mac-out/
-          (cd "$R" && zip -qry "$GITHUB_WORKSPACE/mac-out/StratAtmos-macOS-VST3-AU.zip" "VST3/Strat Atmos.vst3" "AU/Strat Atmos.component")
-
-      - name: Upload macOS build
-        uses: actions/upload-artifact@v4
-        with:
-          name: StratAtmos-macOS-universal
-          path: mac-out/*
-          if-no-files-found: error

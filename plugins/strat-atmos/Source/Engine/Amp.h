@@ -50,10 +50,10 @@ struct AmpModelDef
 {
     int stages;
     float preMinDb, preRangeDb; // gain knob range applied before the first stage
-    float stageGain[3];
-    float stageBias[3];
-    float coupleHz[3];
-    float millerHz[3];
+    float stageGain[4];
+    float stageBias[4];
+    float coupleHz[4];
+    float millerHz[4];
     float blocking;
     int toneStack; // 0 fender, 1 blackface, 2 marshall, 3 vox, 4 bass
     float stackMakeupDb;
@@ -65,34 +65,53 @@ struct AmpModelDef
     float brightHz;       // bright switch shelf frequency
     float inputHpHz;
     float outTrimDb;
+    // 1.1: fixed preamp voicing peak between the gain stages and the tone stack (0 dB = none)
+    float voiceHz, voiceQ, voiceDb;
 };
 
 inline const AmpModelDef& ampModelDef(int m)
 {
-    static const AmpModelDef defs[kNumAmpModels] = {
+    static const AmpModelDef defs[kNumAllAmpModels] = {
         // Clean: blackface-style American clean, lots of headroom, scooped
         { 2, -12, 30, { 2.0f, 1.6f, 1.0f }, { -0.25f, -0.2f, 0 }, { 20, 30, 0 }, { 14000, 12000, 0 }, 0.25f,
-          1, 13, 9, 0.0f, 0.8f, 4200, 2.5f, 1400, 50, 2.5f },
+          1, 13, 9, 0.0f, 0.8f, 4200, 2.5f, 1400, 50, 2.5f, 0, 0, 0 },
         // Chime: class A top-boost, bright, compresses early in the power stage
         { 2, -8, 32, { 2.4f, 2.0f, 1.0f }, { -0.3f, -0.15f, 0 }, { 30, 50, 0 }, { 13000, 11000, 0 }, 0.35f,
-          3, 16, 15, 0.22f, 1.3f, 3200, 1.0f, 2200, 70, -5.3f },
+          3, 16, 15, 0.22f, 1.3f, 3200, 1.0f, 2200, 70, -5.3f, 0, 0, 0 },
         // Blues: tweed, edge of break-up, fat mids, a lot of sag
         { 2, -6, 34, { 3.0f, 2.2f, 1.0f }, { -0.35f, -0.25f, 0 }, { 15, 25, 0 }, { 9000, 8000, 0 }, 0.45f,
-          0, 9, 15, 0.08f, 1.6f, 3000, 2.0f, 1800, 40, -5.1f },
+          0, 9, 15, 0.08f, 1.6f, 3000, 2.0f, 1800, 40, -5.1f, 0, 0, 0 },
         // Crunch: British plexi-style, tight bass, upper-mid bite
         { 3, -4, 34, { 3.0f, 2.6f, 1.8f }, { -0.3f, -0.2f, -0.25f }, { 60, 120, 40 }, { 12000, 10000, 9000 }, 0.4f,
-          2, 8, 14, 0.0f, 1.0f, 3500, 3.0f, 2500, 90, -9.2f },
+          2, 8, 14, 0.0f, 1.0f, 3500, 3.0f, 2500, 90, -9.2f, 0, 0, 0 },
         // Lead: cascaded high-gain, smooth sustain
         { 3, -4, 40, { 4.0f, 3.5f, 2.5f }, { -0.4f, -0.3f, -0.3f }, { 90, 160, 60 }, { 9000, 7500, 7000 }, 0.5f,
-          2, 9, 12, 0.0f, 0.7f, 3800, 3.0f, 2800, 110, -13.8f },
+          2, 9, 12, 0.0f, 0.7f, 3800, 3.0f, 2800, 110, -13.8f, 0, 0, 0 },
         // Heavy: modern high-gain, very tight low end, more bottom in the power amp
         { 3, -2, 40, { 5.0f, 4.0f, 3.0f }, { -0.45f, -0.35f, -0.3f }, { 140, 220, 80 }, { 10000, 8000, 7500 }, 0.5f,
-          2, 10, 12, 0.0f, 0.6f, 4500, 5.0f, 3200, 130, -15.7f },
+          2, 10, 12, 0.0f, 0.6f, 4500, 5.0f, 3200, 130, -15.7f, 0, 0, 0 },
         // Bass: big clean low end, gentle grit when pushed
         { 2, -10, 30, { 2.0f, 1.5f, 1.0f }, { -0.2f, -0.2f, 0 }, { 10, 15, 0 }, { 10000, 9000, 0 }, 0.2f,
-          4, 9, 10, 0.0f, 1.0f, 2800, 3.0f, 1500, 25, -2.0f },
+          4, 9, 10, 0.0f, 1.0f, 2800, 3.0f, 1500, 25, -2.0f, 0, 0, 0 },
+
+        // ---- 1.1 high-gain models: four cascaded stages, a voicing peak and their own power amps
+        // US Modern: rectified American high gain. Loose, huge low end, scooped mids, tube-rectifier sag
+        { 4, -4, 42, { 4.5f, 4.0f, 3.2f, 2.2f }, { -0.45f, -0.35f, -0.3f, -0.25f }, { 60, 110, 45, 30 }, { 9000, 7500, 7000, 8000 }, 0.5f,
+          2, 10, 15, 0.0f, 1.5f, 4000, 6.0f, 3000, 70, -15.6f, 650, 0.8f, -3.5f },
+        // Hot Rod: hot-rodded American lead channel. Aggressive upper mids, tight, a lot of preamp gain
+        { 4, -2, 40, { 5.0f, 4.5f, 3.5f, 2.5f }, { -0.45f, -0.4f, -0.3f, -0.25f }, { 120, 200, 80, 40 }, { 8000, 7000, 6500, 7000 }, 0.55f,
+          2, 10, 11, 0.0f, 0.6f, 4200, 4.0f, 3000, 120, -17.7f, 1800, 1.0f, 3.0f },
+        // German: thick, smooth, saturated, a deep low end and a pushed midrange
+        { 4, -4, 42, { 4.5f, 4.0f, 3.5f, 2.5f }, { -0.42f, -0.35f, -0.3f, -0.25f }, { 90, 150, 60, 40 }, { 7500, 6500, 6000, 6500 }, 0.45f,
+          2, 9, 12, 0.05f, 0.8f, 3600, 5.0f, 2600, 100, -17.0f, 900, 0.7f, 2.0f },
+        // Djent: ultra-tight, compressed, fast. Lows cut hard before the gain, clean power amp
+        { 4, -2, 40, { 5.5f, 5.0f, 4.0f, 3.0f }, { -0.5f, -0.4f, -0.35f, -0.3f }, { 200, 300, 120, 60 }, { 10000, 9000, 8000, 9000 }, 0.6f,
+          2, 10, 9, 0.0f, 0.3f, 4800, 4.0f, 3500, 180, -18.0f, 1400, 0.9f, 2.0f },
+        // Brit Mod: a modded British master-volume amp with an extra gain stage. Raw upper-mid crunch-lead
+        { 4, -4, 40, { 4.0f, 3.5f, 3.0f, 2.0f }, { -0.35f, -0.3f, -0.3f, -0.25f }, { 80, 150, 60, 40 }, { 11000, 9000, 8000, 9000 }, 0.45f,
+          2, 8, 14, 0.0f, 1.0f, 3500, 3.0f, 2500, 100, -14.6f, 1100, 1.0f, 2.5f },
     };
-    return defs[std::min(std::max(m, 0), kNumAmpModels - 1)];
+    return defs[std::min(std::max(m, 0), kNumAllAmpModels - 1)];
 }
 
 struct AmpSettings
@@ -100,6 +119,8 @@ struct AmpSettings
     int model = A_Clean;
     float gain = 4, bass = 5, mid = 5, treble = 5, presence = 5, master = 5, sag = 0.3f;
     bool bright = false;
+    float depth = 5;  // 1.1: power-amp resonance (low end), 5 = the model's own
+    float tight = 0;  // 1.1: 0..1, low cut in front of the preamp (0 = off)
 };
 
 class AmpSim
@@ -116,6 +137,7 @@ public:
     {
         for (auto& s : stage) s.reset();
         stack.reset();
+        tightHp.reset(); voice.reset();
         inputHp.reset(); brightShelf.reset(); presenceShelf.reset(); depthShelf.reset(); powerLp.reset(); dcBlock.reset();
         supplyEnv = 0;
     }
@@ -126,21 +148,31 @@ public:
         const bool modelChanged = !configured || s.model != settings.model;
         const bool toneChanged = modelChanged || s.bass != settings.bass || s.mid != settings.mid || s.treble != settings.treble;
         const bool voiceChanged = modelChanged || s.presence != settings.presence || s.bright != settings.bright || s.gain != settings.gain;
+        const bool depthChanged = modelChanged || s.depth != settings.depth;
+        const bool tightChanged = modelChanged || s.tight != settings.tight;
         settings = s;
         configured = true;
         const auto& d = ampModelDef(s.model);
         if (modelChanged)
         {
-            for (int i = 0; i < 3; ++i)
+            for (int i = 0; i < 4; ++i)
                 if (i < d.stages) stage[i].setup(fs, d.stageGain[i], d.stageBias[i], d.coupleHz[i], d.millerHz[i], d.blocking);
             inputHp.highpass(fs, d.inputHpHz);
             static const ToneStackComponents comps[5] = { toneStackFender(), toneStackBlackface(), toneStackMarshall(), toneStackVox(), toneStackBass() };
             stack.setComponents(comps[std::min(std::max(d.toneStack, 0), 4)]);
-            depthShelf.lowShelf(fs, 110, d.depthDb, 0.7);
+            useVoice = d.voiceDb != 0.0f;
+            if (useVoice) voice.peak(fs, d.voiceHz, d.voiceQ, d.voiceDb);
             powerLp.lowpass(fs, 16000);
             dcBlock.highpass(fs, 8);
             supplyRel = (float) std::exp(-1.0 / (0.18 * fs));
             supplyAtt = (float) std::exp(-1.0 / (0.012 * fs));
+        }
+        if (depthChanged) depthShelf.lowShelf(fs, 110, d.depthDb + (s.depth - 5.0f) * 1.6f, 0.7);
+        if (tightChanged)
+        {
+            useTight = s.tight > 0.001f;
+            // 2nd-order low cut from 40 Hz to 420 Hz, like a tight switch or a boost pedal's low cut
+            if (useTight) tightHp.highpass(fs, 40.0 * std::pow(10.5, (double) s.tight), 0.6);
         }
         if (toneChanged) stack.update(fs, s.bass / 10.0, s.mid / 10.0, s.treble / 10.0);
         if (voiceChanged)
@@ -161,9 +193,12 @@ public:
 
     inline float process(float x)
     {
-        x = inputHp.process(x) * preGain;
+        x = inputHp.process(x);
+        if (useTight) x = tightHp.process(x);
+        x *= preGain;
         x = brightShelf.process(x);
         for (int i = 0; i < numStages; ++i) x = stage[i].process(x);
+        if (useVoice) x = voice.process(x);
         x = stack.process(x) * stackMakeup;
 
         // power amp with supply sag: a drawn-down supply lowers headroom
@@ -187,9 +222,10 @@ private:
     double fs = 192000;
     AmpSettings settings;
     bool configured = false;
-    TriodeStage stage[3];
+    TriodeStage stage[4];
     ToneStack stack;
-    Biquad brightShelf, presenceShelf, depthShelf;
+    Biquad brightShelf, presenceShelf, depthShelf, tightHp, voice;
+    bool useTight = false, useVoice = false;
     OnePole inputHp, powerLp, dcBlock;
     float preGain = 1, stackMakeup = 1, powerDrive = 1, powerAsym = 0, sagAmount = 0, outTrim = 1;
     float supplyEnv = 0, supplyAtt = 0, supplyRel = 0, lastLevel = 0;

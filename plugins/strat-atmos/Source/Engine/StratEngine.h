@@ -1,5 +1,6 @@
-// Strat Atmos engine: gate -> pedal -> amp (4x oversampled) -> cabinet IR -> tremolo -> chorus
-// -> delay -> reverb. Pure C++ so the tests can run it without JUCE.
+// Strat Atmos engine: gate -> drive pedal -> pedalboard (fuzz, OD, chorus) -> amp (4x oversampled)
+// -> cabinet IR -> tremolo -> chorus -> delay -> shoegaze wall -> reverb. Pure C++ so the tests can
+// run it without JUCE.
 #pragma once
 #include <array>
 #include <atomic>
@@ -10,6 +11,8 @@
 #include "Dsp.h"
 #include "Effects.h"
 #include "Params.h"
+#include "Pedalboard.h"
+#include "Wall.h"
 
 namespace sa
 {
@@ -37,6 +40,8 @@ struct EngineParams
     float reverbDecay = 2.2f, reverbSize = 0.55f, reverbPredelay = 20, reverbTone = 0.5f, reverbMix = 0.18f;
     float outputDb = 0;
     bool tunerMute = false;
+    PedalboardSettings board; // 1.1
+    WallSettings wall;        // 1.1
 
     static EngineParams fromValues(const float* v);
 };
@@ -90,6 +95,7 @@ private:
 
     Oversampler4x os;
     Pedal pedal;
+    Pedalboard board;
     AmpSim amp;
     PartitionedConvolver conv[2];
     std::atomic<int> activeConv { 0 };
@@ -102,6 +108,7 @@ private:
     Tremolo trem;
     Chorus chorus;
     StereoDelay delay;
+    ShoegazeWall wall;
     Reverb reverb;
 
     // gate

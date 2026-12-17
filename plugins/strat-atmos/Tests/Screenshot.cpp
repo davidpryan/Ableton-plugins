@@ -34,11 +34,16 @@ int main(int argc, char** argv)
     StratAtmosProcessor proc;
     proc.prepareToPlay(48000.0, 512);
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
-    proc.applyFactoryPreset(2); // Oxis Haze
-    render(proc, *ed, out.getChildFile("ambient.png"));
-    for (int i = 0; i < proc.getNumPrograms(); ++i)
-        if (proc.getProgramName(i).startsWith("Blues Lead")) proc.applyFactoryPreset(i);
-    render(proc, *ed, out.getChildFile("crunch.png"));
+    auto show = [&](const char* preset, const char* file)
+    {
+        for (int i = 0; i < proc.getNumPrograms(); ++i)
+            if (proc.getProgramName(i) == preset) proc.applyFactoryPreset(i);
+        render(proc, *ed, out.getChildFile(file));
+    };
+    show("Oxis Haze", "screenshot.png");
+    show("Djent Tight", "high-gain.png");
+    show("Fuzz Stack", "pedalboard.png");
+    show("Glide Wall", "shoegaze-wall.png");
     ed.reset();
     return 0;
 }

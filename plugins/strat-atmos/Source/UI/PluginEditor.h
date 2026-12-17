@@ -102,6 +102,7 @@ private:
         juce::String title;
         juce::Colour colour;
         juce::Rectangle<int> bounds;
+        bool stomp = false; // drawn as a pedal inside the pedalboard
     };
     void timerCallback() override;
     void changeListenerCallback(juce::ChangeBroadcaster*) override { refreshPresetBox(); }
@@ -110,6 +111,7 @@ private:
     void savePreset();
     void importPreset();
     void loadIR();
+    void syncAmpBox();
 
     StratAtmosProcessor& proc;
     StratLookAndFeel lnf;
@@ -132,6 +134,10 @@ private:
     std::map<int, Knob*> knobMap;
     std::map<int, Toggle*> toggleMap;
     std::map<int, Choice*> choiceMap;
+
+    // one menu for every amp model: classic models set amp_model (and amp_hg Off), high-gain models set amp_hg
+    juce::ComboBox ampBox;
+    std::vector<std::pair<juce::Rectangle<int>, juce::Rectangle<int>>> arrows;
 
     juce::TextButton loadIRButton { "Load IR..." };
     CabView cabView;

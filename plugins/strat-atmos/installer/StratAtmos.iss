@@ -6,7 +6,7 @@
 #ifndef AppExe
   #define AppExe "..\build\StratAtmos_artefacts\Release\Standalone\Strat Atmos.exe"
 #endif
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 
 [Setup]
 AppId={{D5DD3845-55CF-450B-A03C-7D2E874AC679}
