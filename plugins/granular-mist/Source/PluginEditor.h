@@ -22,6 +22,8 @@ private:
 
     void timerCallback() override;
     void setPage (int mode);
+    void setPageVisibility();
+    std::vector<mist::ui::Panel*> visiblePanels() const;
     void showPresetMenu();
     void promptSave();
     void launchSampleChooser();
@@ -53,6 +55,9 @@ private:
     std::unique_ptr<mist::ui::Visualizer> visualizer;
     std::unique_ptr<mist::ui::MorphPad> pad;
     mist::ui::Toggle* morphToggle = nullptr;
+    Panel *grainFxPanel = nullptr, *fragPanel = nullptr;     // share the right-hand slot of the Cloud page
+    juce::TextButton *fxTab = nullptr, *seqTab = nullptr;
+    bool cloudSeqView = false;
 
     int currentPage = -1;
     bool helpOn = true;

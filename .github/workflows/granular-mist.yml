@@ -92,5 +92,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: GranularMist-Setup
-          path: plugins/granular-mist/installer/Output/GranularMist-1.0.0-Setup.exe
+          path: plugins/granular-mist/installer/Output/GranularMist-1.1.0-Setup.exe
           if-no-files-found: error

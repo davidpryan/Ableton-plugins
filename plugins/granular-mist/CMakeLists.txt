@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(GranularMist VERSION 1.0.0 LANGUAGES C CXX)
+project(GranularMist VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,4 +48,19 @@ option(MIST_BUILD_TESTS "Build DSP unit tests" OFF)
 if (MIST_BUILD_TESTS)
     add_executable(mist_engine_test Tests/engine_test.cpp Source/DSP/MistEngine.cpp)
     target_include_directories(mist_engine_test PRIVATE Source/DSP)
+endif()
+
+# Editor screenshot tool (run under xvfb-run on Linux): cmake -DMIST_BUILD_SCREENSHOT=ON
+option(MIST_BUILD_SCREENSHOT "Build the editor screenshot tool" OFF)
+if (MIST_BUILD_SCREENSHOT)
+    juce_add_console_app(GranularMistScreenshot PRODUCT_NAME "GranularMistScreenshot")
+    target_sources(GranularMistScreenshot PRIVATE
+        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Params.cpp Source/Morph.cpp
+        Source/PresetManager.cpp Source/FactoryPresets.cpp Source/DSP/MistEngine.cpp Tests/Screenshot.cpp)
+    target_include_directories(GranularMistScreenshot PRIVATE Source)
+    target_compile_definitions(GranularMistScreenshot PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
+        JucePlugin_Name="Granular Mist" JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0
+        JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0 JucePlugin_VersionString="${PROJECT_VERSION}")
+    target_link_libraries(GranularMistScreenshot PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
 endif()

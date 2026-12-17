@@ -4,7 +4,7 @@
 ; Requires the Release build first (scripts\build-windows.ps1 or CI).
 ; Compile from plugins\granular-mist with:
 ;     iscc installer\GranularMist.iss
-; Output: installer\Output\GranularMist-1.0.0-Setup.exe
+; Output: installer\Output\GranularMist-1.1.0-Setup.exe
 ;
 ; Source paths are relative to this .iss file. BuildDir defaults to the folder the
 ; build script and CI use (build-gm at the repository root); override with
@@ -12,7 +12,7 @@
 ; ---------------------------------------------------------------------------
 
 #define MyAppName      "Granular Mist"
-#define MyAppVersion   "1.0.0"
+#define MyAppVersion   "1.1.0"
 #define MyAppPublisher "OlAudio"
 #define MyAppURL       "https://github.com/davidpryan/Ableton-plugins"
 #define MyBundleName   "Granular Mist.vst3"
