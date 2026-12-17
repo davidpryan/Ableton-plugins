@@ -79,8 +79,36 @@ enum Kind { K_FLOAT = 0, K_BOOL = 1, K_CHOICE = 2, K_INT = 3 };
     X(mb##n##Byp,  "mb" #n "Byp",  "Band " #n " Bypass",      0.f, 1.f,   0.f, 0.f, K_BOOL,  "",    "") \
     X(mb##n##Sc,   "mb" #n "Sc",   "Band " #n " Ext Sidechain",0.f,1.f,   0.f, 0.f, K_BOOL,  "",    "")
 
+// Wave 2 (1.1.0): compressor models. Appended after the bands so existing state, automation and Push's first 8 are unchanged.
+// cpModel "Style" (0) keeps the eight classic styles selected by cpStyle.
+#define CMP_WAVE2(X) \
+    X(cpModel,    "cpModel",    "Model",                 0.f,  4.f,   0.f,  0.f,  K_CHOICE, "",    "Style|FET|Vari-Mu|OTT|Drum Punch") \
+    X(fetInput,   "fetInput",   "FET Input",           -12.f, 36.f,  12.f,  0.f,  K_FLOAT,  " dB", "") \
+    X(fetOutput,  "fetOutput",  "FET Output",          -24.f, 24.f,   0.f,  0.f,  K_FLOAT,  " dB", "") \
+    X(fetAttack,  "fetAttack",  "FET Attack",            1.f,  7.f,   3.f,  0.f,  K_FLOAT,  "",    "") \
+    X(fetRelease, "fetRelease", "FET Release",           1.f,  7.f,   5.f,  0.f,  K_FLOAT,  "",    "") \
+    X(fetRatio,   "fetRatio",   "FET Ratio",             0.f,  4.f,   0.f,  0.f,  K_CHOICE, "",    "4:1|8:1|12:1|20:1|All") \
+    X(vmThresh,   "vmThresh",   "Vari-Mu Threshold",   -40.f,  0.f, -18.f,  0.f,  K_FLOAT,  " dB", "") \
+    X(vmTime,     "vmTime",     "Vari-Mu Time",          0.f,  5.f,   1.f,  0.f,  K_CHOICE, "",    "1|2|3|4|5 Auto|6 Auto") \
+    X(vmDrive,    "vmDrive",    "Vari-Mu Drive",         0.f,100.f,  30.f,  0.f,  K_FLOAT,  " %",  "") \
+    X(vmOutput,   "vmOutput",   "Vari-Mu Output",      -12.f, 24.f,   0.f,  0.f,  K_FLOAT,  " dB", "") \
+    X(ottDepth,   "ottDepth",   "OTT Depth",             0.f,100.f,  50.f,  0.f,  K_FLOAT,  " %",  "") \
+    X(ottTime,    "ottTime",    "OTT Time",              0.f,100.f, 100.f,  0.f,  K_FLOAT,  " %",  "") \
+    X(ottUp,      "ottUp",      "OTT Upward",            0.f,100.f, 100.f,  0.f,  K_FLOAT,  " %",  "") \
+    X(ottDown,    "ottDown",    "OTT Downward",          0.f,100.f, 100.f,  0.f,  K_FLOAT,  " %",  "") \
+    X(ottIn,      "ottIn",      "OTT Input",           -12.f, 12.f,   0.f,  0.f,  K_FLOAT,  " dB", "") \
+    X(ottOut,     "ottOut",     "OTT Output",          -24.f, 12.f,   0.f,  0.f,  K_FLOAT,  " dB", "") \
+    X(ottLow,     "ottLow",     "OTT Low Gain",        -12.f, 12.f,   6.f,  0.f,  K_FLOAT,  " dB", "") \
+    X(ottMid,     "ottMid",     "OTT Mid Gain",        -12.f, 12.f,   4.f,  0.f,  K_FLOAT,  " dB", "") \
+    X(ottHigh,    "ottHigh",    "OTT High Gain",       -12.f, 12.f,   6.f,  0.f,  K_FLOAT,  " dB", "") \
+    X(ottX1,      "ottX1",      "OTT Low/Mid",          40.f,1000.f, 88.f,200.f,  K_FLOAT,  " Hz", "") \
+    X(ottX2,      "ottX2",      "OTT Mid/High",        500.f,10000.f,2500.f,2500.f,K_FLOAT, " Hz", "") \
+    X(dpPunch,    "dpPunch",    "Punch",                 0.f,100.f,  50.f,  0.f,  K_FLOAT,  " %",  "") \
+    X(dpBody,     "dpBody",     "Body",               -100.f,100.f,   0.f,  0.f,  K_FLOAT,  " %",  "") \
+    X(dpCrush,    "dpCrush",    "Crush",                 0.f,100.f,   0.f,  0.f,  K_FLOAT,  " %",  "")
+
 #define CMP_PARAM_LIST(X) CMP_MAIN(X) CMP_BAND(X,1) CMP_BAND(X,2) CMP_BAND(X,3) CMP_BAND(X,4) \
-                          CMP_BAND(X,5) CMP_BAND(X,6) CMP_BAND(X,7) CMP_BAND(X,8)
+                          CMP_BAND(X,5) CMP_BAND(X,6) CMP_BAND(X,7) CMP_BAND(X,8) CMP_WAVE2(X)
 
 #define CMP_ENUM(E, id, nm, mn, mx, df, ct, kd, un, ch) E,
 enum ParamIndex { CMP_PARAM_LIST(CMP_ENUM) kNumParams };
@@ -118,4 +146,6 @@ inline int indexOfId (const char* id)
 inline void fillDefaults (float* v) { for (int i = 0; i < kNumParams; ++i) v[i] = kParamDefs[i].def; }
 
 enum Style { S_Clean = 0, S_Classic, S_Opto, S_Vocal, S_Mastering, S_Bus, S_Punch, S_Pumping };
+enum Model { M_Style = 0, M_Fet, M_VariMu, M_Ott, M_DrumPunch };
+inline int modelOf (const float* v) noexcept { const int m = (int) (v[cpModel] + 0.5f); return m < 0 ? 0 : (m > 4 ? 4 : m); }
 } // namespace cmp

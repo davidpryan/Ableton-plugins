@@ -10,6 +10,7 @@ struct UiMeters
     float inPk[2] {}, outPk[2] {};
     float compGr = 0, tsGain = 0, clipRed = 0, scPk = 0;
     float bandGr[8] {}, bandLvl[8] {};
+    float ottGr[3] {};
 };
 
 class CompressorProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
@@ -69,7 +70,7 @@ private:
     std::atomic<int> wantedLatency { 0 };
     std::atomic<bool> scConnected { false };
 
-    std::atomic<float> mInPk[2], mOutPk[2], mGr, mTs, mClip, mSc, mBandGr[8], mBandLvl[8];
+    std::atomic<float> mInPk[2], mOutPk[2], mGr, mTs, mClip, mSc, mBandGr[8], mBandLvl[8], mOttGr[3];
     std::array<float, 8192> scope {};
     std::atomic<int> scopeW { 0 };
 

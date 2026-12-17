@@ -86,6 +86,26 @@ std::vector<Preset> makeFactoryPresets()
     v.push_back (mk ("Tube Opto Warm", "Creative", { {"cpStyle",Opto}, {"opPeak",75}, {"opLimit",1}, {"cpMakeup",6}, {"opNoise",1} }));
     v.push_back (mk ("Transient Pump", "Creative", { {"trEnable",1}, {"trAttack",70}, {"trSustain",-40}, {"cpEnable",1}, {"cpStyle",Pumping}, {"cpThresh",-26}, {"cpRatio",8}, {"cpAttack",1}, {"cpRelease",120}, {"cpMakeup",5} }));
     v.push_back (mk ("Duck With Sidechain", "Creative", { {"cpStyle",Clean}, {"cpThresh",-30}, {"cpRatio",10}, {"cpAttack",1}, {"cpRelease",180}, {"cpScExt",1}, {"cpKnee",0}, {"cpScHp",50}, {"cpScLp",1000} }));
+    // ---- Wave 2 models
+    v.push_back (mk ("FET Vocal Grab", "FET", { {"cpModel",M_Fet}, {"fetInput",18}, {"fetOutput",2}, {"fetAttack",3}, {"fetRelease",7}, {"fetRatio",0}, {"cpScHp",100} }));
+    v.push_back (mk ("FET Bass Lock", "FET", { {"cpModel",M_Fet}, {"fetInput",20}, {"fetOutput",1}, {"fetAttack",2}, {"fetRelease",5}, {"fetRatio",1}, {"cpChar",60} }));
+    v.push_back (mk ("FET Peak Catcher", "FET", { {"cpModel",M_Fet}, {"fetInput",10}, {"fetAttack",7}, {"fetRelease",6}, {"fetRatio",3} }));
+    v.push_back (mk ("All Buttons Drums", "FET", { {"cpModel",M_Fet}, {"fetInput",24}, {"fetOutput",3}, {"fetAttack",4}, {"fetRelease",7}, {"fetRatio",4}, {"cpMix",50}, {"cpChar",80} }));
+    v.push_back (mk ("All Buttons Room Smash", "FET", { {"cpModel",M_Fet}, {"fetInput",30}, {"fetOutput",4}, {"fetAttack",7}, {"fetRelease",7}, {"fetRatio",4}, {"cpMix",35}, {"cpChar",100} }));
+    v.push_back (mk ("Vari-Mu Mix Glue", "Vari-Mu", { {"cpModel",M_VariMu}, {"vmThresh",-20}, {"vmTime",1}, {"vmDrive",25}, {"vmOutput",2} }));
+    v.push_back (mk ("Vari-Mu Master Warmth", "Vari-Mu", { {"cpModel",M_VariMu}, {"vmThresh",-16}, {"vmTime",4}, {"vmDrive",40}, {"vmOutput",1.5f} }));
+    v.push_back (mk ("Vari-Mu Vocal Velvet", "Vari-Mu", { {"cpModel",M_VariMu}, {"vmThresh",-26}, {"vmTime",0}, {"vmDrive",45}, {"vmOutput",4}, {"cpScHp",90} }));
+    v.push_back (mk ("Vari-Mu Round Bass", "Vari-Mu", { {"cpModel",M_VariMu}, {"vmThresh",-22}, {"vmTime",2}, {"vmDrive",60}, {"vmOutput",3} }));
+    v.push_back (mk ("OTT Classic", "OTT", { {"cpModel",M_Ott}, {"ottDepth",100} }));
+    v.push_back (mk ("OTT Gentle 30", "OTT", { {"cpModel",M_Ott}, {"ottDepth",30} }));
+    v.push_back (mk ("OTT Vocal Air", "OTT", { {"cpModel",M_Ott}, {"ottDepth",40}, {"ottDown",60}, {"ottLow",0}, {"ottMid",3}, {"ottHigh",8}, {"ottX1",150} }));
+    v.push_back (mk ("OTT Bass Growl", "OTT", { {"cpModel",M_Ott}, {"ottDepth",80}, {"ottTime",40}, {"ottLow",4}, {"ottHigh",8} }));
+    v.push_back (mk ("OTT Upward Only", "OTT", { {"cpModel",M_Ott}, {"ottDepth",60}, {"ottDown",0}, {"ottLow",0}, {"ottMid",0}, {"ottHigh",0} }));
+    v.push_back (mk ("Kick Punch", "Drum Punch", { {"cpModel",M_DrumPunch}, {"cpThresh",-20}, {"cpRatio",4}, {"cpAttack",15}, {"cpRelease",80}, {"cpKnee",3}, {"dpPunch",70}, {"cpMakeup",2} }));
+    v.push_back (mk ("Snare Smack", "Drum Punch", { {"cpModel",M_DrumPunch}, {"cpThresh",-24}, {"cpRatio",5}, {"cpAttack",8}, {"cpRelease",100}, {"cpKnee",3}, {"dpPunch",80}, {"dpBody",40}, {"cpMakeup",3} }));
+    v.push_back (mk ("Drum Bus Punch NY", "Drum Punch", { {"cpModel",M_DrumPunch}, {"cpThresh",-18}, {"cpRatio",3}, {"cpAttack",20}, {"cpRelease",120}, {"dpPunch",50}, {"dpCrush",45}, {"cpScHp",60} }));
+    v.push_back (mk ("Tight Toms", "Drum Punch", { {"cpModel",M_DrumPunch}, {"cpThresh",-22}, {"cpRatio",4}, {"cpAttack",12}, {"cpRelease",70}, {"dpPunch",40}, {"dpBody",-50}, {"cpMakeup",2} }));
+    v.push_back (mk ("Room Crusher", "Drum Punch", { {"cpModel",M_DrumPunch}, {"cpThresh",-30}, {"cpRatio",2}, {"cpAttack",25}, {"cpRelease",150}, {"dpPunch",20}, {"dpCrush",90} }));
     return v;
 }
 }

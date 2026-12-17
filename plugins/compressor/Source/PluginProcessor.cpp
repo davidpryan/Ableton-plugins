@@ -17,6 +17,7 @@ CompressorProcessor::CompressorProcessor()
     mGr = mTs = mClip = mSc = 0.f;
     for (auto& a : mBandGr) a = 0.f;
     for (auto& a : mBandLvl) a = -120.f;
+    for (auto& a : mOttGr) a = 0.f;
 }
 
 bool CompressorProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -89,6 +90,7 @@ void CompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     for (int c = 0; c < 2; ++c) { maxStore (mInPk[c], m.inPk[c]); maxStore (mOutPk[c], m.outPk[c]); }
     maxStore (mGr, m.compGr); absMaxStore (mTs, m.tsGain); maxStore (mClip, m.clipRed); maxStore (mSc, m.scPk);
     for (int b = 0; b < 8; ++b) { absMaxStore (mBandGr[b], m.bandGr[b]); maxStore (mBandLvl[b], m.bandLvl[b]); }
+    for (int b = 0; b < 3; ++b) absMaxStore (mOttGr[b], m.ottGr[b]);
 
     int w = scopeW.load (std::memory_order_relaxed);
     for (int i = 0; i < n; ++i) { scope[(size_t) (w & 8191)] = 0.5f * (l[i] + r[i]); ++w; }
@@ -101,6 +103,7 @@ UiMeters CompressorProcessor::takeMeters()
     for (int c = 0; c < 2; ++c) { u.inPk[c] = mInPk[c].exchange (0.f); u.outPk[c] = mOutPk[c].exchange (0.f); }
     u.compGr = mGr.exchange (0.f); u.tsGain = mTs.exchange (0.f); u.clipRed = mClip.exchange (0.f); u.scPk = mSc.exchange (0.f);
     for (int b = 0; b < 8; ++b) { u.bandGr[b] = mBandGr[b].exchange (0.f); u.bandLvl[b] = mBandLvl[b].exchange (-120.f); }
+    for (int b = 0; b < 3; ++b) u.ottGr[b] = mOttGr[b].exchange (0.f);
     return u;
 }
 
