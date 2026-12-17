@@ -37,6 +37,8 @@ inline juce::Colour moduleColour(const juce::String& m)
     if (m == "Space")    return col::violet;
     if (m == "Magnetic") return col::green;
     if (m == "Flux")     return col::pink;
+    if (m == "Cassette") return col::amber.darker(0.15f);
+    if (m == "Vinyl Cut") return col::teal.brighter(0.2f);
     if (m == "VHS")      return col::amber;
     return col::text;
 }

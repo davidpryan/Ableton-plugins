@@ -11,7 +11,9 @@
  X(noiseDuckRelease) X(noiseDuckSrc) X(wobOn) X(wobFlutter) X(wobRate) X(wobFlutterRate) X(wobDrift) X(wobStereo) \
  X(disOn) X(disType) X(disTone) X(disBias) X(digOn) X(digRate) X(digJitter) X(digDither) X(digMode) \
  X(spcOn) X(spcType) X(spcSize) X(spcDecay) X(spcDamp) X(spcPreDelay) X(magOn) X(magSat) X(magBump) X(magDull) \
- X(magDropout) X(fluxAmount) X(fluxRate) X(vhsLullaby) X(vhsSleep) X(vhsStatic) X(vhsCrush) X(vhsGlow)
+ X(magDropout) X(fluxAmount) X(fluxRate) X(vhsLullaby) X(vhsSleep) X(vhsStatic) X(vhsCrush) X(vhsGlow) \
+ X(casOn) X(casFormula) X(casSpeed) X(casDrive) X(casBias) X(casAzimuth) X(casHiss) X(casWear) X(casPrint) \
+ X(vinOn) X(vinSpeed) X(vinCut) X(vinGroove) X(vinMonoBass) X(vinRumble) X(vinWarp) X(vinWear)
 
 namespace rb::dsp
 {
@@ -25,6 +27,7 @@ struct EngineParams
 constexpr float kPi = 3.14159265358979f;
 constexpr float kTwoPi = 6.28318530717959f;
 inline float clamp01(float x) { return x < 0.f ? 0.f : (x > 1.f ? 1.f : x); }
+inline int clampi(int x, int a, int b) { return x < a ? a : (x > b ? b : x); }
 inline float clampf(float x, float a, float b) { return x < a ? a : (x > b ? b : x); }
 inline float dbToLin(float d) { return std::exp(d * 0.115129255f); }
 inline float linToDb(float l) { return 8.685889638f * std::log(std::max(l, 1e-9f)); }
@@ -237,20 +240,22 @@ public:
         latency = wobCenter + kOsLatency;
         for (int c = 0; c < 2; ++c) { wob[c].init(wobCenter * 2 + 64); dryD[c].init(latency + 16); osDelay[c].init(kOsLatency + 16); noise[c].prepare(sr, 12345u + 977u * (uint32_t) c); wobRng[c].s = 99u + (uint32_t) c; digRng[c].s = 5u + (uint32_t) c; }
         space.prepare(sr);
+        for (int c = 0; c < 2; ++c) { casAz[c].init((int) (0.003f * sr)); casPrintD[c].init((int) (0.5f * sr)); casRng[c].s = 31u + (uint32_t) c; casWalk[c].r.s = 611u + (uint32_t) c; }
+        rumbleRng.s = 8888u; vinMonoA = 0.f; warpPh = 0.f;
         const float a = 1.f - std::exp(-(float) kSub / (0.02f * sr)), aSlow = 1.f - std::exp(-(float) kSub / (0.06f * sr));
-        for (auto* s : { &sIn,&sOut,&sMix,&sWow,&sFlut,&sDrift,&sDrive,&sDisOn,&sBits,&sRatio,&sDigOn,&sJit,&sDith,&sSat,&sBump,&sDull,&sDrop,&sGlow,&sNoise,&sSpc,&sBlend }) s->init(0.f, a);
+        for (auto* s : { &sIn,&sOut,&sMix,&sWow,&sFlut,&sDrift,&sDrive,&sDisOn,&sBits,&sRatio,&sDigOn,&sJit,&sDith,&sSat,&sBump,&sDull,&sDrop,&sGlow,&sNoise,&sSpc,&sBlend,&sCasDrive,&sCasAz,&sCasWear,&sCasPrint,&sVinCut,&sVinGroove,&sVinWear }) s->init(0.f, a);
         sSize.init(0.5f, aSlow); sDecay.init(0.4f, aSlow); sDamp.init(0.5f, aSlow);
-        allSmooth = { &sIn,&sOut,&sMix,&sWow,&sFlut,&sDrift,&sDrive,&sDisOn,&sBits,&sRatio,&sDigOn,&sJit,&sDith,&sSat,&sBump,&sDull,&sDrop,&sGlow,&sNoise,&sSpc,&sBlend,&sSize,&sDecay,&sDamp };
+        allSmooth = { &sIn,&sOut,&sMix,&sWow,&sFlut,&sDrift,&sDrive,&sDisOn,&sBits,&sRatio,&sDigOn,&sJit,&sDith,&sSat,&sBump,&sDull,&sDrop,&sGlow,&sNoise,&sSpc,&sBlend,&sSize,&sDecay,&sDamp,&sCasDrive,&sCasAz,&sCasWear,&sCasPrint,&sVinCut,&sVinGroove,&sVinWear };
         for (int k = 0; k < 5; ++k) flux[k].r.s = 4242u + 31u*(uint32_t) k;
         walkDrift[0].r.s = 71u; walkDrift[1].r.s = 72u; gustWalk[0].r.s = 17u; gustWalk[1].r.s = 18u;
         durAtt = 1.f - std::exp(-1.f/(0.003f*sr)); rmsA = 1.f - std::exp(-1.f/(0.010f*sr)); gAtt = 1.f - std::exp(-1.f/(0.020f*sr)); gRel = 1.f - std::exp(-1.f/(0.160f*sr));
         keyDecay = std::exp(-1.f/(0.05f*sr)); folAtt = 1.f - std::exp(-1.f/(0.005f*sr)); folRel = 1.f - std::exp(-1.f/(0.12f*sr));
         dcR = 1.f - 2.f*kPi*10.f/sr;
-        dropDecay = std::exp(-1.f/(0.12f*sr)); lastNt = lastDt = lastDull = lastBump = -9.f; reset(); first = true;
+        dropDecay = std::exp(-1.f/(0.12f*sr)); lastNt = lastDt = lastDull = lastBump = -9.f; lastCasLp = lastCasBump = lastVinLp = lastVinCut = -9.f; reset(); first = true;
     }
     void reset()
     {
-        for (int c = 0; c < 2; ++c) { wob[c].clear(); dryD[c].clear(); osDelay[c].clear(); os.reset(); dcX[c]=dcY[c]=0; digPh[c]=digHeld[c]=digLp[c]=0; for (auto& b : tone[c]) b.reset(); for (auto& b : toneD[c]) b.reset(); bump[c].reset(); dull[c].reset(); dropLp[c]=0; }
+        for (int c = 0; c < 2; ++c) { wob[c].clear(); dryD[c].clear(); osDelay[c].clear(); os.reset(); dcX[c]=dcY[c]=0; digPh[c]=digHeld[c]=digLp[c]=0; for (auto& b : tone[c]) b.reset(); for (auto& b : toneD[c]) b.reset(); bump[c].reset(); dull[c].reset(); dropLp[c]=0; casAz[c].clear(); casPrintD[c].clear(); casLp[c].reset(); casBumpF[c].reset(); vinPre[c].reset(); vinDe[c].reset(); vinLp[c].reset(); rumbleLp[c].reset(); casHissPrev[c]=casPrintLp[c]=casWearLp[c]=vinLow[c]=0; }
         space.reset(); glueRms = 0; glueGr = 0; duckG = 1.f; keyEnv = 0; folEnv = 0; first = true;
     }
     int getLatency() const { return latency; }
@@ -279,6 +284,15 @@ private:
     Smooth sIn,sOut,sMix,sWow,sFlut,sDrift,sDrive,sDisOn,sBits,sRatio,sDigOn,sJit,sDith,sSat,sBump,sDull,sDrop,sGlow,sNoise,sSpc,sBlend,sSize,sDecay,sDamp;
     Ramp rIn,rOut,rMix,rWow,rFlut,rDrift,rDrive,rDisOn,rDigOn,rNoise,rSpc;
     Biquad tone[2][2], bump[2], dull[2];
+    // ---- 1.1 deck models: cassette deck and vinyl cut (both bypassed bit-exactly when off) ----
+    Delay casAz[2], casPrintD[2]; Biquad casLp[2], casBumpF[2], vinPre[2], vinDe[2], vinLp[2], rumbleLp[2];
+    float casHissPrev[2]={}, casPrintLp[2]={}, casWearLp[2]={}, vinLow[2]={}, vinMonoA = 0.f, warpPh = 0.f, warpWave = 0.f, rumbleCommon = 0.f;
+    Rng casRng[2], rumbleRng; RandomWalk casWalk[2];
+    Smooth sCasDrive, sCasAz, sCasWear, sCasPrint, sVinCut, sVinGroove, sVinWear;
+    Ramp rCasOn, rVinOn, rHiss, rRumble, rWarp;
+    float lastCasLp = -9.f, lastCasBump = -9.f, lastVinLp = -9.f, lastVinCut = -9.f;
+    struct D { float casG = 1.f, casA = 0.f, casNorm = 1.f, casAzSamp = 0.f, casPrintG = 0.f, casPrintDly = 100.f, hissAmp = 0.f, wear = 0.f, wearMix = 0.f,
+               vinG = 0.3f, vinA = 0.f, vinMakeup = 1.f, rumbleAmp = 0.f, warpRate = 0.f; } d;
     float wowPh = 0, flutPh = 0, dcX[2]={}, dcY[2]={}, dcR = 0.999f;
     float digPh[2]={}, digHeld[2]={}, digLp[2]={}, dropLp[2]={}, dropEnv = 0, dropDepth = 0; Rng dropRng;
     float glueRms = 0, glueGr = 0, duckG = 1.f, keyEnv = 0, folEnv = 0, durAtt=0, rmsA=0, gAtt=0, gRel=0, keyDecay=0, folAtt=0, folRel=0;
@@ -331,8 +345,48 @@ private:
         // magnetic filters
         if (sDull.v != lastDull) { lastDull = sDull.v; const float dullF = 0.46f*sr * std::pow(2500.f/(0.46f*sr), sDull.v); for (int ch = 0; ch < 2; ++ch) dull[ch].lowpass(dullF, 0.65f, sr); }
         if (sBump.v != lastBump) { lastBump = sBump.v; for (int ch = 0; ch < 2; ++ch) bump[ch].peak(62.f, 0.9f, sBump.v * 5.f, sr); }
+        // ---- deck models ----
+        {
+            const bool cOn = p.casOn > .5f, vOn = p.vinOn > .5f;
+            const float cDrive = sCasDrive.next(clamp01(p.casDrive*0.01f * M)), cAz = sCasAz.next(clamp01(p.casAzimuth*0.01f)), cWear = sCasWear.next(clamp01(p.casWear*0.01f * M)),
+                        cPrint = sCasPrint.next(clamp01(p.casPrint*0.01f * M));
+            const int form = clampi((int) (p.casFormula + 0.5f), 0, 2); const bool half = p.casSpeed > .5f;
+            static const float fK[3] = { 1.7f, 1.25f, 0.85f }, fLp[3] = { 12500.f, 15000.f, 17500.f }, fBump[3] = { 2.2f, 1.2f, 0.6f }, fHiss[3] = { 1.f, 0.8f, 0.55f };
+            const float bias = clampf(p.casBias*0.01f, 0.f, 1.f), under = clamp01((0.5f - bias)*2.f), over = clamp01((bias - 0.5f)*2.f);
+            d.casG = (0.3f + cDrive*5.f*fK[form]) * (1.f - 0.35f*over); d.casA = under*0.35f*cDrive + under*0.05f;
+            d.casNorm = 1.f / (d.casG * (1.f - std::tanh(d.casA)*std::tanh(d.casA)));
+            float lp = fLp[form] * (1.f - 0.45f*over) * (1.f + 0.2f*under) * (half ? 0.55f : 1.f) * (1.f - 0.55f*cAz) * (1.f - 0.35f*cWear);
+            lp = clampf(lp, 1500.f, 0.45f*sr);
+            if (lp != lastCasLp) { lastCasLp = lp; for (int ch = 0; ch < 2; ++ch) casLp[ch].lowpass(lp, 0.7f, sr); }
+            const float bdb = fBump[form] * (half ? 1.5f : 1.f);
+            if (bdb != lastCasBump) { lastCasBump = bdb; for (int ch = 0; ch < 2; ++ch) casBumpF[ch].peak(90.f, 0.8f, bdb, sr); }
+            d.casAzSamp = cAz * 0.0005f * sr;
+            d.casPrintG = cPrint * 0.22f; d.casPrintDly = 0.36f * sr;
+            const float h = clamp01(p.casHiss*0.01f * M);
+            rHiss.set(h <= 0.f ? 0.f : dbToLin(-72.f + 30.f*h) * fHiss[form] * (half ? 1.6f : 1.f) * (1.f + cWear*0.6f), m);
+            d.wear = cWear;
+            rCasOn.set(cOn ? 1.f : 0.f, m);
+
+            // vinyl cut
+            const int vs = clampi((int) (p.vinSpeed + 0.5f), 0, 2);
+            static const float vCap[3] = { 16500.f, 17000.f, 11000.f }, vRev[3] = { 0.5556f, 0.75f, 1.3f };
+            const float vCut = sVinCut.next(clamp01(p.vinCut*0.01f * M)), vGr = sVinGroove.next(clamp01(p.vinGroove*0.01f * M)), vWe = sVinWear.next(clamp01(p.vinWear*0.01f * M));
+            d.vinG = 0.3f + vCut*2.5f*(1.f + vWe + vGr*1.2f); d.vinA = vCut*0.12f;
+            d.vinMakeup = 1.f + 0.3f*vCut;
+            float vlp = vCap[vs] * std::pow(0.28f, vGr) * (1.f - 0.45f*vWe); vlp = clampf(vlp, 1500.f, 0.45f*sr);
+            if (vlp != lastVinLp) { lastVinLp = vlp; for (int ch = 0; ch < 2; ++ch) vinLp[ch].lowpass(vlp, 0.6f, sr); }
+            if (lastVinCut < -1.f) { for (int ch = 0; ch < 2; ++ch) { vinPre[ch].highShelf(2100.f, 12.f, sr); vinDe[ch].highShelf(2100.f, -12.f, sr); rumbleLp[ch].lowpass(32.f, 0.7f, sr); } lastVinCut = 0.f; }
+            vinMonoA = p.vinMonoBass >= 20.f ? onePoleA(p.vinMonoBass, sr) : 0.f;
+            rRumble.set(clamp01(p.vinRumble*0.01f * M) * 0.5f * (vs == 2 ? 1.6f : 1.f), m);
+            d.warpRate = vRev[vs];
+            rWarp.set(vOn ? clamp01(p.vinWarp*0.01f * M) * 1.2f : 0.f, m);
+            rVinOn.set(vOn ? 1.f : 0.f, m);
+            for (int ch = 0; ch < 2; ++ch) casWalkV[ch] = casWalk[ch].tick(0.7f, ctlRate);
+        }
         if (first) { rIn.snap(sIn.v); rOut.snap(sOut.v); rMix.snap(sMix.v); rWow.snap(sWow.v); rFlut.snap(sFlut.v); rDrift.snap(sDrift.v); rDrive.snap(sDrive.v); rDisOn.snap(sDisOn.v);
-                     rDigOn.snap(sDigOn.v); rNoise.snap(sNoise.v); rSpc.snap(sSpc.v); first = false; for (auto* sm : allSmooth) sm->a = sm->a0; }
+                     rDigOn.snap(sDigOn.v); rNoise.snap(sNoise.v); rSpc.snap(sSpc.v);
+                     for (Ramp* r : { &rCasOn, &rVinOn, &rHiss, &rRumble, &rWarp }) { r->snap(r->v + r->inc * (float) m); }
+                     first = false; for (auto* sm : allSmooth) sm->a = sm->a0; }
         rIn.set(sIn.v, m); rOut.set(sOut.v, m); rMix.set(sMix.v, m); rWow.set(sWow.v, m); rFlut.set(sFlut.v, m); rDrift.set(sDrift.v, m); rDrive.set(sDrive.v, m);
         rDisOn.set(sDisOn.v, m); rDigOn.set(sDigOn.v, m); rNoise.set(sNoise.v, m); rSpc.set(sSpc.v, m);
         driftW[0] = walkDrift[0].tick(0.35f, ctlRate); driftW[1] = walkDrift[1].tick(0.35f, ctlRate);
@@ -340,7 +394,7 @@ private:
         if (dropRng.uni() < c.dropRate * (float) m / sr) { dropEnv = 1.f; dropDepth = 0.35f + 0.5f*dropRng.uni(); }
     }
     // Per-channel distortion tilt filters (a single shared pair mixed L and R filter state).
-    Biquad toneD[2][2]; bool distToneActive = false; float lastNt = -9.f, lastDt = -9.f, lastDull = -9.f, lastBump = -9.f; float driftW[2] = {}, gustV[2] = {};
+    Biquad toneD[2][2]; bool distToneActive = false; float lastNt = -9.f, lastDt = -9.f, lastDull = -9.f, lastBump = -9.f; float driftW[2] = {}, gustV[2] = {}, casWalkV[2] = {};
 
     float shape(float x, int type, float gain, float bias) const
     {
@@ -365,7 +419,8 @@ private:
         for (int i = 0; i < m; ++i)
         {
             const float gIn = rIn.next(), gOut = rOut.next(), mixv = rMix.next(), wowA = rWow.next(), flA = rFlut.next(), drA = rDrift.next(), driveA = rDrive.next(),
-                        disOn = rDisOn.next(), digOn = rDigOn.next(), nGain = rNoise.next(), spcMixv = rSpc.next();
+                        disOn = rDisOn.next(), digOn = rDigOn.next(), nGain = rNoise.next(), spcMixv = rSpc.next(),
+                        casOnR = rCasOn.next(), vinOnR = rVinOn.next(), hissA = rHiss.next(), rumbleA = rRumble.next(), warpA = rWarp.next();
             (void) driveA;
             const float in[2] = { L[i]*gIn, R[i]*gIn };
             peakIn = std::max(peakIn, std::max(std::fabs(L[i]), std::fabs(R[i])));
@@ -380,6 +435,8 @@ private:
             // wobble modulators
             wowPh += kTwoPi*c.wowRate*(1.f + 0.25f*driftW[0])/sr; if (wowPh > kTwoPi) wowPh -= kTwoPi;
             flutPh += kTwoPi*c.flutRate*(1.f + 0.1f*driftW[1])/sr; if (flutPh > kTwoPi) flutPh -= kTwoPi;
+            warpPh += kTwoPi*d.warpRate/sr; if (warpPh > kTwoPi) warpPh -= kTwoPi;
+            const float warpMs = warpA * (std::sin(warpPh) + 0.25f*std::sin(2.f*warpPh + 1.f)) * 0.8f;
             float x[2];
             for (int k = 0; k < 2; ++k)
             {
@@ -387,7 +444,7 @@ private:
                 const float off = k ? stereoOff : 0.f;
                 const float wow = (std::sin(wowPh + off) + 0.35f*std::sin(2.37f*wowPh + 1.1f + off)) * (1.f/1.35f);
                 const float fl = std::sin(flutPh + off*1.7f) * 0.7f + std::sin(2.9f*flutPh + off) * 0.3f;
-                const float dMs = wowA*2.6f*wow + flA*0.45f*fl + drA*1.3f*(k ? driftW[1] : driftW[0]);
+                const float dMs = wowA*2.6f*wow + flA*0.45f*fl + drA*1.3f*(k ? driftW[1] : driftW[0]) + warpMs;
                 const float d = (float) wobCenter + dMs*0.001f*sr;
                 x[k] = wob[k].read(d + 1.f);
                 if (k == 0) wobVal = clamp01(0.5f + dMs*0.1f);
@@ -411,6 +468,41 @@ private:
                   if (dropEnv > 0.001f) { dropLp[k] += 0.05f*(x[k] - dropLp[k]); const float e = dropEnv; x[k] = (x[k]*(1.f - e*0.6f) + dropLp[k]*e*0.6f) * (1.f - dropDepth*e); } else dropLp[k] = x[k]; }
             }
             dropEnv *= dropDecay;
+            // vinyl cut: mono bass, RIAA-style pre-emphasis into a cutter overload, de-emphasis, groove loss, rumble
+            if (vinOnR > 0.0005f)
+            {
+                if (vinMonoA > 0.f)
+                {
+                    for (int k = 0; k < 2; ++k) vinLow[k] += vinMonoA*(x[k] - vinLow[k]);
+                    const float lm = 0.5f*(vinLow[0] + vinLow[1]); x[0] += vinOnR*(lm - vinLow[0]); x[1] += vinOnR*(lm - vinLow[1]);
+                }
+                rumbleCommon = rumbleRng.bi();
+                for (int k = 0; k < 2; ++k)
+                {
+                    float v = vinPre[k].process(x[k]);
+                    const float tA = std::tanh(d.vinA); v = (std::tanh(d.vinG*v + d.vinA) - tA) / (d.vinG*(1.f - tA*tA)) * d.vinMakeup;
+                    v = vinDe[k].process(v); v = vinLp[k].process(v);
+                    v += rumbleLp[k].process(0.7f*rumbleCommon + 0.3f*rumbleRng.bi()) * rumbleA;
+                    x[k] += vinOnR*(v - x[k]);
+                }
+            }
+            // cassette deck: azimuth skew, tape formulation saturation, head bump, HF loss, oxide wear, print-through, hiss
+            {
+                for (int k = 0; k < 2; ++k)
+                {
+                    casAz[k].push(x[k]); casPrintD[k].push(x[k]);
+                    if (casOnR > 0.0005f)
+                    {
+                        float v = casAz[k].read(2.f + (k ? d.casAzSamp : 0.f));
+                        const float tA = std::tanh(d.casA); v = (std::tanh(d.casG*v + d.casA) - tA) * d.casNorm;
+                        v = casLp[k].process(casBumpF[k].process(v));
+                        if (d.wear > 0.f) { casWearLp[k] += 0.15f*(v - casWearLp[k]); const float wk = std::max(0.f, 0.5f + 0.5f*casWalkV[k]); v = lerpf(v, casWearLp[k], clamp01(d.wear*wk)) * (1.f - d.wear*0.25f*wk); }
+                        casPrintLp[k] += 0.12f*(casPrintD[k].read(d.casPrintDly) - casPrintLp[k]); v += casPrintLp[k]*d.casPrintG;
+                        const float hz = casRng[k].bi(); v += (hz - casHissPrev[k]) * hissA; casHissPrev[k] = hz;
+                        x[k] += casOnR*(v - x[k]);
+                    }
+                }
+            }
             // glue (linked)
             { const float sq = 0.5f*(x[0]*x[0] + x[1]*x[1]); glueRms += rmsA*(sq - glueRms);
               const float over = 10.f*std::log10(glueRms + 1e-12f) - c.glueThr, R1 = 1.f - 1.f/c.glueRatio; float gr = 0.f;

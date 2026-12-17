@@ -11,7 +11,7 @@ struct ParamDef
 {
     const char* id;
     const char* name;
-    const char* module;      // "Master","Noise","Wobble","Distort","Digital","Space","Magnetic","Flux","VHS"
+    const char* module;      // "Master","Noise","Wobble","Distort","Digital","Space","Magnetic","Flux","VHS","Cassette","Vinyl Cut"
     PType type;
     float min, max, def;
     float centre;            // skew midpoint for Float (<=0 = linear)
@@ -88,6 +88,25 @@ inline const std::vector<ParamDef>& paramDefs()
     {"vhsStatic",  "Static",       "VHS",    PType::Float, 0,100,0,   0,   "%",  "", "Simple view: adds tape hiss and crackle."},
     {"vhsCrush",   "Crush",        "VHS",    PType::Float, 0,100,0,   0,   "%",  "", "Simple view: bit and sample-rate crush."},
     {"vhsGlow",    "Glow",         "VHS",    PType::Float, 0,100,0,   0,   "%",  "", "Simple view: a soft bloom of dark reverb."},
+    // ---- 1.1: cassette deck (appended so 1.0 sessions, automation and presets load unchanged; off by default) ----
+    {"casOn",      "Cassette On",  "Cassette",PType::Bool, 0,1,0,     0,   "",   "", "Turn the cassette deck model on or off. Off, the plug-in sounds exactly as it did in 1.0."},
+    {"casFormula", "Tape Type",    "Cassette",PType::Choice,0,2,0,    0,   "",   "Ferric|Chrome|Metal", "Tape formulation. Ferric is dark and saturates early, Chrome is brighter, Metal is the cleanest and most open."},
+    {"casSpeed",   "Speed",        "Cassette",PType::Choice,0,1,0,    0,   "",   "Normal|Half", "Half speed is the dubbing-deck trick: duller, hissier and heavier in the low end."},
+    {"casDrive",   "Record Level", "Cassette",PType::Float, 0,100,35, 0,   "%",  "", "How hard the signal hits the tape. Higher = more saturation and compression."},
+    {"casBias",    "Bias",         "Cassette",PType::Float, 0,100,50, 0,   "%",  "", "Centre is correct. Under-biased is bright, gritty and uneven; over-biased is dull, soft and clean."},
+    {"casAzimuth", "Azimuth",      "Cassette",PType::Float, 0,100,15, 0,   "%",  "", "Head misalignment. Delays the right channel by up to 0.5 ms and rolls off the treble, like a skewed head."},
+    {"casHiss",    "Tape Hiss",    "Cassette",PType::Float, 0,100,30, 0,   "%",  "", "Hiss built into the deck. Separate from the Noise module, and it follows the tape type and speed."},
+    {"casWear",    "Wear",         "Cassette",PType::Float, 0,100,20, 0,   "%",  "", "Shed oxide and a stretched tape: treble that drifts in and out, and small level dips."},
+    {"casPrint",   "Print-through","Cassette",PType::Float, 0,100,0,  0,   "%",  "", "A faint, dark echo one tape layer later, as heard on tapes stored wound for years."},
+    // ---- 1.1: vinyl cut ----
+    {"vinOn",      "Vinyl Cut On", "Vinyl Cut",PType::Bool,0,1,0,     0,   "",   "", "Turn the vinyl cutting model on or off. Off, the plug-in sounds exactly as it did in 1.0."},
+    {"vinSpeed",   "Speed",        "Vinyl Cut",PType::Choice,0,2,0,   0,   "",   "33|45|78", "Record speed. 33 and 45 are modern pressings; 78 is shellac: less treble, more rumble, faster warp."},
+    {"vinCut",     "Cut Depth",    "Vinyl Cut",PType::Float, 0,100,25,0,   "%",  "", "How hard the cutter is driven. Treble is boosted before the cut and restored on playback, so loud highs and sibilants distort."},
+    {"vinGroove",  "Groove",       "Vinyl Cut",PType::Float, 0,100,30,0,   "%",  "", "Where on the record the needle is. Toward 100 is the inner groove: slower surface speed, duller highs, more distortion."},
+    {"vinMonoBass","Mono Bass",    "Vinyl Cut",PType::Float, 0,300,120,0,  " Hz","", "Everything below this frequency is summed to mono, as a record cutter requires. 0 is off."},
+    {"vinRumble",  "Rumble",       "Vinyl Cut",PType::Float, 0,100,25,0,   "%",  "", "Low, slow turntable motor and bearing rumble, mostly below 40 Hz."},
+    {"vinWarp",    "Warp",         "Vinyl Cut",PType::Float, 0,100,20,0,   "%",  "", "An off-centre or warped record: a pitch sway that repeats once per turn of the disc."},
+    {"vinWear",    "Stylus Wear", "Vinyl Cut",PType::Float, 0,100,20, 0,   "%",  "", "A worn needle: duller highs and more tracing distortion."},
     };
     return d;
 }

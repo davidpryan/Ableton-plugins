@@ -292,6 +292,11 @@ RetroBoxEditor::RetroBoxEditor(RetroBoxAudioProcessor& p)
         panels.push_back(std::make_unique<ModulePanel>(proc.apvts, m, &tips));
         addChildComponent(*panels.back());
     }
+    for (auto* m : { "Cassette", "Vinyl Cut" })
+    {
+        deckPanels.push_back(std::make_unique<ModulePanel>(proc.apvts, m, &tips));
+        addChildComponent(*deckPanels.back());
+    }
 
     // bottom strip knobs
     auto mk = [this](const char* id, juce::Colour c)
@@ -330,6 +335,9 @@ RetroBoxEditor::RetroBoxEditor(RetroBoxAudioProcessor& p)
     for (auto* b : { &prevBtn, &nextBtn, &presetBtn, &saveBtn, &abBtn, &copyBtn, &undoBtn, &redoBtn })
         addAndMakeVisible(*b);
     addAndMakeVisible(viewBtn);
+    addAndMakeVisible(deckBtn);
+    addTip(deckBtn, "Deck page", "Switch the panels to the Cassette deck and Vinyl Cut models. Both are off until you switch their power buttons on.");
+    deckBtn.onClick = [this] { updateView(); resized(); };
     viewAttachment = std::make_unique<ButtonAttachment>(proc.apvts, "simple", viewBtn);
 
     addTip(prevBtn, "Previous preset", "Load the previous preset in the list.");
@@ -414,7 +422,10 @@ void RetroBoxEditor::mouseExit(const juce::MouseEvent&)
 void RetroBoxEditor::updateView()
 {
     simple = viewBtn.getToggleState();
-    for (auto& p : panels) p->setVisible(! simple);
+    const bool deck = deckBtn.getToggleState();
+    deckBtn.setVisible(! simple);
+    for (auto& p : panels) p->setVisible(! simple && ! deck);
+    for (auto& p : deckPanels) p->setVisible(! simple && deck);
     for (auto* k : { kIn.get(), kMagnitude.get(), kFlux.get(), kFluxRate.get(), kMix.get(), kOut.get() })
         k->setVisible(! simple);
     meterInFull.setVisible(! simple);
@@ -452,6 +463,7 @@ void RetroBoxEditor::timerCallback()
         meterOutFull.push(mo);
         reelsFull.tick(act, wp, present);
         for (auto& p : panels) p->refresh();
+        for (auto& p : deckPanels) p->refresh();
     }
 
     // preset/AB/undo state
@@ -589,6 +601,7 @@ void RetroBoxEditor::resized()
 
     int rx = getWidth() - S(14.0f);
     viewBtn.setBounds(rx - S(96.0f), by, S(96.0f), bh);   rx -= S(106.0f);
+    deckBtn.setBounds(rx - S(70.0f), by, S(70.0f), bh);   rx -= S(78.0f);
     redoBtn.setBounds(rx - S(54.0f), by, S(54.0f), bh);   rx -= S(58.0f);
     undoBtn.setBounds(rx - S(54.0f), by, S(54.0f), bh);   rx -= S(68.0f);
     copyBtn.setBounds(rx - S(58.0f), by, S(58.0f), bh);   rx -= S(62.0f);
@@ -611,6 +624,9 @@ void RetroBoxEditor::resized()
         const int ph = (area.getHeight() - gap) / 2;
         for (int i = 0; i < (int) panels.size(); ++i)
             panels[(size_t) i]->setBounds(area.getX() + (i % 3) * (pw + gap), area.getY() + (i / 3) * (ph + gap), pw, ph);
+        const int dw = (area.getWidth() - gap) / 2;
+        for (int i = 0; i < (int) deckPanels.size(); ++i)
+            deckPanels[(size_t) i]->setBounds(area.getX() + i * (dw + gap), area.getY(), dw, area.getHeight());
 
         strip = strip.reduced(S(10.0f), S(6.0f));
         reelsFull.setBounds(strip.removeFromLeft(S(150.0f)));
