@@ -85,7 +85,9 @@ private:
     std::array<std::atomic<bool>, 2> hasMorph { { false, false } };
     int activeSlot = 0;
 
-    std::map<juce::String, std::atomic<float>*> raw;
+    // Looked up with String == const char* comparisons, so the audio thread never builds a juce::String
+    // (a std::map<String> lookup from a const char* allocates a temporary String on every call).
+    std::vector<std::pair<juce::String, std::atomic<float>*>> raw;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GhostVoiceProcessor)
 };

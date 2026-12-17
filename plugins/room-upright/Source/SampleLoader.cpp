@@ -33,6 +33,12 @@ void SampleLoader::clear()
 }
 
 juce::File SampleLoader::getFolder() const { const juce::ScopedLock sl(lock); return folder; }
+juce::File SampleLoader::getFolderToSave() const
+{
+    const bool loading = isThreadRunning();
+    const juce::ScopedLock sl(lock);
+    return (folder == juce::File() || loading) ? requested : folder;
+}
 juce::String SampleLoader::getStatus() const { const juce::ScopedLock sl(lock); return status; }
 void SampleLoader::setStatus(const juce::String& s) { const juce::ScopedLock sl(lock); status = s; }
 

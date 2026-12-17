@@ -73,6 +73,20 @@ jobs:
             plugins/wavetable-flagship/pluginval-logs-seed
             plugins/wavetable-flagship/pluginval-console-seed.txt
 
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\Tessera.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tessera-installer
+          path: plugins/wavetable-flagship/installer/Output/*.exe
+          if-no-files-found: error
+
       - name: Upload VST3 and standalone
         uses: actions/upload-artifact@v4
         with:

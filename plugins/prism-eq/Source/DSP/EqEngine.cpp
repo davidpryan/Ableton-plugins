@@ -459,8 +459,15 @@ void EqEngine::processLinear (float* L, float* R, int n, const float* scL, const
     if (P.solo >= 0 && P.solo < kBands && P.bands[P.solo].on)
     {
         // audition through the IIR path (band-pass) with the linear delay preserved
+        // feed the band-pass with the input delayed by the convolver latency so the solo stays time-aligned
+        // with the reported latency (and toggling solo does not jump in time)
         float* dl = scrL.data(); float* dr = scrR.data();
-        std::copy (L, L + n, dl); std::copy (R, R + n, dr);
+        const int latC = MsConvolver::latency (linearTaps (P.phase));
+        for (int i = 0; i < n; ++i)
+        {
+            const int rd = (delayPos - (n - i) - latC + 65536) & 32767;
+            dl[i] = delayBuf[0][(size_t) rd]; dr[i] = delayBuf[1][(size_t) rd];
+        }
         const bool o = useOs; useOs = false;
         const int sp = P.phase; P.phase = PhaseZero;
         processIir (dl, dr, n, scL, scR);

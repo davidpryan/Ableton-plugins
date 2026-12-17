@@ -16,7 +16,10 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 private:
-    void timerCallback() override { repaint(); }
+    void timerCallback() override;
+    juce::String valueText (const juce::String& id) const;
+    juce::Rectangle<int> meterArea;
+    juce::String shownPresetName;
     void refreshPresetMenu();
     void stepPreset (int);
 

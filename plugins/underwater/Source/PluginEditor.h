@@ -15,7 +15,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 private:
-    void timerCallback() override { t += 1.f / 30.f; repaint(); }
+    void timerCallback() override;
+    juce::String shownPresetName;
     void refreshPresetMenu();
     void stepPreset (int);
 

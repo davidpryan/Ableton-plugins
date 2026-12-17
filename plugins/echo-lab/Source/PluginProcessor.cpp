@@ -93,6 +93,10 @@ EchoLabProcessor::EchoLabProcessor()
                                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "STATE", createLayout())
 {
+    // Cache raw parameter pointers once: readParams() runs on the audio thread and must not do
+    // string lookups or build juce::Strings (heap allocation) every block.
+    for (int i = 0; i < kNumRaw; ++i) { raw[(size_t) i] = apvts.getRawParameterValue (kRawIds[i]); jassert (raw[(size_t) i] != nullptr); }
+    for (int i = 0; i < 16; ++i) gateStepParams[(size_t) i] = apvts.getRawParameterValue ("g" + juce::String (i + 1));
 }
 
 bool EchoLabProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -119,7 +123,7 @@ double EchoLabProcessor::getTailLengthSeconds() const
 
 echo::Params EchoLabProcessor::readParams()
 {
-    auto v = [this] (const char* i) { return apvts.getRawParameterValue (i)->load(); };
+   #define v(id) raw[checkedIndex<rawIndex (id)>()]->load()
     echo::Params p;
     p.timeMs = v ("time"); p.sync = v ("sync") > 0.5f;
     p.beats = echo::divisions()[(size_t) juce::jlimit (0, 13, (int) v ("note"))].beats;
@@ -143,7 +147,7 @@ echo::Params EchoLabProcessor::readParams()
     p.gateTarget = (int) v ("gatetarget");
     uint32_t bits = 0;
     for (int i = 0; i < 16; ++i)
-        if (v (("g" + juce::String (i + 1)).toRawUTF8()) > 0.5f) bits |= (1u << i);
+        if (gateStepParams[(size_t) i]->load() > 0.5f) bits |= (1u << i);
     p.gateBits = bits;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
@@ -152,6 +156,7 @@ echo::Params EchoLabProcessor::readParams()
             if (auto q = pos->getPpqPosition()) p.ppq = *q;
             p.hostPlaying = pos->getIsPlaying();
         }
+   #undef v
     return p;
 }
 
@@ -162,6 +167,7 @@ void EchoLabProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBu
     for (int c = ch; c < buf.getNumChannels(); ++c) buf.clear (c, 0, n);
     if (ch == 0 || n == 0) return;
 
+    if (resetRequested.exchange (false)) engine.reset();   // requested by a preset load on the message thread
     const auto p = readParams();
     hostBpm.store (p.bpm);
     const float inPeak = buf.getMagnitude (0, 0, n);
@@ -202,7 +208,7 @@ void EchoLabProcessor::applyFactory (int i)
     for (auto& kv : all[(size_t) i].values)
         if (auto* q = apvts.getParameter (kv.first)) q->setValueNotifyingHost (q->convertTo0to1 (kv.second));
     currentPreset = i; currentPresetName = all[(size_t) i].name;
-    engine.reset();
+    resetRequested = true;   // the engine is reset on the audio thread (not here: that raced processBlock)
 }
 
 juce::File EchoLabProcessor::userPresetDir()
@@ -234,6 +240,7 @@ void EchoLabProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto s = apvts.copyState();
     s.setProperty ("presetName", currentPresetName, nullptr);
+    s.setProperty ("presetIndex", currentPreset, nullptr);
     if (auto xml = s.createXml()) copyXmlToBinary (*xml, dest);
 }
 void EchoLabProcessor::setStateInformation (const void* data, int size)
@@ -243,6 +250,7 @@ void EchoLabProcessor::setStateInformation (const void* data, int size)
         {
             auto s = juce::ValueTree::fromXml (*xml);
             currentPresetName = s.getProperty ("presetName", "Init").toString();
+            currentPreset = juce::jlimit (0, getNumPrograms() - 1, (int) s.getProperty ("presetIndex", 0));
             apvts.replaceState (s);
         }
 }

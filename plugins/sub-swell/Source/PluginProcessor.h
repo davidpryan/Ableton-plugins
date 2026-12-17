@@ -64,7 +64,6 @@ private:
     std::array<std::atomic<float>, ss::kCurvePoints> custom {};
     std::array<float, ss::kCurvePoints> tablePts {};
     int tableShape = -1;
-    std::vector<float> mono;
     double sampleRate = 44100.0;
     int lastNoteOnChan = 0;
 

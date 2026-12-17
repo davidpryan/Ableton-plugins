@@ -13,6 +13,9 @@ public:
     void load(const juce::File& folder);
     void clear();
     juce::File getFolder() const;
+    // The folder to save with the project: the loaded one, or the one being loaded / not found
+    // (so a missing drive or a save during loading doesn't drop the path from the Live set).
+    juce::File getFolderToSave() const;
     juce::String getStatus() const;
     bool isLoading() const { return isThreadRunning(); }
 

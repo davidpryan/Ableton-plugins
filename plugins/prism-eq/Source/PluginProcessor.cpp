@@ -52,7 +52,9 @@ void PrismEqProcessor::prepareToPlay (double sr, int block)
     fs = sr;
     engine.prepare (sr, juce::jmax (64, block));
     analyzer.prepare (sr);
-    lastRaw.clear();
+    // parameter snapshot buffers: sized here so processBlock never allocates
+    lastRaw.assign ((size_t) kRawSize, 1e30f);
+    raw.assign ((size_t) kRawSize, 0.f);
     setLatencySamples (engine.getLatency());
     lastLatency = engine.getLatency();
     dirtyAll = true;
@@ -72,11 +74,7 @@ void PrismEqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (mainBus.getNumChannels() < 2 || n == 0) return;
 
     // ---- parameters -> engine (only when something changed)
-    static constexpr int kRawBands = 15;
-    const int rawSize = kBands * kRawBands + 40 + kSpacerBands + kSmartBands + kMatchBands;
-    if ((int) lastRaw.size() != rawSize) { lastRaw.assign ((size_t) rawSize, 1e30f); }
-    thread_local std::vector<float> raw;
-    raw.resize ((size_t) rawSize);
+    if ((int) raw.size() != kRawSize || (int) lastRaw.size() != kRawSize) return;   // not prepared yet
     int k = 0;
     for (int i = 0; i < kBands; ++i)
     {
@@ -93,7 +91,7 @@ void PrismEqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     for (int i = 0; i < kMatchBands; ++i) raw[(size_t) k++] = matchFit[(size_t) i].load() * mtAmt;
     if (raw != lastRaw)
     {
-        lastRaw = raw;
+        std::copy (raw.begin(), raw.end(), lastRaw.begin());
         params::fillEngineParams (pc, ep);
         for (int i = 0; i < kSmartBands; ++i) ep.smartGain[i] = smartFit[(size_t) i].load() * smAmt;
         for (int i = 0; i < kMatchBands; ++i) ep.matchGain[i] = matchFit[(size_t) i].load() * mtAmt;

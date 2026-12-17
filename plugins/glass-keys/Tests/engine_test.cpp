@@ -119,6 +119,27 @@ int main()
         for (int i = 0; i < 400; ++i) e.render (p, L.data(), R.data(), 512);
         CHECK (e.activeVoices() == 0, "note should end after pedal release");
     }
+    // 8b. notes held when Mono is switched on still get released (no stuck voices)
+    {
+        Engine e; e.prepare (48000); Patch p = presets[23].patch; p.g (Mono) = 0.f; std::vector<float> L (512), R (512);
+        e.noteOn (60, 0.8f, p); e.noteOn (64, 0.8f, p); e.noteOn (67, 0.8f, p);
+        e.render (p, L.data(), R.data(), 512);
+        p.g (Mono) = 1.f;
+        e.noteOn (72, 0.8f, p);
+        e.noteOff (60); e.noteOff (64); e.noteOff (67); e.noteOff (72);
+        for (int i = 0; i < 400; ++i) e.render (p, L.data(), R.data(), 512);
+        CHECK (e.activeVoices() == 0, "voices stuck after switching to mono: %d", e.activeVoices());
+    }
+    // 8c. mono legato note played while the pedal holds a released note survives pedal-up
+    {
+        Engine e; e.prepare (48000); Patch p = presets[23].patch; p.g (Mono) = 1.f; std::vector<float> L (512), R (512);
+        e.sustain (true); e.noteOn (60, 0.8f, p); e.noteOff (60);
+        e.render (p, L.data(), R.data(), 512);
+        e.noteOn (62, 0.8f, p);                 // key held
+        e.sustain (false);
+        for (int i = 0; i < 200; ++i) e.render (p, L.data(), R.data(), 512);
+        CHECK (e.activeVoices() == 1, "held mono note was cut by pedal release");
+    }
     // 9. random parameter stress with random notes at odd block sizes
     {
         std::mt19937 rng (7); std::uniform_real_distribution<float> u (0.f, 1.f);

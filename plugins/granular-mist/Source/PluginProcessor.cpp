@@ -18,6 +18,7 @@ public:
     void submit (const juce::File& f)
     {
         { const juce::ScopedLock sl (lock); file = f; ++serial; }
+        owner.sampleError = SampleOk;
         owner.sampleLoading = true;
         notify();
     }
@@ -43,6 +44,8 @@ public:
                 }
                 // `old` is released here, outside the spin lock
             }
+            else if (data == nullptr)
+                owner.sampleError = f.existsAsFile() ? SampleUnreadable : SampleMissing;
             done = s;
             owner.sampleLoading = false;
         }
@@ -116,7 +119,7 @@ bool GranularMistAudioProcessor::isBusesLayoutSupported (const BusesLayout& l) c
 void GranularMistAudioProcessor::prepareToPlay (double sr, int block)
 {
     engine.prepare (sr, block);
-    for (int c = 0; c < 2; ++c) { scratchIn[c].assign ((size_t) block + 16, 0.0f); scratchOut[c].assign ((size_t) block + 16, 0.0f); }
+    for (int c = 0; c < 2; ++c) { scratchIn[c].assign ((size_t) juce::jmax (block, 512) + 16, 0.0f); scratchOut[c].assign ((size_t) juce::jmax (block, 512) + 16, 0.0f); }
     lastLatencyMode = juce::jlimit (0, NumModes - 1, juce::roundToInt (raw[0]->load()));
     setLatencySamples (MistEngine::latencyForMode (lastLatencyMode));
 }
@@ -138,8 +141,11 @@ void GranularMistAudioProcessor::timerCallback()
 
 void GranularMistAudioProcessor::loadSampleFile (const juce::File& f)
 {
-    if (! f.existsAsFile()) return;
+    if (f.getFullPathName().isEmpty()) return;
+    // Keep the path even when the file is gone (moved drive, other computer): it stays in the saved set,
+    // so the sample comes back once the file is restored, and the UI can say which file is missing.
     { const juce::ScopedLock sl (pathLock); samplePath = f.getFullPathName(); }
+    if (! f.existsAsFile()) { sampleError = SampleMissing; return; }
     sampleThread->submit (f);
 }
 
@@ -208,15 +214,6 @@ void GranularMistAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         setLatencySamples (MistEngine::latencyForMode (p.mode));
     }
 
-    // new sample from the loader thread
-    {
-        const juce::SpinLock::ScopedTryLockType tl (sampleLock);
-        if (tl.isLocked() && pendingSample != nullptr)
-        {
-            engine.setSample (std::move (pendingSample));
-            pendingSample.reset();
-        }
-    }
     // hand a retired sample over to the message thread (never free it here)
     if (heldRetired == nullptr) heldRetired = engine.takeRetiredSample();
     if (heldRetired != nullptr)
@@ -224,18 +221,35 @@ void GranularMistAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         const juce::SpinLock::ScopedTryLockType tl (sampleLock);
         if (tl.isLocked() && retireSlot == nullptr) retireSlot = std::move (heldRetired);
     }
-
-    if ((int) scratchIn[0].size() < n)
-        for (int c = 0; c < 2; ++c) { scratchIn[c].resize ((size_t) n); scratchOut[c].resize ((size_t) n); }
-    const int inCh = mainIn.getNumChannels();
-    for (int c = 0; c < 2; ++c)
+    // new sample from the loader thread; only taken when the retire path is empty, so the previous
+    // sample always has somewhere to go and is never released on the audio thread
+    if (heldRetired == nullptr)
     {
-        const float* src = mainIn.getReadPointer (juce::jmin (c, inCh - 1));
-        std::copy (src, src + n, scratchIn[c].begin());
+        const juce::SpinLock::ScopedTryLockType tl (sampleLock);
+        if (tl.isLocked() && pendingSample != nullptr)
+        {
+            engine.setSample (std::move (pendingSample));
+            pendingSample.reset();
+            heldRetired = engine.takeRetiredSample();
+        }
     }
-    engine.process (scratchIn[0].data(), scratchIn[1].data(), scratchOut[0].data(), scratchOut[1].data(), n, p);
-    std::copy (scratchOut[0].begin(), scratchOut[0].begin() + n, mainOut.getWritePointer (0));
-    std::copy (scratchOut[1].begin(), scratchOut[1].begin() + n, mainOut.getWritePointer (1));
+
+    // scratch is sized in prepareToPlay; a larger host block is processed in pieces (no allocation here)
+    const int cap = (int) scratchIn[0].size();
+    if (cap <= 0) { mainOut.clear(); return; }
+    const int inCh = mainIn.getNumChannels();
+    for (int off = 0; off < n; off += cap)
+    {
+        const int len = juce::jmin (cap, n - off);
+        for (int c = 0; c < 2; ++c)
+        {
+            const float* src = mainIn.getReadPointer (juce::jmin (c, inCh - 1)) + off;
+            std::copy (src, src + len, scratchIn[c].begin());
+        }
+        engine.process (scratchIn[0].data(), scratchIn[1].data(), scratchOut[0].data(), scratchOut[1].data(), len, p);
+        std::copy (scratchOut[0].begin(), scratchOut[0].begin() + len, mainOut.getWritePointer (0) + off);
+        std::copy (scratchOut[1].begin(), scratchOut[1].begin() + len, mainOut.getWritePointer (1) + off);
+    }
 }
 
 //==============================================================================

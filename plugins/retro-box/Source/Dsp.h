@@ -246,11 +246,11 @@ public:
         durAtt = 1.f - std::exp(-1.f/(0.003f*sr)); rmsA = 1.f - std::exp(-1.f/(0.010f*sr)); gAtt = 1.f - std::exp(-1.f/(0.020f*sr)); gRel = 1.f - std::exp(-1.f/(0.160f*sr));
         keyDecay = std::exp(-1.f/(0.05f*sr)); folAtt = 1.f - std::exp(-1.f/(0.005f*sr)); folRel = 1.f - std::exp(-1.f/(0.12f*sr));
         dcR = 1.f - 2.f*kPi*10.f/sr;
-        dropDecay = std::exp(-1.f/(0.12f*sr)); reset(); first = true;
+        dropDecay = std::exp(-1.f/(0.12f*sr)); lastNt = lastDt = lastDull = lastBump = -9.f; reset(); first = true;
     }
     void reset()
     {
-        for (int c = 0; c < 2; ++c) { wob[c].clear(); dryD[c].clear(); osDelay[c].clear(); os.reset(); dcX[c]=dcY[c]=0; digPh[c]=digHeld[c]=digLp[c]=0; for (auto& b : tone[c]) b.reset(); bump[c].reset(); dull[c].reset(); dropLp[c]=0; }
+        for (int c = 0; c < 2; ++c) { wob[c].clear(); dryD[c].clear(); osDelay[c].clear(); os.reset(); dcX[c]=dcY[c]=0; digPh[c]=digHeld[c]=digLp[c]=0; for (auto& b : tone[c]) b.reset(); for (auto& b : toneD[c]) b.reset(); bump[c].reset(); dull[c].reset(); dropLp[c]=0; }
         space.reset(); glueRms = 0; glueGr = 0; duckG = 1.f; keyEnv = 0; folEnv = 0; first = true;
     }
     int getLatency() const { return latency; }
@@ -324,12 +324,13 @@ private:
         c.dropRate = sDrop.v * 1.5f;
         // tone filters: noise tilt and distortion tilt
         const float nt = clampf(p.noiseTone*0.01f, -1.f, 1.f), dt = clampf(p.disTone*0.01f, -1.f, 1.f);
-        for (int ch = 0; ch < 2; ++ch) { tone[ch][0].lowShelf(400.f, -nt*9.f, sr); tone[ch][1].highShelf(2500.f, nt*9.f, sr); }
-        toneD[0].lowShelf(400.f, -dt*9.f, sr); toneD[1].highShelf(2500.f, dt*9.f, sr); distToneActive = std::fabs(dt) > 0.003f;
+        // (coefficients are only redesigned when their inputs move: saves ~10 trig/pow designs per 32 samples)
+        if (nt != lastNt) { lastNt = nt; for (int ch = 0; ch < 2; ++ch) { tone[ch][0].lowShelf(400.f, -nt*9.f, sr); tone[ch][1].highShelf(2500.f, nt*9.f, sr); } }
+        if (dt != lastDt) { lastDt = dt; for (int ch = 0; ch < 2; ++ch) { toneD[ch][0].lowShelf(400.f, -dt*9.f, sr); toneD[ch][1].highShelf(2500.f, dt*9.f, sr); } }
+        distToneActive = std::fabs(dt) > 0.003f;
         // magnetic filters
-        const float dullF = std::min(0.49f*sr, 0.46f*sr) * std::pow(2500.f/(0.46f*sr), sDull.v);
-        const float bumpDb = sBump.v * 5.f;
-        for (int ch = 0; ch < 2; ++ch) { dull[ch].lowpass(dullF, 0.65f, sr); bump[ch].peak(62.f, 0.9f, bumpDb, sr); }
+        if (sDull.v != lastDull) { lastDull = sDull.v; const float dullF = 0.46f*sr * std::pow(2500.f/(0.46f*sr), sDull.v); for (int ch = 0; ch < 2; ++ch) dull[ch].lowpass(dullF, 0.65f, sr); }
+        if (sBump.v != lastBump) { lastBump = sBump.v; for (int ch = 0; ch < 2; ++ch) bump[ch].peak(62.f, 0.9f, sBump.v * 5.f, sr); }
         if (first) { rIn.snap(sIn.v); rOut.snap(sOut.v); rMix.snap(sMix.v); rWow.snap(sWow.v); rFlut.snap(sFlut.v); rDrift.snap(sDrift.v); rDrive.snap(sDrive.v); rDisOn.snap(sDisOn.v);
                      rDigOn.snap(sDigOn.v); rNoise.snap(sNoise.v); rSpc.snap(sSpc.v); first = false; for (auto* sm : allSmooth) sm->a = sm->a0; }
         rIn.set(sIn.v, m); rOut.set(sOut.v, m); rMix.set(sMix.v, m); rWow.set(sWow.v, m); rFlut.set(sFlut.v, m); rDrift.set(sDrift.v, m); rDrive.set(sDrive.v, m);
@@ -338,7 +339,8 @@ private:
         gustV[0] = gustWalk[0].tick(0.08f + 0.5f*c.density, ctlRate); gustV[1] = gustWalk[1].tick(0.08f + 0.5f*c.density, ctlRate);
         if (dropRng.uni() < c.dropRate * (float) m / sr) { dropEnv = 1.f; dropDepth = 0.35f + 0.5f*dropRng.uni(); }
     }
-    Biquad toneD[2]; bool distToneActive = false; float driftW[2] = {}, gustV[2] = {};
+    // Per-channel distortion tilt filters (a single shared pair mixed L and R filter state).
+    Biquad toneD[2][2]; bool distToneActive = false; float lastNt = -9.f, lastDt = -9.f, lastDull = -9.f, lastBump = -9.f; float driftW[2] = {}, gustV[2] = {};
 
     float shape(float x, int type, float gain, float bias) const
     {
@@ -394,7 +396,7 @@ private:
                 if (disOn > 0.0005f) { const float ov = os.process(k, x[k], [&](float v) { return shape(v, type, gainDrive, c.bias*c.driveShape)*comp; }); x[k] = byp + disOn*(ov - byp); }
                 else x[k] = byp;
                 { const float y = x[k] - dcX[k] + dcR*dcY[k]; dcX[k] = x[k]; dcY[k] = y; x[k] = y; }
-                if (distToneActive) x[k] = toneD[1].process(toneD[0].process(x[k]));
+                if (distToneActive) x[k] = toneD[k][1].process(toneD[k][0].process(x[k]));
                 // digital
                 {
                     digPh[k] += c.ratio * (1.f + c.jitter*0.8f*digRng[k].bi());

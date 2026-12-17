@@ -45,11 +45,15 @@ void RetroBoxAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     if (getBusCount(true) > 1 && getBus(true, 1)->isEnabled())
     {
         auto sc = getBusBuffer(buffer, true, 1);
-        if (sc.getNumChannels() > 0 && (int) scL.size() >= n)
+        if (sc.getNumChannels() > 0)
         {
-            std::copy(sc.getReadPointer(0), sc.getReadPointer(0) + n, scL.begin());
-            std::copy(sc.getReadPointer(sc.getNumChannels() > 1 ? 1 : 0), sc.getReadPointer(sc.getNumChannels() > 1 ? 1 : 0) + n, scR.begin());
-            kL = scL.data(); kR = scR.data();
+            const float* s0 = sc.getReadPointer(0); const float* s1 = sc.getReadPointer(sc.getNumChannels() > 1 ? 1 : 0);
+            if ((int) scL.size() >= n)
+            {
+                std::copy(s0, s0 + n, scL.begin()); std::copy(s1, s1 + n, scR.begin());
+                kL = scL.data(); kR = scR.data();
+            }
+            else { kL = s0; kR = s1; }   // host block larger than prepared: read the key in place (no allocation)
         }
     }
     engine[0].clearPeaks();
@@ -73,7 +77,13 @@ void RetroBoxAudioProcessor::getStateInformation(juce::MemoryBlock& dest)
 void RetroBoxAudioProcessor::setStateInformation(const void* data, int size)
 {
     if (auto xml = getXmlFromBinary(data, size))
-        if (xml->hasTagName(apvts.state.getType())) apvts.replaceState(juce::ValueTree::fromXml(*xml));
+        if (xml->hasTagName(apvts.state.getType()))
+        {
+            auto state = juce::ValueTree::fromXml(*xml);
+            const auto name = state.getProperty("rbPreset", "Init").toString();
+            apvts.replaceState(state);
+            presets.setCurrentByName(name);   // restore the preset name shown in the editor
+        }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new RetroBoxAudioProcessor(); }

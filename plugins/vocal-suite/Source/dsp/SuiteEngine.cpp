@@ -46,6 +46,11 @@ struct SuiteEngine::Impl
         delay.prepare (sr);
         dryL.init (latency + 8);
         dryR.init (latency + 8);
+        // scratch for the dry copy / mono duplicate; process() works in pieces of this size, so the
+        // audio thread never allocates even if the host sends a bigger block than announced
+        dryTmpL.assign ((size_t) std::max (maxBlock, 512), 0.0f);
+        dryTmpR.assign (dryTmpL.size(), 0.0f);
+        rtmp.assign (dryTmpL.size(), 0.0f);
         for (auto* s : { &smOut, &smMix, &smDbl, &smDelay, &smPlate, &smComp, &smIn }) s->setTime (0.02f, sr);
         reset();
     }
@@ -122,9 +127,18 @@ struct SuiteEngine::Impl
 
     void process (float* L, float* R, int n)
     {
+        const int cap = (int) dryTmpL.size();
+        if (cap <= 0) return;   // not prepared
+        for (int off = 0; off < n; off += cap)
+            processChunk (L + off, R != nullptr ? R + off : nullptr, std::min (cap, n - off));
+    }
+
+    void processChunk (float* L, float* R, int n)
+    {
         if (n <= 0) return;
         const bool stereo = R != nullptr;
-        if ((int) dryTmpL.size() < n) { dryTmpL.resize ((size_t) n); dryTmpR.resize ((size_t) n); rtmp.resize ((size_t) n); }
+        // gain targets once per block (the smoothers interpolate per sample)
+        const float inTarget = dbToLin (p.inputDb), compTarget = dbToLin (p.compGainDb), outTarget = dbToLin (p.outputDb);
 
         // raw input for the dry path (delayed by the pitch engine's latency further down)
         std::memcpy (dryTmpL.data(), L, sizeof (float) * (size_t) n);
@@ -133,7 +147,7 @@ struct SuiteEngine::Impl
         // input trim
         for (int i = 0; i < n; ++i)
         {
-            const float g = smIn.process (dbToLin (p.inputDb));
+            const float g = smIn.process (inTarget);
             L[i] *= g;
             if (stereo) R[i] *= g;
         }
@@ -155,7 +169,7 @@ struct SuiteEngine::Impl
             }
             // opto compressor with a linked detector
             const float gcomp = comp.process (std::max (std::abs (l), std::abs (r)));
-            const float mk = smComp.process (dbToLin (p.compGainDb));
+            const float mk = smComp.process (compTarget);
             l *= gcomp * mk; r *= gcomp * mk;
             compGrMax = std::max (compGrMax, comp.getReductionDb());
 
@@ -181,7 +195,7 @@ struct SuiteEngine::Impl
             plate.process (mid, mid, wl, wr);
             l += pm * 1.6f * wl; r += pm * 1.6f * wr;
 
-            const float og = smOut.process (dbToLin (p.outputDb));
+            const float og = smOut.process (outTarget);
             const float mx = smMix.process (p.mix);
             dryL.push (dryTmpL[(size_t) i]); dryR.push (dryTmpR[(size_t) i]);
             const float dl0 = dryL.readInt (latency), dr0 = dryR.readInt (latency);

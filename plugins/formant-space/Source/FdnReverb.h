@@ -18,8 +18,15 @@ public:
         for (int i = 0; i < 4; ++i) { apLen[i] = (int) (ap[i] * sr / 44100.0); apBuf[i].assign ((size_t) apLen[i], 0.f); apPos[i] = 0; }
         lfoPhase = 0;
         setParams (0.5f, 2.5f, 0.4f, 20.f);
+        snapLengths();
     }
-    void reset() { prepare (sr); }
+    // Clears the tails without touching allocations (safe on the audio thread).
+    void reset()
+    {
+        for (int i = 0; i < N; ++i) { std::fill (line[i].begin(), line[i].end(), 0.f); lp[i] = 0.f; }
+        std::fill (pre.begin(), pre.end(), 0.f);
+        for (int i = 0; i < 4; ++i) std::fill (apBuf[i].begin(), apBuf[i].end(), 0.f);
+    }
 
     void setParams (float size, float rt60, float damping, float predelayMs)
     {
@@ -39,7 +46,8 @@ public:
     {
         // predelay (mono sum)
         pre[(size_t) preW] = 0.5f * (inL + inR);
-        float rp = (float) preW - preSamp; if (rp < 0) rp += (float) pre.size();
+        preSm += (preSamp - preSm) * 0.0005f; // glide instead of jumping (no clicks when automating)
+        float rp = (float) preW - preSm; if (rp < 0) rp += (float) pre.size();
         int i0 = (int) rp; float f = rp - (float) i0; int i1 = (i0 + 1) % (int) pre.size();
         float x = pre[(size_t) i0] * (1.f - f) + pre[(size_t) i1] * f;
         preW = (preW + 1) % (int) pre.size();
@@ -86,8 +94,8 @@ private:
     std::array<std::vector<float>, N> line;
     std::array<float, N> lp {}, gain {}, tgtLen {}, smLen {};
     std::array<int, N> wr {};
-    std::vector<float> pre; int preW = 0; float preSamp = 0, dampCoef = 0.5f, lfoPhase = 0;
+    std::vector<float> pre; int preW = 0; float preSamp = 0, preSm = 0, dampCoef = 0.5f, lfoPhase = 0;
     std::array<std::vector<float>, 4> apBuf; int apLen[4] {}, apPos[4] {};
 public:
-    void snapLengths() { smLen = tgtLen; }
+    void snapLengths() { smLen = tgtLen; preSm = preSamp; }
 };

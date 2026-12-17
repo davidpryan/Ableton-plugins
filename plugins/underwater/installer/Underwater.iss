@@ -3,7 +3,9 @@
 #define MyAppName "Underwater"
 #define MyAppVersion "1.1.0"
 #define MyAppPublisher "Underwater"
-#define VstSource "..\build\Underwater_artefacts\Release\VST3\Underwater.vst3"
+#ifndef VstSource
+  #define VstSource "..\build\Underwater_artefacts\Release\VST3\Underwater.vst3"
+#endif
 
 [Setup]
 AppId={{2D9A41B7-6C3E-4F18-A5D2-7B90E3C14F58}

@@ -79,6 +79,8 @@ private:
     Knob *kMaster = nullptr, *kKeep = nullptr, *kInGain = nullptr, *kInAmt = nullptr, *kInRate = nullptr, *kGVol = nullptr;
     Combo *cBars = nullptr, *cQuant = nullptr, *cAfter = nullptr, *cMode = nullptr, *cInFx = nullptr, *cGuide = nullptr, *cPattern = nullptr;
     tideui::TriggerButton *undoB = nullptr, *redoB = nullptr, *stopAllB = nullptr, *playAllB = nullptr, *clearAllB = nullptr;
+    juce::Label savedNote;
+    juce::TooltipWindow tooltipWindow { this };
     juce::StringArray userPresets;
     float outShown = 0.f;
     juce::Rectangle<int> loopBox, inputBox, guideBox, masterBox, meterBox, clockBox;

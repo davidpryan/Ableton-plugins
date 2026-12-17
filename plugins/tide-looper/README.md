@@ -33,7 +33,8 @@ C1-E1 (36-40) Rec/Dub tracks 1-5, C2-E2 (48-52) Stop, C3-E3 (60-64) Clear, F1 Un
 
 Notes: loops are stored per track at the tempo they were recorded; if you change Live's tempo afterwards the loops stay in time and
 change pitch like varispeed. Maximum loop length is 20 seconds, so 8 bars needs a tempo of 96 BPM or faster (slower tempos
-automatically use half the length). Presets: 21 factory presets plus user presets saved to `Documents\Tide Looper\Presets`.
+automatically use half the length). Recorded loops are saved with the Live set (as 16-bit audio, up to 24 MB in total;
+the UI says if one had to be left out) and come back stopped - tracks that were playing start again when Live's transport starts. Presets: 21 factory presets plus user presets saved to `Documents\Tide Looper\Presets`.
 
 ## Build
 ```

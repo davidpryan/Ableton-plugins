@@ -6,11 +6,11 @@
 #include "Params.h"
 #include "Presets.h"
 
-class DreamPolyProcessor : public juce::AudioProcessor
+class DreamPolyProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     DreamPolyProcessor();
-    ~DreamPolyProcessor() override = default;
+    ~DreamPolyProcessor() override { stopTimer(); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -62,11 +62,17 @@ public:
 
 private:
     void applyProgram (int index);
+    // Message-thread side of MIDI learn and host program changes: the audio thread only writes
+    // atomics, this timer turns them into parameter changes (setValueNotifyingHost must not run
+    // on the audio thread - it calls listeners synchronously and fights host automation).
+    void timerCallback() override;
 
     dream::Engine engine;
     dp::Raw raw;
     int currentProgram = 0;
     std::atomic<int> pendingProgram { -1 };
+    std::unique_ptr<std::atomic<float>[]> ccPending;   // per parameter: latest CC value 0..1, or -1
+    int numParams = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DreamPolyProcessor)
 };

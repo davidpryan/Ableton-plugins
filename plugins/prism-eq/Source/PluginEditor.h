@@ -18,6 +18,7 @@ private:
     void showPresetMenu();
     void showAnalyzerMenu();
     void stepPreset (int dir);
+    void rememberPreset();
 
     PrismEqProcessor& proc;
     ui::LookAndFeel laf;

@@ -5,6 +5,7 @@ on:
     paths: ['plugins/retro-box/**', '.github/workflows/retro-box.yml']
   pull_request:
     paths: ['plugins/retro-box/**', '.github/workflows/retro-box.yml']
+  workflow_dispatch:
 
 jobs:
   windows:
@@ -30,3 +31,14 @@ jobs:
         with:
           name: RetroBox-VST3-windows
           path: plugins/retro-box/build/RetroBox_artefacts/Release/VST3/
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\RetroBox.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RetroBox-installer
+          path: plugins/retro-box/installer/Output/*.exe
+          if-no-files-found: error

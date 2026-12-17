@@ -26,7 +26,7 @@ juce_add_plugin(VALead
     COMPANY_NAME "OlAudio"
     PLUGIN_MANUFACTURER_CODE Olau
     PLUGIN_CODE Vald
-    FORMATS VST3 Standalone
+    FORMATS AU VST3 Standalone
     PRODUCT_NAME "VA Lead"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE

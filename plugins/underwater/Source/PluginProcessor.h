@@ -57,7 +57,7 @@ private:
     float lfoPhase = 0.f;
     juce::SmoothedValue<float> sDepth, sMix, sOut, sWidth, sTone, sRes, sWobble, sTurb, sSmear;
     double sr = 44100;
-    int bufSize = 4096;
+    int bufSize = 4096, latency = 617;
     std::atomic<float>*pDepth, *pCurrent, *pTurb, *pWobble, *pRes, *pTone, *pWidth, *pMix, *pSmear, *pOut, *pMode, *pSpeed, *pSpace, *pDecay, *pGrit;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (UnderwaterProcessor)

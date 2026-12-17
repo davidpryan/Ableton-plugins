@@ -64,7 +64,8 @@ void UnderwaterProcessor::prepareToPlay (double rate, int)
     }
     reverb.prepare (rate);
     lfoPhase = 0.f;
-    setLatencySamples ((int) std::round (kCentreMs * 0.001 * rate));
+    latency = (int) std::round (kCentreMs * 0.001 * rate);
+    setLatencySamples (latency);
     auto init = [rate] (juce::SmoothedValue<float>& s, float v, double t) { s.reset (rate, t); s.setCurrentAndTargetValue (v); };
     init (sDepth, *pDepth, 0.05); init (sMix, *pMix, 0.05); init (sOut, juce::Decibels::decibelsToGain ((float) *pOut), 0.03);
     init (sWidth, *pWidth, 0.05); init (sTone, *pTone, 0.05); init (sRes, *pRes, 0.05);
@@ -93,7 +94,9 @@ void UnderwaterProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Mid
         reverb.setParams (fog ? 0.85f : 0.6f, rt, dampHz, fog ? 0.035f : 0.02f);
     }
     const float rate = *pCurrent;
-    const float centre = kCentreMs * 0.001f * (float) sr;
+    // Integer centre delay == reported latency, so the dry path is an exact delay (Mix 0 nulls).
+    const float centre = (float) latency;
+    const float maxD = (float) (bufSize - 4);
     const float twoPi = juce::MathConstants<float>::twoPi;
     const float fmax = juce::jmin (18000.f, (float) sr * 0.45f);
 
@@ -112,7 +115,7 @@ void UnderwaterProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Mid
         const float q = 0.6f + res * res * 9.f;                         // 0.6 .. 9.6
         const float resComp = 1.f / (1.f + 0.35f * (q - 0.6f));         // keep level sane when resonant
         // depth macro: lowers the cutoff and deepens modulation
-        const float baseFc = tone * std::pow (2.f, -2.5f * depth);
+        const float baseFc = tone * std::exp2 (-2.5f * depth);
         const float modOct = 0.4f + 2.6f * depth;                       // octaves of cutoff motion at turb=1
 
         float in[2] = { d0[i], ch > 1 ? d1[i] : d0[i] }, wet[2], dry[2], raw[2] = { in[0], in[1] };
@@ -130,21 +133,23 @@ void UnderwaterProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Mid
             const float rw = cutDrift[c].tick (rate * 1.3f, sr);
             const float pw = pitchDrift[c].tick (rate * 1.7f, sr);
 
-            // pitch wobble: modulated delay, depth capped so detune stays musical (<= ~35 cents)
+            // pitch wobble: modulated delay, depth capped so detune stays musical (<= ~35 cents).
+            // Cap at 10 ms: the second tap swings 1.3x, which must stay inside the 14 ms centre
+            // (a 12 ms cap let it read "negative" delay = wrapped, 50 ms-old audio = glitches).
             const float f = juce::jmax (rate, 0.05f);
-            const float amp = juce::jmin (0.012f, wob * (0.4f + 0.6f * depth) * 0.02f / (twoPi * f)) * (float) sr;
+            const float amp = juce::jmin (0.010f, wob * (0.4f + 0.6f * depth) * 0.02f / (twoPi * f)) * (float) sr;
             const float m1 = 0.55f * sine + 0.45f * pw * (0.4f + 0.6f * turb);
             const float m2 = 0.55f * std::sin (twoPi * (ph + 0.33f)) - 0.45f * pw * (0.4f + 0.6f * turb);
             line[c].push (in[c]);
-            const float t1 = line[c].read (centre + amp * m1);
-            const float t2 = line[c].read (centre + amp * m2 * 1.3f);
+            const float t1 = line[c].read (juce::jlimit (2.f, maxD, centre + amp * m1));
+            const float t2 = line[c].read (juce::jlimit (2.f, maxD, centre + amp * m2 * 1.3f));
             if (mode == 0) dry[c] = line[c].read (centre);
             else { line2[c].push (raw[c]); dry[c] = line2[c].read (centre); }
             const float sm = (1.f - 0.5f * smear) * t1 + 0.5f * smear * t2;
 
             // slow random-walk low-pass
             const float mod = (0.5f * sine * 0.5f + rw * turb * 1.0f + 0.35f * sine * (1.f - turb)) * modOct;
-            const float fc = juce::jlimit (60.f, fmax, baseFc * std::pow (2.f, mod));
+            const float fc = juce::jlimit (60.f, fmax, baseFc * std::exp2 (mod));
             float y; filt[c].process (sm, fc, q, sr, y);
             wet[c] = y * resComp * (1.f + 0.25f * depth);
             if (c == 0) { lastFc = fc; lastWob = m1; }
@@ -236,6 +241,7 @@ void UnderwaterProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto s = apvts.copyState();
     s.setProperty ("presetName", currentPresetName, nullptr);
+    s.setProperty ("presetIndex", currentPreset, nullptr);
     if (auto xml = s.createXml()) copyXmlToBinary (*xml, dest);
 }
 void UnderwaterProcessor::setStateInformation (const void* data, int size)
@@ -245,6 +251,7 @@ void UnderwaterProcessor::setStateInformation (const void* data, int size)
         {
             auto s = juce::ValueTree::fromXml (*xml);
             currentPresetName = s.getProperty ("presetName", "Init").toString();
+            currentPreset = juce::jlimit (0, getNumPrograms() - 1, (int) s.getProperty ("presetIndex", 0));
             apvts.replaceState (s);
         }
 }

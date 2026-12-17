@@ -26,10 +26,14 @@ public:
         inBuf.assign (kFFT, 0.f); outBuf.assign (kFFT * 2, 0.f);
         pos = 0; outRead = 0;
         work.assign (kFFT * 2, 0.f); scratch.assign (kFFT * 2, 0.f); cep.assign (kFFT * 2, 0.f); env.assign (kBins, 1.f);
+        tmpSpec.assign (kFFT * 2, 0.f); // preallocated: frame() must not allocate on the audio thread
     }
 
-    void setShiftSemitones (float st) { ratio = std::pow (2.0f, st / 12.0f); }
-    void setLifter (int q) { lifter = juce::jlimit (8, 120, q); }
+    // Cheap to call per sample: the ratio (std::pow) is only computed once per STFT frame.
+    void setShiftSemitones (float st) { semis = st; }
+    // Cepstral lifter length in quefrency bins; scale with sample rate so the envelope
+    // resolution in Hz stays the same (40 bins @ 44.1 kHz).
+    void setLifter (int q) { lifter = juce::jlimit (8, 256, q); }
 
     float process (float x)
     {
@@ -70,11 +74,14 @@ private:
         for (int k = 0; k < kBins; ++k) env[(size_t) k] = std::exp (cep[(size_t) (2 * k)]);
 
         // warp envelope: Y(k) = X(k)/E(k) * E(k/ratio)
-        std::vector<float>& tmp = tmpSpec; tmp.assign ((size_t) kFFT * 2, 0.f);
+        const float ratio = std::pow (2.0f, semis / 12.0f);
+        std::vector<float>& tmp = tmpSpec; std::fill (tmp.begin(), tmp.end(), 0.f);
         for (int k = 0; k < kBins; ++k)
         {
             float src = (float) k / ratio;
-            float e2 = 1e-7f;
+            // Shifting down reads the envelope beyond Nyquist: hold the last bin instead of
+            // returning ~0 gain (which would wipe out the top of the spectrum).
+            float e2 = env[(size_t) (kBins - 1)];
             if (src < (float) (kBins - 1))
             {
                 int i0 = (int) src; float f = src - (float) i0;
@@ -101,7 +108,6 @@ private:
     // JUCE's fallback FFT does not support in-place transforms, so go through a scratch buffer.
     void run (std::vector<float>& d, bool inverse)
     {
-        scratch.resize (d.size());
         fft.perform (reinterpret_cast<const juce::dsp::Complex<float>*> (d.data()), reinterpret_cast<juce::dsp::Complex<float>*> (scratch.data()), inverse);
         std::copy (scratch.begin(), scratch.begin() + (long) (2 * kFFT), d.begin());
     }
@@ -109,5 +115,5 @@ private:
     juce::dsp::FFT fft;
     std::vector<float> window, inBuf, outBuf, work, cep, env, tmpSpec;
     int pos = 0, outRead = 0, lifter = 40;
-    float ratio = 1.f, norm = 1.f;
+    float semis = 0.f, norm = 1.f;
 };

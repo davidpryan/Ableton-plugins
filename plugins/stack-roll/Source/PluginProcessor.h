@@ -65,6 +65,8 @@ private:
     stackroll::Pattern pattern;
     stackroll::SeqEngine engine;
     std::vector<stackroll::MidiEv> events;
+    std::atomic<float> *pTracks = nullptr, *pPreview = nullptr, *pBpm = nullptr;
+    std::array<std::atomic<float>*, stackroll::kMaxTracks> pSolo {}, pMute {};
     std::array<std::atomic<int>, stackroll::kMaxTracks> laneBase;
 
     std::atomic<int> pendingAudition { -1 };

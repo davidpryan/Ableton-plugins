@@ -3,7 +3,9 @@
 #define MyAppName "Limiter and Meters"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "Limiter and Meters"
-#define VstSource "..\build\LimiterMeters_artefacts\Release\VST3\Limiter and Meters.vst3"
+#ifndef VstSource
+  #define VstSource "..\build\LimiterMeters_artefacts\Release\VST3\Limiter and Meters.vst3"
+#endif
 
 [Setup]
 AppId={{8C3F5A12-4B7D-4E90-9A61-2D8E7F0B5C34}

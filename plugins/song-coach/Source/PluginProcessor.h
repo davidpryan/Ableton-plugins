@@ -89,6 +89,8 @@ public:
 
 private:
     struct Ev { int sample; int part; int note; int vel; bool on; };
+    struct Direct { int sample, note, vel; bool on; };
+    static constexpr size_t kMaxEvs = 8192, kMaxDirect = 1024;
     void timerCallback() override;
     void rebuildIfNeeded(bool force);
     uint64_t paramHash() const;
@@ -113,7 +115,10 @@ private:
     bool wasPlaying = false;
     double expectedPpq = 0.0, internalBeat = 0.0;
     std::array<std::array<int, 128>, 4> active {};
-    std::vector<Ev> evs;
+    std::vector<Ev> evs, directEvs, allEvs;          // preallocated: never grow on the audio thread
+    std::vector<Direct> direct;
+    std::vector<std::atomic<float>*> hashRaw;       // parameters that change the rendered song
+    bool prevToMidi = true;
     juce::MidiBuffer outMidi;
     std::array<std::vector<int>, 128> performNotes;
     bool prevPerform = false;

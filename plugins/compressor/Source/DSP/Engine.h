@@ -75,6 +75,9 @@ private:
     float ckScratch[2][kMaxBlock] {};
     float cDrive = 1, cCeil = 1, cKnee = 0.5f; int cShape = 1;
     float ckMaxIn = 0, ckMaxOut = 0;
+    // smoothed (per chunk ramps / one-pole) values so automation does not zipper
+    float compMixS = 1, trOutPrev = 1, ckMixPrev = 1, ckInvPrev = 1, ckCeilPrev = 1;
+    bool smPrimed = false;   // first chunk after reset jumps straight to the targets
     // derived
     int laSamples = 0;
 };

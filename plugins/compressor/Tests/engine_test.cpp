@@ -433,6 +433,34 @@ static void testBlockSizeIndependence()
     CHECK (m1 < 1e-4f && m2 < 1e-4f && m3 < 1e-4f, "block size independence: %g %g %g", m1, m2, m3);
 }
 
+// Automating comp mix / clip mix / clip drive / transient output in steps must not produce sample jumps (zipper).
+static void testAutomationSmoothing()
+{
+    auto maxStep = [] (int which)
+    {
+        Params p; p[cpEnable] = 1; p[cpThresh] = -40; p[cpRatio] = 20; p[ckEnable] = 1; p[trEnable] = 1;
+        std::unique_ptr<Engine> e (make (p));
+        auto L = sine (100, 0.5, 48000), R = L;
+        float prev = 0, mx = 0;
+        for (int pos = 0, blk = 0; pos < (int) L.size(); pos += 64, ++blk)
+        {
+            const bool hi = (blk / 40) % 2 == 1;
+            if (which == 0) p[cpMix] = hi ? 0.f : 100.f;
+            if (which == 1) { p[ckDrive] = hi ? 24.f : 0.f; p[ckMix] = hi ? 100.f : 0.f; }
+            if (which == 2) p[trOut] = hi ? 12.f : -12.f;
+            e->setParams (p.v);
+            e->process (L.data() + pos, R.data() + pos, 64, nullptr, nullptr);
+            for (int i = pos; i < pos + 64; ++i) { if (pos > 4800) mx = std::max (mx, std::fabs (L[(size_t) i] - prev)); prev = L[(size_t) i]; }
+        }
+        return mx;
+    };
+    for (int w = 0; w < 3; ++w)
+    {
+        const float st = maxStep (w);
+        CHECK (st < 0.05f, "automation %d produces a %.3f sample jump (zipper)", w, st);
+    }
+}
+
 static void testFuzz()
 {
     std::mt19937 rng (7);
@@ -462,7 +490,7 @@ static void testFuzz()
 int main()
 {
     testParams(); testStaticCurve(); testTiming(); testLookaheadLatency(); testStyles(); testExternalSidechain();
-    testMultiband(); testTransient(); testClipper(); testGlobal(); testBlockSizeIndependence(); testFuzz();
+    testMultiband(); testTransient(); testClipper(); testGlobal(); testBlockSizeIndependence(); testAutomationSmoothing(); testFuzz();
     std::printf ("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

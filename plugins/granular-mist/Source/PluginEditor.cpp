@@ -361,7 +361,10 @@ void GranularMistAudioProcessorEditor::timerCallback()
 
     if (loadBtn != nullptr)
     {
+        const int err = proc.getSampleError();
         const auto txt = proc.isSampleLoading() ? juce::String ("Loading...")
+                       : err == GranularMistAudioProcessor::SampleMissing    ? "Missing: " + proc.getSampleName()
+                       : err == GranularMistAudioProcessor::SampleUnreadable ? "Unreadable: " + proc.getSampleName()
                        : proc.getEngine().hasSample() ? proc.getSampleName() : juce::String ("Load Sample");
         if (loadBtn->getButtonText() != txt) loadBtn->setButtonText (txt);
     }

@@ -21,6 +21,7 @@ struct MidiEv
 class SeqEngine
 {
 public:
+    SeqEngine() { scratch.reserve (2048); }
     void reset() { held.reset(); haveExpected = false; }
 
     // audibleMask: bit t set = track t plays.
@@ -39,7 +40,7 @@ public:
         const double blockPpq = numSamples / samplesPerPpq;
         const double b = a + blockPpq;
 
-        if (haveExpected && std::abs (a - expectedPpq) > 1.0e-3)
+        if (haveExpected && std::abs (a - expectedPpq) > 0.02)
             flushAll (out);                       // transport jumped
         expectedPpq = b;
         haveExpected = true;
@@ -55,7 +56,8 @@ public:
         const long k1 = (long) std::floor (b / loopLen);
         const int loopTicks = p.lengthTicks();
 
-        std::vector<MidiEv> ev;
+        std::vector<MidiEv>& ev = scratch;
+        ev.clear();
         for (long k = k0; k <= k1; ++k)
         {
             const double base = (double) k * loopLen;
@@ -71,8 +73,13 @@ public:
         }
         // Offs sort before ons at the same offset; held-state is applied in that order so that an
         // off is only sent for a note that is actually sounding.
-        std::stable_sort (ev.begin(), ev.end(), [] (const MidiEv& x, const MidiEv& y)
-                          { return x.sampleOffset != y.sampleOffset ? x.sampleOffset < y.sampleOffset : (!x.on && y.on); });
+        for (size_t i = 1; i < ev.size(); ++i)     // stable insertion sort: no heap buffer on the audio thread
+        {
+            const MidiEv x = ev[i]; size_t j = i;
+            while (j > 0 && (ev[j - 1].sampleOffset != x.sampleOffset ? ev[j - 1].sampleOffset > x.sampleOffset : (! x.on && ev[j - 1].on)))
+            { ev[j] = ev[j - 1]; --j; }
+            ev[j] = x;
+        }
         for (const auto& m : ev)
         {
             const size_t idx = (size_t) ((m.channel - 1) * 128 + m.note);
@@ -95,6 +102,7 @@ private:
         return std::clamp ((int) ((ppq - a) * spp), 0, std::max (0, numSamples - 1));
     }
     std::bitset<kMaxTracks * 128> held;
+    std::vector<MidiEv> scratch;
     double expectedPpq = 0.0;
     bool haveExpected = false;
 };

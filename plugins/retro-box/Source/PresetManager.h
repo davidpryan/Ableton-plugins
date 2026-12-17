@@ -22,6 +22,7 @@ public:
     void deleteUser(int index);
     void refreshUser();
     void initialise();                                        // reset every parameter to default
+    void setCurrentByName(const juce::String& name);          // after state restore (no parameter changes)
 
     // A/B compare: two full state slots, active one is live.
     bool isB() const { return slotB; }

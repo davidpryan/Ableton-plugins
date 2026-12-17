@@ -48,20 +48,29 @@ public:
             for (int i = 0; i < 4; ++i) { comb[c][i].assign ((size_t) (combT[i] * k) + (size_t) c * 23, 0.f); combIdx[c][i] = 0; combLp[c][i] = 0.f; }
             for (int i = 0; i < 2; ++i) { ap[c][i].assign ((size_t) (apT[i] * k) + (size_t) c * 11, 0.f); apIdx[c][i] = 0; }
         }
+        xfStep = (float) (1.0 / (0.01 * sr));
         resetState();
     }
 
     // call once per block
     void set (int t, float amt, float rt, double bpmNow)
     {
-        if (t != type) { type = t; resetState(); }
+        pendingType = t;   // the switch itself happens in process(), after a short fade-out
         targetAmt = amt; rate = rt; bpm = bpmNow;
         if (smoothAmt < 0.f) smoothAmt = amt;
     }
 
     inline void process (float& l, float& r, double beat)
     {
+        // changing the effect type: fade the old one out (10 ms), clear its state, fade the new one in
+        if (pendingType != type)
+        {
+            xf -= xfStep;
+            if (xf <= 0.f || type == FxOff) { xf = 0.f; type = pendingType; resetState(); }
+        }
+        else if (xf < 1.f) xf = std::min (1.f, xf + xfStep);
         if (type == FxOff) { return; }
+        const float dryL = l, dryR = r;
         smoothAmt += (targetAmt - smoothAmt) * 0.002f;
         const float a = smoothAmt;
         switch (type)
@@ -86,11 +95,14 @@ public:
         }
         if (! std::isfinite (l)) l = 0.f;
         if (! std::isfinite (r)) r = 0.f;
+        if (xf < 1.f) { l = dryL + (l - dryL) * xf; r = dryR + (r - dryR) * xf; }
     }
 
 private:
     double sr = 44100.0, bpm = 120.0;
-    int type = 0, delayLen = 0, wr = 0;
+    int type = 0, pendingType = 0, delayLen = 0, wr = 0;
+    float xf = 1.f, xfStep = 0.002f;
+    float cA = -1.f, cRate = -1.f, cG = 0.f, cK = 0.f, cQ = 1.f, cRatio = 1.f, cHz = 0.f, cVg[3] = {}; // coefficient cache
     float targetAmt = 0.5f, smoothAmt = -1.f, rate = 0.5f;
     Svf sv[2];
     float crushHold[2] = {}, crushCnt = 0.f;
@@ -118,15 +130,19 @@ private:
             for (int i = 0; i < 4; ++i) { std::fill (comb[c][i].begin(), comb[c][i].end(), 0.f); combLp[c][i] = 0.f; }
             for (int i = 0; i < 2; ++i) std::fill (ap[c][i].begin(), ap[c][i].end(), 0.f);
         }
+        cA = cRate = -1.f;
         wr = 0; crushCnt = 0.f; lfoPh = 0.f; pitchPh = 0.f; rollHold = false; rollLastSlice = -1.0; rollWrite = 0; rollRead = 0;
     }
 
     // amount sweeps the cutoff, rate = resonance
     void filt (float& l, float& r, float a, bool lowpass)
     {
-        const float fc = lowpass ? 18000.f * std::pow (0.012f, a) : 20.f * std::pow (400.f, a);
-        const float g = std::tan (kPi * std::min (0.45f, fc / (float) sr));
-        const float k = 2.f - 1.9f * rate;
+        if (a != cA || rate != cRate)
+        {
+            const float fc = lowpass ? 18000.f * std::pow (0.012f, a) : 20.f * std::pow (400.f, a);
+            cG = std::tan (kPi * std::min (0.45f, fc / (float) sr)); cK = 2.f - 1.9f * rate; cA = a; cRate = rate;
+        }
+        const float g = cG, k = cK;
         float lp, bp, hp, lp2, bp2, hp2;
         sv[0].run (l, g, k, lp, bp, hp); sv[1].run (r, g, k, lp2, bp2, hp2);
         l = lowpass ? lp : hp; r = lowpass ? lp2 : hp2;
@@ -135,8 +151,8 @@ private:
     // amount = crush depth, rate = sample-rate reduction
     void lofi (float& l, float& r, float a)
     {
-        const int bits = std::max (3, (int) std::lround (16.f - 12.f * a));
-        const float q = std::pow (2.f, (float) bits - 1.f);
+        if (a != cA) { cQ = std::pow (2.f, (float) std::max (3, (int) std::lround (16.f - 12.f * a)) - 1.f); cA = a; }
+        const float q = cQ;
         const float hold = 1.f + rate * rate * 30.f * (0.3f + a);
         crushCnt += 1.f;
         if (crushCnt >= hold) { crushCnt -= hold; crushHold[0] = l; crushHold[1] = r; }
@@ -204,10 +220,14 @@ private:
         static const float F[5][3] = { { 800, 1150, 2900 }, { 400, 1600, 2700 }, { 350, 1700, 2700 }, { 450, 800, 2830 }, { 325, 700, 2530 } };
         const float p = rate * 3.999f; const int i = (int) p; const float f = p - (float) i;
         float in[2] = { l, r }, out[2] = { 0.f, 0.f };
+        if (rate != cRate)
+        {
+            for (int b = 0; b < 3; ++b) cVg[b] = std::tan (kPi * (F[i][b] + (F[i + 1][b] - F[i][b]) * f) / (float) sr);
+            cRate = rate;
+        }
         for (int b = 0; b < 3; ++b)
         {
-            const float fc = F[i][b] + (F[i + 1][b] - F[i][b]) * f;
-            const float g = std::tan (kPi * fc / (float) sr);
+            const float g = cVg[b];
             for (int c = 0; c < 2; ++c)
             {
                 float lp, bp, hp; vf[c][b].run (in[c], g, 0.12f * 2.f, lp, bp, hp);
@@ -250,9 +270,12 @@ private:
     // band-pass sweep: amount = centre frequency, rate = resonance
     void bandpass (float& l, float& r, float a)
     {
-        const float fc = 150.f * std::pow (40.f, a);
-        const float g = std::tan (kPi * std::min (0.45f, fc / (float) sr));
-        const float k = 2.f - 1.85f * rate;
+        if (a != cA || rate != cRate)
+        {
+            const float fc = 150.f * std::pow (40.f, a);
+            cG = std::tan (kPi * std::min (0.45f, fc / (float) sr)); cK = 2.f - 1.85f * rate; cA = a; cRate = rate;
+        }
+        const float g = cG, k = cK;
         float lp, bp, hp, lp2, bp2, hp2;
         sv[0].run (l, g, k, lp, bp, hp); sv[1].run (r, g, k, lp2, bp2, hp2);
         l = bp * k; r = bp2 * k;
@@ -302,7 +325,8 @@ private:
     // ring modulator: rate = carrier 30 Hz..2 kHz, amount = mix
     void ringmod (float& l, float& r, float a)
     {
-        const float hz = 30.f * std::pow (66.f, rate);
+        if (rate != cRate) { cHz = 30.f * std::pow (66.f, rate); cRate = rate; }
+        const float hz = cHz;
         lfoPh += hz / (float) sr; if (lfoPh >= 1.f) lfoPh -= 1.f;
         const float m = std::sin (2.f * kPi * lfoPh);
         l += (l * m - l) * a; r += (r * m - r) * a;
@@ -323,7 +347,8 @@ private:
     void pitch (float& l, float& r, float a)
     {
         const float semis = (rate - 0.5f) * 24.f;
-        const float ratio = std::pow (2.f, semis / 12.f);
+        if (rate != cRate) { cRatio = std::pow (2.f, semis / 12.f); cRate = rate; }
+        const float ratio = cRatio;
         const float win = 0.06f * (float) sr;
         pitchPh += (1.f - ratio) / win; pitchPh -= std::floor (pitchPh);
         float in[2] = { l, r }, out[2];

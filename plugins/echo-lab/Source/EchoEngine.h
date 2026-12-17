@@ -392,6 +392,7 @@ public:
         prevThrowHeld = p.throwHeld;
         const float verbAmt = spaceMode ? std::min (1.f, std::max (0.f, p.spaceVerb)) : 0.f;
         const float modMs = 0.001f * (float) sr;
+        float ratioT = std::pow (2.f, randOffset / 12.f) * baseRatio;   // only changes when randOffset rolls
         const int period = std::max ((int) (0.05 * sr), (int) std::min (baseD, 2.0 * sr));
 
         for (int i = 0; i < n; ++i)
@@ -441,6 +442,9 @@ public:
             const float white = (float) (noiseState >> 8) * (1.f / 8388608.f) - 1.f;
             noiseLp += 0.0015f * (white - noiseLp);
             float modS[2];
+            // tape wow/flutter are shared by both channels: compute the sines once per sample
+            const float tapeWow = p.style == Tape ? p.age * (1.6f * (float) std::sin (2.0 * kPi * wowPhase)
+                                                   + 0.18f * (float) std::sin (2.0 * kPi * flutPhase) + 6.f * noiseLp) : 0.f;
             for (int c = 0; c < 2; ++c)
             {
                 const double ph = lfoPhase + (c == 1 ? 0.25 * p.width : 0.0);
@@ -449,8 +453,7 @@ public:
                 float ms = 0.f;
                 switch (p.style)
                 {
-                    case Tape:   ms = p.modDepth * 2.f * sine + p.age * (1.6f * (float) std::sin (2.0 * kPi * wowPhase)
-                                      + 0.18f * (float) std::sin (2.0 * kPi * flutPhase) + 6.f * noiseLp); break;
+                    case Tape:   ms = p.modDepth * 2.f * sine + tapeWow; break;
                     case BBD:    ms = p.modDepth * 4.f * tri; break;
                     case Analog: ms = p.modDepth * 3.f * sine; break;
                     default:     ms = p.modDepth * 2.f * sine; break;
@@ -467,8 +470,8 @@ public:
                 for (int c = 0; c < 2; ++c)
                     if (! stut[c].on && p.glitch > 0.01f && rnd01() < p.glitch * 0.8f) startStutter (c, dSm);
                 if (stut[0].on) stut[1] = stut[0];
+                ratioT = std::pow (2.f, randOffset / 12.f) * baseRatio;
             }
-            const float ratioT = std::pow (2.f, randOffset / 12.f) * baseRatio;
             ratioSm += aPitch * (ratioT - ratioSm);
 
             // --- per channel
@@ -504,6 +507,9 @@ public:
                 // loop processing: filters, colour, then the pitch stage
                 const float nz = noiseWhite();
                 float y = loopC[c].run (accFb, p, nz);
+                // Freeze holds the echoes: crossfade the loop filters/colour out (they would otherwise
+                // thin and darken the frozen loop on every pass until it disappears).
+                y += (1.f - sendSm) * (accFb - y);
                 const float shifted = shifter[c].process (y, ratioSm);
                 y += pitchAmt * (shifted - y);
                 if (shiftAmt > 0.0005f) y += shiftAmt * (fshift[c].process (y, p.shiftHz, sr) - y);

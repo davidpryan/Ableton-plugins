@@ -163,10 +163,14 @@ public:
         if (mode == mist::Cloud && sampleMode)
         {
             const bool loaded = proc.getEngine().hasSample();
-            g.setColour (loaded ? col::text : col::warn);
+            const int err = proc.getSampleError();
+            juce::String msg = proc.isSampleLoading() ? juce::String ("Loading sample...")
+                             : err == GranularMistAudioProcessor::SampleMissing    ? "Sample file not found: " + proc.getSamplePath() + "  (press Load Sample to locate it)"
+                             : err == GranularMistAudioProcessor::SampleUnreadable ? "Could not read " + proc.getSampleName() + " as audio"
+                             : loaded ? proc.getSampleName() : juce::String ("Drop an audio file here or press Load Sample");
+            g.setColour (loaded && err == GranularMistAudioProcessor::SampleOk ? col::text : col::warn);
             g.setFont (juce::Font (juce::FontOptions (13.0f)));
-            g.drawText (proc.isSampleLoading() ? "Loading sample..." : (loaded ? proc.getSampleName() : "Drop an audio file here or press Load Sample"),
-                        area.toNearestInt().removeFromBottom (18), juce::Justification::centred);
+            g.drawFittedText (msg, area.toNearestInt().removeFromBottom (18), juce::Justification::centred, 1, 0.8f);
         }
 
         // meters
