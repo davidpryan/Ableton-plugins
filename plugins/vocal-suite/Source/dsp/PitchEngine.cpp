@@ -214,6 +214,34 @@ struct PitchEngine::Impl
     int latched = -1;
     float bendSemis = 0.0f;
 
+    // Chord for MIDI chord harmony (copy of the held notes; kept after release when MIDI latch is on)
+    std::array<int, 16> chord {};
+    int numChord = 0;
+    int chordGen = 0;
+    struct ChordCache { int gen = -1; float lead = 0.0f; float target = 0.0f; };
+    std::array<ChordCache, 4> chordCache {};
+
+    // Latch off: the chord is whatever is held. Latch on: a chord keeps sounding after release, and the
+    // first note pressed after everything was released starts a new chord.
+    void syncChord (int newNote = -1, bool wasEmpty = false)
+    {
+        if (! p.midiLatch)
+        {
+            if (numChord != numHeld || ! std::equal (held.begin(), held.begin() + numHeld, chord.begin())) ++chordGen;
+            numChord = numHeld;
+            for (int i = 0; i < numHeld; ++i) chord[(size_t) i] = held[(size_t) i];
+            return;
+        }
+        if (newNote >= 0)
+        {
+            if (wasEmpty) numChord = 0;
+            bool have = false;
+            for (int i = 0; i < numChord; ++i) have = have || chord[(size_t) i] == newNote;
+            if (! have && numChord < (int) chord.size()) chord[(size_t) numChord++] = newNote;
+            ++chordGen;
+        }
+    }
+
     // Params + smoothing
     EngineParams p;
     double bpm = 120.0;
@@ -505,8 +533,68 @@ struct PitchEngine::Impl
         }
     }
 
+    // Rank of a voice in the chord harmony: voices 3, 4 first, then 1, 2
+    static int chordRank (int voiceIndex) { return voiceIndex == 3 ? 0 : voiceIndex == 4 ? 1 : voiceIndex == 1 ? 2 : 3; }
+
+    // Chord tone for a harmony voice. The choice is held until the lead moves by more than ~0.7 st
+    // (or the chord changes), so vibrato does not make a voice jump between chord tones.
+    float chordTarget (int voiceIndex, float lead)
+    {
+        const int k = chordRank (voiceIndex);
+        auto& cc = chordCache[(size_t) k];
+        if (cc.gen == chordGen && std::abs (lead - cc.lead) < 0.7f) return cc.target;
+
+        int pcMask = 0;
+        for (int i = 0; i < numChord; ++i) pcMask |= 1 << (((chord[(size_t) i] % 12) + 12) % 12);
+        const int leadNote = (int) std::lround (lead);
+        const int leadPc = ((leadNote % 12) + 12) % 12;
+
+        // all chord notes within two octaves of the lead, other than the lead's own pitch
+        std::array<int, 64> cands {};
+        int nc = 0;
+        for (int n = leadNote - 24; n <= leadNote + 24 && nc < (int) cands.size(); ++n)
+            if ((pcMask >> (((n % 12) + 12) % 12)) & 1 && std::abs ((float) n - lead) > 0.8f)
+                cands[(size_t) nc++] = n;
+
+        auto pick = [&] (int dir, int idx, bool distinctOnly) -> int   // dir +1 above, -1 below, 0 closest
+        {
+            std::array<int, 64> sel {};
+            int ns = 0;
+            for (int i = 0; i < nc; ++i)
+            {
+                const int n = cands[(size_t) i];
+                if (dir > 0 && (float) n < lead) continue;
+                if (dir < 0 && (float) n > lead) continue;
+                if (distinctOnly && ((n % 12) + 12) % 12 == leadPc) continue;
+                sel[(size_t) ns++] = n;
+            }
+            if (ns == 0) return -1000;
+            if (dir < 0) std::reverse (sel.begin(), sel.begin() + ns);                       // nearest first
+            else if (dir == 0)
+                std::stable_sort (sel.begin(), sel.begin() + ns, [lead] (int a, int b) { return std::abs ((float) a - lead) < std::abs ((float) b - lead); });
+            return idx < ns ? sel[(size_t) idx] : -1000;
+        };
+
+        int dir = 1, idx = k;
+        switch (p.chordVoicing)
+        {
+            case 1: dir = -1; break;
+            case 2: dir = (k % 2 == 0) ? 1 : -1; idx = k / 2; break;
+            case 3: dir = 0; break;
+            default: break;
+        }
+        int note = pick (dir, idx, true);
+        if (note == -1000) note = pick (dir, idx, false);                 // chord has fewer notes than voices: double up
+        if (note == -1000) note = pick (dir, 0, false);
+        if (note == -1000) note = pick (0, 0, false);
+        cc.gen = chordGen; cc.lead = lead;
+        cc.target = note == -1000 ? lead : (float) note;
+        return cc.target;
+    }
+
     float harmonyTarget (int voiceIndex, float lead)
     {
+        if (p.chordHarm && numChord > 0) return chordTarget (voiceIndex, lead);
         // In MIDI mode extra held notes drive the harmony voices
         if (p.mode == 3 && numHeld > 1)
         {
@@ -525,11 +613,12 @@ struct PitchEngine::Impl
         switch (v)
         {
             case 0: return 1.0f;
-            case 1: return p.octDown;
-            case 2: return p.octUp;
+            case 1: return p.chordHarm ? (numChord > 0 ? p.harm3Level : 0.0f) : p.octDown;
+            case 2: return p.chordHarm ? (numChord > 0 ? p.harm4Level : 0.0f) : p.octUp;
             case 3:
             case 4:
             {
+                if (p.chordHarm) return numChord > 0 ? (v == 3 ? p.harm1Level : p.harm2Level) : 0.0f;
                 float lvl = v == 3 ? p.harm1Level : p.harm2Level;
                 if (p.mode == 3 && numHeld >= (v == 3 ? 2 : 3)) lvl = std::max (lvl, 0.75f);
                 return lvl;
@@ -574,8 +663,8 @@ struct PitchEngine::Impl
             const float dt = (vi == 0 ? std::max (v.lastTs, Ta) : Ta) / (float) sr;
             float lead = leadTarget (inMidi, dt, vi == 0);
             float tgt = lead;
-            if (vi == 1) tgt = lead - 12.0f;
-            else if (vi == 2) tgt = lead + 12.0f;
+            if (vi == 1) tgt = p.chordHarm ? harmonyTarget (vi, lead) : lead - 12.0f;
+            else if (vi == 2) tgt = p.chordHarm ? harmonyTarget (vi, lead) : lead + 12.0f;
             else if (vi >= 3) tgt = harmonyTarget (vi, lead);
 
             if (vi > 0 && p.humanize > 0.0f)
@@ -717,6 +806,8 @@ struct PitchEngine::Impl
         updateFreeze();
         tele.frozen = frozen;
         tele.midiNote = p.mode == 3 ? leadMidiNote() : -1;
+        tele.chordMask = 0;
+        for (int i = 0; i < numChord; ++i) tele.chordMask |= 1 << (((chord[(size_t) i] % 12) + 12) % 12);
 
         if (std::abs (p.reverbSize - lastRevSize) > 0.002f) { reverb.setSize (p.reverbSize); lastRevSize = p.reverbSize; }
 
@@ -848,6 +939,7 @@ void PitchEngine::setParams (const EngineParams& p)
 {
     auto& d = *impl;
     d.p = p;
+    d.syncChord();
     static const float ranges[4][2] = { { 65.0f, 500.0f }, { 75.0f, 900.0f }, { 110.0f, 1400.0f }, { 65.0f, 1400.0f } };
     const int r = std::clamp (p.range, 0, 3);
     d.tracker.setRange (ranges[r][0], ranges[r][1]);
@@ -860,6 +952,7 @@ void PitchEngine::setTempo (double bpm) { if (bpm > 0.0) impl->bpm = bpm; }
 void PitchEngine::noteOn (int note, float)
 {
     auto& d = *impl;
+    const bool wasEmpty = d.numHeld == 0;
     for (int i = 0; i < d.numHeld; ++i)
         if (d.held[(size_t) i] == note)
         {
@@ -874,6 +967,7 @@ void PitchEngine::noteOn (int note, float)
     }
     d.held[(size_t) d.numHeld++] = note;
     d.latched = note;
+    d.syncChord (note, wasEmpty);
 }
 
 void PitchEngine::noteOff (int note)
@@ -886,9 +980,10 @@ void PitchEngine::noteOff (int note)
             --d.numHeld;
             break;
         }
+    d.syncChord();
 }
 
-void PitchEngine::allNotesOff() { impl->numHeld = 0; impl->latched = -1; }
+void PitchEngine::allNotesOff() { impl->numHeld = 0; impl->latched = -1; impl->numChord = 0; ++impl->chordGen; }
 void PitchEngine::pitchBend (float semis) { impl->bendSemis = semis; }
 
 void PitchEngine::process (float* left, float* right, int numSamples) { impl->process (left, right, numSamples); }

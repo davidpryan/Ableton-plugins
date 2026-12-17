@@ -4,14 +4,14 @@
 ; Requires the Release build first (scripts\build-windows.ps1 or CI).
 ; Compile from plugins\vocal-suite with:
 ;     iscc installer\VocalSuite.iss
-; Output: installer\Output\VocalSuite-1.0.0-Setup.exe
+; Output: installer\Output\VocalSuite-1.1.0-Setup.exe
 ;
 ; Source paths are relative to this .iss file, so the script works from any
 ; working directory.
 ; ---------------------------------------------------------------------------
 
 #define MyAppName      "Vocal Suite"
-#define MyAppVersion   "1.0.0"
+#define MyAppVersion   "1.1.0"
 #define MyAppPublisher "OlAudio"
 #define MyAppURL       "https://github.com/davidpryan/Ableton-plugins"
 #define MyBundleName   "Vocal Suite.vst3"

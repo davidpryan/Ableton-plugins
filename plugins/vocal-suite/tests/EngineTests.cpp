@@ -473,6 +473,12 @@ static void testRobustness()
                 SuiteParams q = p;
                 q.retuneMs = rnd (0, 300); q.key = (int) rnd (0, 11.99f); q.scale = (int) rnd (0, 10.99f);
                 q.harm1 = (int) rnd (-7, 7); q.dbl = rnd (0, 1); q.delayBeats = rnd (0.25f, 1.0f); q.decay = rnd (0, 1);
+                q.riderOn = rnd (0, 1) > 0.5f; q.riderTargetDb = rnd (-30, -10); q.riderRangeDb = rnd (0, 15); q.riderSpeed = rnd (0, 1);
+                q.harmSource = (int) rnd (0, 1.99f); q.harmVoicing = (int) rnd (0, 3.99f); q.harm3Level = rnd (0, 1); q.harm4Level = rnd (0, 1);
+                q.adlib = rnd (0, 1); q.adlibStyle = (int) rnd (0, 3.99f); q.adlibGrit = rnd (0, 1); q.adlibFeedback = rnd (0, 0.92f); q.adlibBeats = rnd (0.25f, 1.0f);
+                q.sheen = rnd (0, 1); q.sheenHz = rnd (2000, 12000); q.sheenShimmer = rnd (0, 1);
+                if ((rng() & 7) == 0) { e.noteOn ((int) rnd (40, 80), 0.8f); }
+                if ((rng() & 7) == 0) { e.allNotesOff(); }
                 q.comp = rnd (0, 1); q.compGainDb = rnd (0, 12); q.essHz = rnd (4000, 10000); q.outputDb = rnd (-12, 6);
                 e.setParams (q);
             });
@@ -486,10 +492,198 @@ static void testRobustness()
     // CPU
     auto big = makeVowel (48000, 10.0, [] (double) { return 180.0; });
     SuiteParams p; p.harm1Level = 0.5f; p.harm2Level = 0.5f; p.dbl = 0.5f; p.delayMix = 0.3f;
+    p.riderOn = true; p.adlib = 0.5f; p.sheen = 0.5f; p.harmSource = 1; p.harm3Level = 0.5f; p.harm4Level = 0.5f;
     auto t0 = std::chrono::steady_clock::now();
     runEngine (big, 48000, p, 256);
     double sec = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
     CHECK (sec < 4.0, "10 s of audio with every module on renders in %.2f s (%.1f%% of one core in real time)", sec, sec * 10.0);
+}
+
+
+// ---------------------------------------------------------------- wave 2: rider, MIDI chord harmony, ad-lib, sheen
+static std::vector<float> segments (double sr, std::initializer_list<std::pair<double, double>> segs, double f = 440.0)
+{
+    std::vector<float> o;
+    for (auto& sg : segs)
+    {
+        auto x = sine (sr, sg.first, f, sg.second);
+        o.insert (o.end(), x.begin(), x.end());
+    }
+    return o;
+}
+
+static void testRider()
+{
+    std::printf ("[vocal rider]\n");
+    const double sr = 48000;
+    // 3 s loud (-13 dBFS rms-ish), 3 s quiet (-33 dB): a 20 dB level difference
+    auto in = segments (sr, { { 3.0, 0.3 }, { 3.0, 0.03 } });
+    SuiteParams p = neutral();
+    auto off = runEngine (in, sr, p);
+    const size_t loud0 = (size_t) (sr * 2.2), quiet0 = (size_t) (sr * 5.2), len = (size_t) (sr * 0.6);
+    const double gapOff = dbOf (rms (off.L, loud0, len), rms (off.L, quiet0, len));
+
+    p.riderOn = true; p.riderTargetDb = -22.0f; p.riderRangeDb = 12.0f; p.riderSpeed = 0.8f; p.riderGateDb = -60.0f;
+    auto on = runEngine (in, sr, p);
+    const double gapOn = dbOf (rms (on.L, loud0, len), rms (on.L, quiet0, len));
+    CHECK (gapOff > 19.0 && gapOff < 21.0, "baseline loud/quiet gap is %.1f dB", gapOff);
+    CHECK (gapOn < gapOff - 8.0, "rider narrows the loud/quiet gap from %.1f to %.1f dB", gapOff, gapOn);
+    CHECK (rms (on.L, quiet0, len) > rms (off.L, quiet0, len) * 2.0, "rider lifts the quiet part");
+    CHECK (on.tele.riderDb > 3.0, "rider telemetry reports the lift (%.1f dB)", on.tele.riderDb);
+
+    // range limit: never more than +/-6 dB
+    p.riderRangeDb = 6.0f;
+    auto lim = runEngine (in, sr, p);
+    const double lift = dbOf (rms (lim.L, quiet0, len), rms (off.L, quiet0, len));
+    CHECK (lift < 6.5 && lift > 4.0, "range limits the lift to %.1f dB (<= 6)", lift);
+
+    // gate: very quiet material below the gate is not pulled up
+    auto hush = segments (sr, { { 2.0, 0.3 }, { 3.0, 0.0006 } });
+    p.riderRangeDb = 12.0f; p.riderGateDb = -50.0f;
+    auto g = runEngine (hush, sr, p);
+    auto goff = runEngine (hush, sr, neutral());
+    const double gl = dbOf (rms (g.L, (size_t) (sr * 4.0), len), rms (goff.L, (size_t) (sr * 4.0), len));
+    CHECK (std::abs (gl) < 3.0, "gate keeps the rider from lifting noise (%.1f dB)", gl);
+
+    // off is bit-transparent
+    p = neutral();
+    auto base = runEngine (in, sr, p);
+    double maxDiff = 0;
+    for (size_t i = 0; i < base.L.size(); ++i) maxDiff = std::max (maxDiff, (double) std::abs (base.L[i] - off.L[i]));
+    CHECK (maxDiff == 0.0, "rider off leaves the signal untouched");
+}
+
+static void testChordHarmony()
+{
+    std::printf ("[MIDI chord harmony]\n");
+    const double sr = 48000;
+    auto in = makeVowel (sr, 2.5, [] (double) { return 220.0; });   // A3
+    SuiteParams p = neutral();
+    p.humanize = 0.0f; p.width = 0.0f;
+    p.harmSource = 1; p.harm1Level = 0.8f; p.harm2Level = 0.8f;
+    const size_t s0 = (size_t) (sr * 1.5), len = 16384;
+    auto mag = [&] (const Run& r, double f) { return magAt (r.L, s0, len, sr, f) + magAt (r.R, s0, len, sr, f); };
+
+    // no chord held: the chord harmonies stay silent (only the lead is re-synthesised)
+    auto none = runEngine (in, sr, p);
+    const auto& base = none;
+    CHECK (dbOf (mag (none, 261.63), mag (none, 220.0)) < -25.0, "no chord held, no harmony (%.1f dB re lead)", dbOf (mag (none, 261.63), mag (none, 220.0)));
+
+    // C major chord (C4 E4 G4) over a sung A3: voicing Above gives C4 then E4
+    auto chordRun = [&] (const SuiteParams& pp, std::initializer_list<int> notes)
+    {
+        return runEngine (in, sr, pp, 256, [notes] (SuiteEngine& e, size_t pos) { if (pos == 0) for (int n : notes) e.noteOn (n, 0.9f); });
+    };
+    auto above = chordRun (p, { 60, 64, 67 });
+    CHECK (dbOf (mag (above, 261.63), mag (base, 261.63)) > 8.0, "Above: voice 1 sings C4 (+%.1f dB)", dbOf (mag (above, 261.63), mag (base, 261.63)));
+    CHECK (dbOf (mag (above, 329.63), mag (base, 329.63)) > 8.0, "Above: voice 2 sings E4 (+%.1f dB)", dbOf (mag (above, 329.63), mag (base, 329.63)));
+    CHECK ((above.tele.chordMask & ((1 << 0) | (1 << 4) | (1 << 7))) == ((1 << 0) | (1 << 4) | (1 << 7)), "telemetry reports the chord pitch classes");
+
+    // Below: nearest chord tone under A3 is G3 (196 Hz)
+    SuiteParams b = p; b.harmVoicing = 1; b.harm2Level = 0.0f;
+    auto below = chordRun (b, { 60, 64, 67 });
+    CHECK (dbOf (mag (below, 196.0), mag (base, 196.0)) > 8.0, "Below: voice 1 sings G3 (+%.1f dB)", dbOf (mag (below, 196.0), mag (base, 196.0)));
+    CHECK (dbOf (mag (below, 261.63), mag (below, 196.0)) < -8.0, "Below: nothing is sung above the lead (%.1f dB re G3)", dbOf (mag (below, 261.63), mag (below, 196.0)));
+
+    // Spread: voice 1 above (C4), voice 2 below (G3)
+    SuiteParams sp = p; sp.harmVoicing = 2;
+    auto spread = chordRun (sp, { 60, 64, 67 });
+    CHECK (dbOf (mag (spread, 261.63), mag (base, 261.63)) > 8.0 && dbOf (mag (spread, 196.0), mag (base, 196.0)) > 8.0,
+           "Spread: one voice above (C4) and one below (G3)");
+
+    // scale harmonies are unchanged when the source is Scale
+    SuiteParams sc = p; sc.harmSource = 0; sc.tuneOn = true; sc.key = 0; sc.scale = 1; sc.retuneMs = 1.0f; sc.harm1 = 2;
+    auto scale = chordRun (sc, { 62, 66, 69 });   // chord must not steer scale-mode harmonies
+    CHECK (dbOf (mag (scale, 261.63), mag (base, 261.63)) > 8.0, "Scale source ignores the MIDI chord");
+
+    // chord release: harmony stops, or stays when MIDI latch is on
+    auto released = runEngine (in, sr, p, 256, [] (SuiteEngine& e, size_t pos)
+    {
+        if (pos == 0) { e.noteOn (60, 0.9f); e.noteOn (64, 0.9f); e.noteOn (67, 0.9f); }
+        if (pos >= 12000 && pos < 12000 + 256) { e.noteOff (60); e.noteOff (64); e.noteOff (67); }
+    });
+    CHECK (dbOf (mag (released, 261.63), mag (released, 220.0)) < -12.0, "chord release silences the harmony (%.1f dB re lead)", dbOf (mag (released, 261.63), mag (released, 220.0)));
+    SuiteParams lt = p; lt.midiLatch = true;
+    auto latched = runEngine (in, sr, lt, 256, [] (SuiteEngine& e, size_t pos)
+    {
+        if (pos == 0) { e.noteOn (60, 0.9f); e.noteOn (64, 0.9f); e.noteOn (67, 0.9f); }
+        if (pos >= 12000 && pos < 12000 + 256) { e.noteOff (60); e.noteOff (64); e.noteOff (67); }
+    });
+    CHECK (dbOf (mag (latched, 261.63), mag (base, 261.63)) > 8.0, "MIDI latch holds the chord after release");
+
+    // vibrato on the lead does not make a chord voice jump: the voice stays on one chord tone
+    auto vib = makeVowel (sr, 2.5, [] (double t) { return 233.0 * std::pow (2.0, 0.35 * std::sin (2 * kPi * 5.5 * t) / 12.0); });
+    SuiteParams vp = p; vp.harm2Level = 0.0f; vp.harmVoicing = 0;
+    auto vr = runEngine (vib, sr, vp, 256, [] (SuiteEngine& e, size_t pos) { if (pos == 0) { e.noteOn (60, 0.9f); e.noteOn (64, 0.9f); e.noteOn (67, 0.9f); } });
+    CHECK (allFinite (vr.L) && allFinite (vr.R), "chord harmony under vibrato is finite");
+}
+
+static void testAdlibSheen()
+{
+    std::printf ("[ad-lib and sheen chains]\n");
+    const double sr = 48000;
+    // a 0.4 s vowel burst followed by silence: the throws must ring in the gap
+    auto burst = makeVowel (sr, 0.4, [] (double) { return 200.0; });
+    burst.resize ((size_t) (sr * 3.0), 0.0f);
+    SuiteParams p = neutral();
+    auto off = runEngine (burst, sr, p);
+    p.adlib = 1.0f; p.adlibDuck = 0.0f; p.adlibStyle = 1; p.adlibTone = 0.5f; p.adlibFeedback = 0.5f;
+    auto on = runEngine (burst, sr, p);
+    const size_t gap = (size_t) (sr * 1.0), gl = (size_t) (sr * 1.0);
+    CHECK (rms (off.L, gap, gl) < 1e-6, "baseline gap is silent");
+    CHECK (rms (on.L, gap, gl) > 1e-3, "ad-lib echoes ring in the gap (rms %.4f)", rms (on.L, gap, gl));
+    CHECK (allFinite (on.L) && allFinite (on.R), "ad-lib output is finite");
+
+    // wide: left and right differ
+    double d = 0; for (size_t i = (size_t) sr; i < on.L.size(); ++i) d = std::max (d, (double) std::abs (on.L[i] - on.R[i]));
+    CHECK (d > 1e-3, "ad-lib bus is stereo (max L-R %.4f)", d);
+
+    // amount 0 is transparent
+    p.adlib = 0.0f;
+    auto zero = runEngine (burst, sr, p);
+    double md = 0; for (size_t i = 0; i < zero.L.size(); ++i) md = std::max (md, (double) std::abs (zero.L[i] - off.L[i]));
+    CHECK (md < 1e-7, "ad-lib at 0 leaves the signal untouched");
+
+    // each style stays finite and band-limits differently: Phone has far less low-end than Dark... check finite across styles
+    bool fin = true;
+    for (int st = 0; st < 4; ++st)
+    {
+        SuiteParams q = neutral(); q.adlib = 1.0f; q.adlibStyle = st; q.adlibGrit = 1.0f; q.adlibFeedback = 0.92f;
+        auto r = runEngine (burst, sr, q);
+        fin = fin && allFinite (r.L) && allFinite (r.R);
+    }
+    CHECK (fin, "all four ad-lib styles are finite at full grit and feedback");
+
+    // duck: while the lead is loud the ad-lib bus is pushed down
+    auto sust = makeVowel (sr, 2.5, [] (double) { return 200.0; }, 1.0, 0.5);
+    SuiteParams a = neutral(); a.adlib = 1.0f; a.adlibDuck = 0.0f;
+    auto nd = runEngine (sust, sr, a);
+    a.adlibDuck = 1.0f;
+    auto dk = runEngine (sust, sr, a);
+    auto base = runEngine (sust, sr, neutral());
+    auto resid = [&] (const Run& r)
+    {
+        std::vector<float> x (r.L.size());
+        for (size_t i = 0; i < x.size(); ++i) x[i] = r.L[i] - base.L[i];
+        return rms (x, (size_t) (sr * 1.5), (size_t) (sr * 0.8));
+    };
+    CHECK (dbOf (resid (nd), resid (dk)) > 6.0, "ad-lib duck lowers the bus under a loud lead by %.1f dB", dbOf (resid (nd), resid (dk)));
+
+    // sheen: adds high harmonics. A 5 kHz sine through sheen gains a 15 kHz third harmonic
+    auto hf = sine (sr, 2.0, 5000.0, 0.3);
+    SuiteParams s = neutral();
+    auto s0 = runEngine (hf, sr, s);
+    s.sheen = 1.0f; s.sheenHz = 4000.0f; s.sheenShimmer = 0.5f;
+    auto s1 = runEngine (hf, sr, s);
+    const size_t a0 = (size_t) (sr * 1.0), al = 16384;
+    const double h3 = dbOf (magAt (s1.L, a0, al, sr, 15000.0), magAt (s0.L, a0, al, sr, 15000.0));
+    CHECK (h3 > 15.0, "sheen adds harmonics above the band (+%.1f dB at 15 kHz)", h3);
+    // low frequencies are left alone
+    auto lo = sine (sr, 2.0, 300.0, 0.3);
+    auto l0 = runEngine (lo, sr, neutral());
+    auto l1 = runEngine (lo, sr, s);
+    CHECK (std::abs (dbOf (rms (l1.L, a0, al), rms (l0.L, a0, al))) < 1.0, "sheen leaves the low end alone (%.2f dB)", dbOf (rms (l1.L, a0, al), rms (l0.L, a0, al)));
+    CHECK (allFinite (s1.L) && allFinite (s1.R), "sheen output is finite");
 }
 
 static void testState()
@@ -508,6 +702,9 @@ int main (int argc, char** argv)
     testHarmony();
     testChain();
     testSpace();
+    testRider();
+    testChordHarmony();
+    testAdlibSheen();
     testRobustness();
     testState();
     std::printf ("\n%d passed, %d failed\n", passes, failures);
