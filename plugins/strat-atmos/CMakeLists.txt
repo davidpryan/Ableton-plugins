@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(StratAtmos VERSION 1.0.0 LANGUAGES C CXX)
+project(StratAtmos VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -38,7 +38,7 @@ juce_add_plugin(StratAtmos
     AU_MAIN_TYPE kAudioUnitType_Effect
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Strat Atmos needs audio input to process your guitar."
-    DESCRIPTION "Guitar amp, cabinet and ambience")
+    DESCRIPTION "Guitar amp, pedalboard, cabinet and ambience")
 
 target_sources(StratAtmos PRIVATE
     ${STRATATMOS_ENGINE_SOURCES}
@@ -76,7 +76,7 @@ if(STRATATMOS_BUILD_SCREENSHOT)
     target_compile_definitions(StratAtmosScreenshot PRIVATE
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
         JucePlugin_Name="Strat Atmos" JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0
-        JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0 JucePlugin_VersionString="1.0.0")
+        JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0 JucePlugin_VersionString="1.1.0")
     target_link_libraries(StratAtmosScreenshot PRIVATE juce::juce_audio_utils juce::juce_audio_formats juce::juce_recommended_config_flags)
     if(NOT MSVC)
         target_compile_options(StratAtmosScreenshot PRIVATE -Wno-shadow -Wno-float-equal -Wno-switch-enum)

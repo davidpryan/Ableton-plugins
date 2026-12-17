@@ -17,6 +17,12 @@ const juce::Colour amp { 0xffe8b04a };
 const juce::Colour cab { 0xff4fc9c0 };
 const juce::Colour fx { 0xff9d8cff };
 const juce::Colour verb { 0xff6fb3ff };
+// 1.1
+const juce::Colour fuzz { 0xffff7a4d };
+const juce::Colour od { 0xff7fd16b };
+const juce::Colour stompChorus { 0xff58c7e8 };
+const juce::Colour wall { 0xffff79c6 };
+const juce::Colour stomp { 0xff191613 };
 } // namespace colours
 
 class StratLookAndFeel : public juce::LookAndFeel_V4

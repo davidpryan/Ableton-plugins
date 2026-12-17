@@ -1,11 +1,19 @@
 // Parameter table shared by the processor, presets and tests. Pure C++.
 #pragma once
+#include <algorithm>
 #include <string>
 #include <vector>
 
 namespace sa
 {
-enum AmpModel { A_Clean, A_Chime, A_Blues, A_Crunch, A_Lead, A_Heavy, A_Bass, kNumAmpModels };
+enum AmpModel { A_Clean, A_Chime, A_Blues, A_Crunch, A_Lead, A_Heavy, A_Bass, kNumAmpModels,
+                // 1.1 high-gain models, picked with the amp_hg parameter (amp_hg = 1 is A_USModern)
+                A_USModern = kNumAmpModels, A_HotRod, A_German, A_Djent, A_BritMod, kNumAllAmpModels };
+constexpr int kNumHgModels = kNumAllAmpModels - kNumAmpModels; // not counting "Off"
+enum FuzzModel { FZ_Muff, FZ_Face, FZ_Octave, kNumFuzzModels };
+enum OdModel { OD_Screamer, OD_Klone, OD_Boost, kNumOdModels };
+enum PedalChorusModel { PC_Chorus, PC_Vibrato, kNumPedalChorusModels };
+enum BoardOrder { BO_FuzzOdChorus, BO_OdFuzzChorus, BO_ChorusFuzzOd, kNumBoardOrders };
 enum PedalType { PD_Off, PD_Overdrive, PD_Distortion, PD_Fuzz, kNumPedalTypes };
 enum CabType { C_Off, C_1x12Open, C_2x12Open, C_4x12Closed, C_1x10Small, C_2x12Alnico, C_4x10Bass, C_User, kNumCabTypes };
 
@@ -20,6 +28,13 @@ enum ParamId
     P_DELAY_ON, P_DELAY_TIME, P_DELAY_SYNC, P_DELAY_FEEDBACK, P_DELAY_TONE, P_DELAY_MOD, P_DELAY_PINGPONG, P_DELAY_MIX,
     P_REVERB_ON, P_REVERB_DECAY, P_REVERB_SIZE, P_REVERB_PREDELAY, P_REVERB_TONE, P_REVERB_MIX,
     P_OUTPUT, P_TUNER_MUTE,
+    // ---- 1.1 (appended so 1.0 sessions and automation load unchanged)
+    P_AMP_HG, P_AMP_DEPTH, P_AMP_TIGHT,
+    P_FUZZ_ON, P_FUZZ_MODEL, P_FUZZ_SUSTAIN, P_FUZZ_TONE, P_FUZZ_VOLUME,
+    P_OD_ON, P_OD_MODEL, P_OD_DRIVE, P_OD_TONE, P_OD_LEVEL,
+    P_PCHO_ON, P_PCHO_MODEL, P_PCHO_RATE, P_PCHO_DEPTH, P_PCHO_TONE,
+    P_BOARD_ORDER,
+    P_WALL_ON, P_WALL_MIX, P_WALL_DECAY, P_WALL_TONE, P_WALL_DETUNE, P_WALL_GLIDE, P_WALL_REVERSE, P_WALL_SHIMMER, P_WALL_SWELL,
     kNumParams
 };
 
@@ -38,6 +53,49 @@ struct ParamDef
 inline const std::vector<std::string>& ampModelNames()
 {
     static const std::vector<std::string> n { "Clean", "Chime", "Blues", "Crunch", "Lead", "Heavy", "Bass" };
+    return n;
+}
+// amp_hg choices: Off keeps the classic model from amp_model
+inline const std::vector<std::string>& hgModelNames()
+{
+    static const std::vector<std::string> n { "Off", "US Modern", "Hot Rod", "German", "Djent", "Brit Mod" };
+    return n;
+}
+// every amp model, classic then high gain, indexed like AmpModel
+inline const std::vector<std::string>& allAmpModelNames()
+{
+    static const std::vector<std::string> n = []
+    {
+        auto v = ampModelNames();
+        for (size_t i = 1; i < hgModelNames().size(); ++i) v.push_back(hgModelNames()[i]);
+        return v;
+    }();
+    return n;
+}
+// the model the engine runs, from the amp_model and amp_hg values
+inline int effectiveAmpModel(int ampModel, int hg)
+{
+    if (hg > 0 && hg <= kNumHgModels) return kNumAmpModels + hg - 1;
+    return std::min(std::max(ampModel, 0), kNumAmpModels - 1);
+}
+inline const std::vector<std::string>& fuzzModelNames()
+{
+    static const std::vector<std::string> n { "Muff", "Face", "Octave" };
+    return n;
+}
+inline const std::vector<std::string>& odModelNames()
+{
+    static const std::vector<std::string> n { "Screamer", "Klone", "Tight Boost" };
+    return n;
+}
+inline const std::vector<std::string>& pedalChorusNames()
+{
+    static const std::vector<std::string> n { "Chorus", "Vibrato" };
+    return n;
+}
+inline const std::vector<std::string>& boardOrderNames()
+{
+    static const std::vector<std::string> n { "Fuzz > OD > Chorus", "OD > Fuzz > Chorus", "Chorus > Fuzz > OD" };
     return n;
 }
 inline const std::vector<std::string>& pedalNames()
@@ -127,6 +185,40 @@ inline const std::vector<ParamDef>& paramDefs()
 
         F(P_OUTPUT, "output", "Output", -24, 12, 0, 0, "dB");
         B(P_TUNER_MUTE, "tuner_mute", "Tuner Mute", false);
+
+        // ---- 1.1: high-gain amps
+        C(P_AMP_HG, "amp_hg", "High-Gain Model", hgModelNames(), 0);
+        F(P_AMP_DEPTH, "amp_depth", "Depth", 0, 10, 5, 0, "");
+        F(P_AMP_TIGHT, "amp_tight", "Tight", 0, 100, 0, 0, "%");
+
+        // ---- 1.1: pedalboard
+        B(P_FUZZ_ON, "fuzz_on", "Fuzz", false);
+        C(P_FUZZ_MODEL, "fuzz_model", "Fuzz Model", fuzzModelNames(), FZ_Muff);
+        F(P_FUZZ_SUSTAIN, "fuzz_sustain", "Fuzz Sustain", 0, 10, 6, 0, "");
+        F(P_FUZZ_TONE, "fuzz_tone", "Fuzz Tone", 0, 10, 5, 0, "");
+        F(P_FUZZ_VOLUME, "fuzz_volume", "Fuzz Volume", -12, 12, 0, 0, "dB");
+        B(P_OD_ON, "od_on", "Overdrive", false);
+        C(P_OD_MODEL, "od_model", "Overdrive Model", odModelNames(), OD_Screamer);
+        F(P_OD_DRIVE, "od_drive", "OD Drive", 0, 10, 4, 0, "");
+        F(P_OD_TONE, "od_tone", "OD Tone", 0, 10, 5, 0, "");
+        F(P_OD_LEVEL, "od_level", "OD Level", -12, 12, 0, 0, "dB");
+        B(P_PCHO_ON, "pcho_on", "Chorus Pedal", false);
+        C(P_PCHO_MODEL, "pcho_model", "Chorus Pedal Mode", pedalChorusNames(), PC_Chorus);
+        F(P_PCHO_RATE, "pcho_rate", "Chorus Pedal Rate", 0.1f, 8, 0.8f, 1.2f, "Hz");
+        F(P_PCHO_DEPTH, "pcho_depth", "Chorus Pedal Depth", 0, 100, 50, 0, "%");
+        F(P_PCHO_TONE, "pcho_tone", "Chorus Pedal Tone", 0, 100, 50, 0, "%");
+        C(P_BOARD_ORDER, "board_order", "Pedal Order", boardOrderNames(), BO_FuzzOdChorus);
+
+        // ---- 1.1: shoegaze wall
+        B(P_WALL_ON, "wall_on", "Wall", false);
+        F(P_WALL_MIX, "wall_mix", "Wall Mix", 0, 100, 50, 0, "%");
+        F(P_WALL_DECAY, "wall_decay", "Wall Decay", 1, 30, 8, 6, "s");
+        F(P_WALL_TONE, "wall_tone", "Wall Tone", 0, 100, 45, 0, "%");
+        F(P_WALL_DETUNE, "wall_detune", "Wall Detune", 0, 100, 40, 0, "%");
+        F(P_WALL_GLIDE, "wall_glide", "Wall Glide", 0, 100, 0, 0, "%");
+        F(P_WALL_REVERSE, "wall_reverse", "Wall Reverse", 0, 100, 0, 0, "%");
+        F(P_WALL_SHIMMER, "wall_shimmer", "Wall Shimmer", 0, 100, 0, 0, "%");
+        F(P_WALL_SWELL, "wall_swell", "Wall Swell", 0, 100, 0, 0, "%");
         return d;
     }();
     return defs;

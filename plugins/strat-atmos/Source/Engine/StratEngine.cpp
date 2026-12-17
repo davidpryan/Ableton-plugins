@@ -14,7 +14,9 @@ EngineParams EngineParams::fromValues(const float* v)
     p.pedalDrive = v[P_PEDAL_DRIVE];
     p.pedalTone = v[P_PEDAL_TONE];
     p.pedalLevelDb = v[P_PEDAL_LEVEL];
-    p.amp.model = c(P_AMP_MODEL);
+    p.amp.model = effectiveAmpModel(c(P_AMP_MODEL), c(P_AMP_HG));
+    p.amp.depth = v[P_AMP_DEPTH];
+    p.amp.tight = v[P_AMP_TIGHT] / 100.0f;
     p.amp.gain = v[P_AMP_GAIN];
     p.amp.bass = v[P_AMP_BASS];
     p.amp.mid = v[P_AMP_MID];
@@ -51,6 +53,35 @@ EngineParams EngineParams::fromValues(const float* v)
     p.reverbMix = v[P_REVERB_MIX] / 100.0f;
     p.outputDb = v[P_OUTPUT];
     p.tunerMute = b(P_TUNER_MUTE);
+
+    auto& bd = p.board;
+    bd.fuzzOn = b(P_FUZZ_ON);
+    bd.fuzzModel = c(P_FUZZ_MODEL);
+    bd.fuzzSustain = v[P_FUZZ_SUSTAIN];
+    bd.fuzzTone = v[P_FUZZ_TONE];
+    bd.fuzzVolumeDb = v[P_FUZZ_VOLUME];
+    bd.odOn = b(P_OD_ON);
+    bd.odModel = c(P_OD_MODEL);
+    bd.odDrive = v[P_OD_DRIVE];
+    bd.odTone = v[P_OD_TONE];
+    bd.odLevelDb = v[P_OD_LEVEL];
+    bd.chorusOn = b(P_PCHO_ON);
+    bd.chorusModel = c(P_PCHO_MODEL);
+    bd.chorusRate = v[P_PCHO_RATE];
+    bd.chorusDepth = v[P_PCHO_DEPTH] / 100.0f;
+    bd.chorusTone = v[P_PCHO_TONE] / 100.0f;
+    bd.order = c(P_BOARD_ORDER);
+
+    auto& w = p.wall;
+    w.on = b(P_WALL_ON);
+    w.mix = v[P_WALL_MIX] / 100.0f;
+    w.decay = v[P_WALL_DECAY];
+    w.tone = v[P_WALL_TONE] / 100.0f;
+    w.detune = v[P_WALL_DETUNE] / 100.0f;
+    w.glide = v[P_WALL_GLIDE] / 100.0f;
+    w.reverse = v[P_WALL_REVERSE] / 100.0f;
+    w.shimmer = v[P_WALL_SHIMMER] / 100.0f;
+    w.swell = v[P_WALL_SWELL] / 100.0f;
     return p;
 }
 
@@ -77,10 +108,14 @@ void StratEngine::prepare(double sampleRate, int)
     fs = sampleRate > 0 ? sampleRate : 48000.0;
     os.prepare();
     pedal.prepare(fs * 4);
+    board.configure(params.board);
+    board.prepare(fs * 4);
     amp.prepare(fs * 4);
     trem.prepare(fs);
     chorus.prepare(fs);
     delay.prepare(fs);
+    wall.configure(params.wall);
+    wall.prepare(fs);
     reverb.prepare(fs);
     inGain.setTime(fs, 0.02);
     outGain.setTime(fs, 0.02);
@@ -108,10 +143,11 @@ void StratEngine::reset()
 {
     os.reset();
     pedal.reset();
+    board.reset();
     amp.reset();
     for (auto& c : conv) c.reset();
     lowCut.reset(); highCut.reset();
-    trem.reset(); chorus.reset(); delay.reset(); reverb.reset();
+    trem.reset(); chorus.reset(); delay.reset(); wall.reset(); reverb.reset();
     gateEnv = 0; gateGain = 1; gateHold = 0; gateState = true;
 }
 
@@ -182,6 +218,8 @@ void StratEngine::updateControls()
     ampSmoothed.model = t.model;
     ampSmoothed.bright = t.bright;
     ampSmoothed.sag = t.sag;
+    ampSmoothed.tight = t.tight; // switched coefficient, not glided: it's a voicing choice
+    glide(ampSmoothed.depth, t.depth);
     glide(ampSmoothed.gain, t.gain);
     glide(ampSmoothed.bass, t.bass);
     glide(ampSmoothed.mid, t.mid);
@@ -190,6 +228,7 @@ void StratEngine::updateControls()
     glide(ampSmoothed.master, t.master);
     amp.configure(ampSmoothed);
     pedal.configure(params.pedalType, params.pedalDrive, params.pedalTone, params.pedalLevelDb);
+    board.configure(params.board);
 
     const float lc = clampf(params.cabLowCut, 20, 400), hc = clampf(params.cabHighCut, 2000, 20000);
     if (lc != lowCutHz) { lowCut.highpass(fs, lc, 0.707); lowCutHz = lc; }
@@ -201,6 +240,7 @@ void StratEngine::updateControls()
     const double beats = delaySyncBeats(params.delaySync);
     if (beats > 0) delaySec = std::min(2.0, beats * 60.0 / tempo);
     delay.set(params.delayOn, (float) delaySec, params.delayFeedback, params.delayTone, params.delayMod, params.delayPingPong, params.delayMix);
+    wall.configure(params.wall);
     reverb.set(params.reverbOn, params.reverbDecay, params.reverbSize, params.reverbPredelay, params.reverbTone, params.reverbMix);
 
     inGain.target = dbToGain(params.inputDb);
@@ -242,11 +282,13 @@ void StratEngine::process(float* left, float* right, int numSamples)
         gateGain = gTarget + (gTarget > gateGain ? gateGainAtt : gateGainRel) * (gateGain - gTarget);
         x *= gateGain;
 
-        // pedal + amp at 4x
+        // pedal, pedalboard and amp at 4x
+        const bool boardActive = board.active();
         os.up(x, up);
         for (float& s : up)
         {
             if (pedal.active()) s = pedal.process(s);
+            if (boardActive) s = board.process(s);
             s = amp.process(s);
         }
         float y = os.down(up);
@@ -272,6 +314,7 @@ void StratEngine::process(float* left, float* right, int numSamples)
         float l, r;
         chorus.process(c, l, r);
         delay.process(l, r);
+        wall.process(l, r);
         reverb.process(l, r);
 
         const float g = outGain.next() * muteGain.next();

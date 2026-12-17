@@ -4,7 +4,7 @@ namespace sa::ui
 {
 namespace
 {
-constexpr int kW = 1080, kH = 584;
+constexpr int kW = 1320, kH = 770;
 
 void fillCombo(juce::ComboBox& box, const ParamDef& d)
 {
@@ -250,13 +250,52 @@ StratAtmosEditor::StratAtmosEditor(StratAtmosProcessor& p) : AudioProcessorEdito
     knob(P_INPUT, "INPUT", colours::pedal, "Input gain into the pedal and amp. Single coils like a little more, humbuckers a little less.");
     toggle(P_GATE_ON, "GATE", colours::pedal, "Noise gate at the start of the chain, before the gain stages");
     knob(P_GATE_THRESH, "THRESHOLD", colours::pedal);
-    choice(P_PEDAL_TYPE, "Drive pedal in front of the amp");
+    choice(P_PEDAL_TYPE, "Drive pedal in front of the amp (before the pedalboard)");
     knob(P_PEDAL_DRIVE, "DRIVE", colours::pedal);
     knob(P_PEDAL_TONE, "TONE", colours::pedal);
     knob(P_PEDAL_LEVEL, "LEVEL", colours::pedal);
 
+    // pedalboard (1.1)
+    choice(P_BOARD_ORDER, "Order of the three pedals. Fuzz into overdrive is smoother; overdrive into fuzz is wilder.");
+    toggle(P_FUZZ_ON, "FUZZ", colours::fuzz);
+    choice(P_FUZZ_MODEL, "Muff: four-stage sustainer with scooped mids.  Face: germanium fuzz that cleans up when you play softly.  Octave: adds an octave up.");
+    knob(P_FUZZ_SUSTAIN, "SUSTAIN", colours::fuzz);
+    knob(P_FUZZ_TONE, "TONE", colours::fuzz);
+    knob(P_FUZZ_VOLUME, "VOLUME", colours::fuzz);
+    toggle(P_OD_ON, "OVERDRIVE", colours::od);
+    choice(P_OD_MODEL, "Screamer: mid-hump overdrive.  Klone: transparent, keeps your clean tone underneath.  Tight Boost: clean boost whose Tone moves a low cut, for tightening high gain.");
+    knob(P_OD_DRIVE, "DRIVE", colours::od);
+    knob(P_OD_TONE, "TONE", colours::od);
+    knob(P_OD_LEVEL, "LEVEL", colours::od);
+    toggle(P_PCHO_ON, "CHORUS", colours::stompChorus);
+    choice(P_PCHO_MODEL, "Bucket-brigade chorus in front of the amp. Vibrato bends the pitch instead of doubling it.");
+    knob(P_PCHO_RATE, "RATE", colours::stompChorus);
+    knob(P_PCHO_DEPTH, "DEPTH", colours::stompChorus);
+    knob(P_PCHO_TONE, "TONE", colours::stompChorus, "Darker (old bucket brigade) to brighter");
+
     // amp
-    choice(P_AMP_MODEL, "Clean: American clean.  Chime: class A top boost.  Blues: tweed edge of break-up.  Crunch: British plexi.  Lead: cascaded high gain.  Heavy: modern high gain.  Bass: bass amp.");
+    addAndMakeVisible(ampBox);
+    {
+        const auto& names = allAmpModelNames();
+        ampBox.addSectionHeading("Classic");
+        for (int i = 0; i < kNumAmpModels; ++i) ampBox.addItem(names[(size_t) i], i + 1);
+        ampBox.addSectionHeading("High Gain");
+        for (int i = kNumAmpModels; i < kNumAllAmpModels; ++i) ampBox.addItem(names[(size_t) i], i + 1);
+    }
+    ampBox.setTooltip("Classic: Clean, Chime, Blues, Crunch, Lead, Heavy, Bass.  High Gain: US Modern (loose, huge, scooped), Hot Rod (aggressive upper mids), "
+                      "German (thick and smooth), Djent (ultra tight), Brit Mod (modded British crunch-lead).");
+    ampBox.onChange = [this]
+    {
+        const int id = ampBox.getSelectedId();
+        if (id <= 0) return;
+        const int m = id - 1;
+        if (m < kNumAmpModels)
+        {
+            proc.setValue(P_AMP_HG, 0);
+            proc.setValue(P_AMP_MODEL, (float) m);
+        }
+        else proc.setValue(P_AMP_HG, (float) (m - kNumAmpModels + 1));
+    };
     toggle(P_AMP_BRIGHT, "BRIGHT", colours::amp, "Bright cap on the gain control: more sparkle at low gain");
     knob(P_AMP_GAIN, "GAIN", colours::amp, "Preamp gain");
     knob(P_AMP_BASS, "BASS", colours::amp);
@@ -265,6 +304,8 @@ StratAtmosEditor::StratAtmosEditor(StratAtmosProcessor& p) : AudioProcessorEdito
     knob(P_AMP_PRESENCE, "PRESENCE", colours::amp, "Upper-mid and treble lift in the power amp");
     knob(P_AMP_MASTER, "MASTER", colours::amp, "How hard the power amp is pushed");
     knob(P_AMP_SAG, "SAG", colours::amp, "Power-supply sag: the amp compresses and blooms when you hit it hard");
+    knob(P_AMP_DEPTH, "DEPTH", colours::amp, "Power-amp resonance: the low-end thump of a closed cabinet. 5 is the model's own.");
+    knob(P_AMP_TIGHT, "TIGHT", colours::amp, "Cuts lows before the preamp (40 to 420 Hz) so palm mutes stay tight at high gain");
     addAndMakeVisible(glow);
 
     // cabinet
@@ -300,6 +341,17 @@ StratAtmosEditor::StratAtmosEditor(StratAtmosProcessor& p) : AudioProcessorEdito
     knob(P_REVERB_PREDELAY, "PRE-DELAY", colours::verb);
     knob(P_REVERB_TONE, "TONE", colours::verb);
     knob(P_REVERB_MIX, "MIX", colours::verb);
+
+    // shoegaze wall (1.1)
+    toggle(P_WALL_ON, "WALL", colours::wall, "Shoegaze wall: detuned doubles into a huge wash, with glide, reverse and shimmer");
+    knob(P_WALL_MIX, "MIX", colours::wall);
+    knob(P_WALL_DECAY, "DECAY", colours::wall, "Length of the wash");
+    knob(P_WALL_TONE, "TONE", colours::wall, "Dark to bright wash");
+    knob(P_WALL_DETUNE, "DETUNE", colours::wall, "Four doubles drifting slightly out of tune with each other");
+    knob(P_WALL_GLIDE, "GLIDE", colours::wall, "Slow whammy-bar pitch bend on the wash (the dry guitar stays in tune)");
+    knob(P_WALL_REVERSE, "REVERSE", colours::wall, "Blend in the wash played backwards, so it swells up into each note");
+    knob(P_WALL_SHIMMER, "SHIMMER", colours::wall, "Octave-up shimmer that builds in the wash");
+    knob(P_WALL_SWELL, "SWELL", colours::wall, "Volume swell on every note, hiding the pick attack. 0 = off");
 
     proc.addChangeListener(this);
     refreshPresetBox();
@@ -411,6 +463,22 @@ void StratAtmosEditor::timerCallback()
     for (int pid : { P_DELAY_FEEDBACK, P_DELAY_TONE, P_DELAY_MOD, P_DELAY_MIX }) knobFor(pid)->setEnabled(delayOn);
     knobFor(P_DELAY_TIME)->setEnabled(delayOn && (int) std::lround(proc.value(P_DELAY_SYNC)) == 0);
     for (int pid : { P_REVERB_DECAY, P_REVERB_SIZE, P_REVERB_PREDELAY, P_REVERB_TONE, P_REVERB_MIX }) knobFor(pid)->setEnabled(proc.value(P_REVERB_ON) > 0.5f);
+
+    // 1.1
+    const bool fuzzOn = proc.value(P_FUZZ_ON) > 0.5f, odOn = proc.value(P_OD_ON) > 0.5f, choOn = proc.value(P_PCHO_ON) > 0.5f;
+    for (int pid : { P_FUZZ_SUSTAIN, P_FUZZ_TONE, P_FUZZ_VOLUME }) knobFor(pid)->setEnabled(fuzzOn);
+    for (int pid : { P_OD_DRIVE, P_OD_TONE, P_OD_LEVEL }) knobFor(pid)->setEnabled(odOn);
+    for (int pid : { P_PCHO_RATE, P_PCHO_DEPTH, P_PCHO_TONE }) knobFor(pid)->setEnabled(choOn);
+    choiceFor(P_BOARD_ORDER)->setEnabled((int) fuzzOn + (int) odOn + (int) choOn >= 2);
+    for (int pid : { P_WALL_MIX, P_WALL_DECAY, P_WALL_TONE, P_WALL_DETUNE, P_WALL_GLIDE, P_WALL_REVERSE, P_WALL_SHIMMER, P_WALL_SWELL })
+        knobFor(pid)->setEnabled(proc.value(P_WALL_ON) > 0.5f);
+    syncAmpBox();
+}
+
+void StratAtmosEditor::syncAmpBox()
+{
+    const int m = effectiveAmpModel((int) std::lround(proc.value(P_AMP_MODEL)), (int) std::lround(proc.value(P_AMP_HG)));
+    if (ampBox.getSelectedId() != m + 1) ampBox.setSelectedId(m + 1, juce::dontSendNotification);
 }
 
 void StratAtmosEditor::paint(juce::Graphics& g)
@@ -427,15 +495,16 @@ void StratAtmosEditor::paint(juce::Graphics& g)
     g.drawText("STRAT ATMOS", head.removeFromTop(26).withWidth(260), juce::Justification::centredLeft);
     g.setColour(colours::dim);
     g.setFont(juce::Font(juce::FontOptions(11.0f)));
-    g.drawText("guitar amp, cabinet and ambience", head.withWidth(260), juce::Justification::centredLeft);
+    g.drawText("guitar amp, pedalboard, cabinet and ambience", head.withWidth(260), juce::Justification::centredLeft);
 
     for (const auto& s : sections)
     {
         auto r = s.bounds.toFloat();
-        g.setColour(colours::panel);
-        g.fillRoundedRectangle(r, 7.0f);
-        g.setColour(colours::outline);
-        g.drawRoundedRectangle(r.reduced(0.5f), 7.0f, 1.0f);
+        g.setColour(s.stomp ? colours::stomp : colours::panel);
+        g.fillRoundedRectangle(r, s.stomp ? 6.0f : 7.0f);
+        g.setColour(s.stomp ? s.colour.withAlpha(0.35f) : colours::outline);
+        g.drawRoundedRectangle(r.reduced(0.5f), s.stomp ? 6.0f : 7.0f, 1.0f);
+        if (s.stomp) continue; // the pedal's on/off switch is its title
         g.setColour(s.colour);
         g.fillRoundedRectangle(r.getX() + 10, r.getY() + 9, 3, 14, 1.5f);
         g.setColour(colours::text);
@@ -443,11 +512,10 @@ void StratAtmosEditor::paint(juce::Graphics& g)
         g.drawText(s.title, juce::Rectangle<float>(r.getX() + 19, r.getY() + 6, r.getWidth() - 30, 20), juce::Justification::centredLeft);
     }
 
-    // signal-flow arrows between the top sections
+    // signal-flow arrows
     g.setColour(colours::dim.withAlpha(0.6f));
-    for (size_t i = 0; i + 1 < sections.size() && i < 2; ++i)
+    for (const auto& [a, b] : arrows)
     {
-        const auto a = sections[i].bounds, b = sections[i + 1].bounds;
         const float x = (a.getRight() + b.getX()) * 0.5f, y = (float) a.getY() + 16;
         juce::Path arrow;
         arrow.addTriangle(x - 3, y - 4, x - 3, y + 4, x + 3, y);
@@ -488,9 +556,12 @@ void StratAtmosEditor::resized()
     presetBox.setBounds(presetArea.reduced(0, 6));
 
     auto body = getLocalBounds().withTrimmedTop(58).reduced(m, 0).withTrimmedBottom(m);
-    auto top = body.removeFromTop(268);
+    auto row1 = body.removeFromTop(196);
     body.removeFromTop(m);
-    auto bottom = body;
+    auto row2 = body.removeFromTop(262);
+    body.removeFromTop(m);
+    auto row3 = body;
+    arrows.clear();
 
     auto knobRow = [](juce::Rectangle<int> r, std::initializer_list<Knob*> ks)
     {
@@ -499,93 +570,144 @@ void StratAtmosEditor::resized()
     };
     auto content = [](juce::Rectangle<int> s) { return s.reduced(10, 0).withTrimmedTop(32).withTrimmedBottom(8); };
 
-    // ---- top row: input/pedal, amp, cabinet
-    auto pedalS = top.removeFromLeft(236);
-    top.removeFromLeft(m);
-    auto ampS = top.removeFromLeft(466);
-    top.removeFromLeft(m);
-    auto cabS = top;
-    sections.push_back({ "INPUT  /  PEDAL", colours::pedal, pedalS });
+    // ---- row 1: input, drive pedal, pedalboard
+    auto inS = row1.removeFromLeft(196);
+    row1.removeFromLeft(m);
+    auto driveS = row1.removeFromLeft(236);
+    row1.removeFromLeft(m);
+    auto boardS = row1;
+    sections.push_back({ "INPUT", colours::pedal, inS });
+    sections.push_back({ "DRIVE", colours::pedal, driveS });
+    sections.push_back({ "PEDALBOARD", colours::fuzz, boardS });
+    arrows.push_back({ inS, driveS });
+    arrows.push_back({ driveS, boardS });
+    {
+        auto c = content(inS);
+        auto r1 = c.removeFromTop(96);
+        knobRow(r1, { knobFor(P_INPUT), knobFor(P_GATE_THRESH) });
+        c.removeFromTop(10);
+        toggleFor(P_GATE_ON)->setBounds(c.removeFromTop(24).withSizeKeepingCentre(80, 24));
+    }
+    {
+        auto hdr = driveS.withHeight(32).reduced(10, 5);
+        choiceFor(P_PEDAL_TYPE)->setBounds(hdr.removeFromRight(124));
+        auto c = content(driveS);
+        c.removeFromTop(18);
+        knobRow(c.removeFromTop(96), { knobFor(P_PEDAL_DRIVE), knobFor(P_PEDAL_TONE), knobFor(P_PEDAL_LEVEL) });
+    }
+    {
+        auto hdr = boardS.withHeight(32).reduced(10, 5);
+        choiceFor(P_BOARD_ORDER)->setBounds(hdr.removeFromRight(170));
+        auto c = boardS.reduced(10, 0).withTrimmedTop(34).withTrimmedBottom(10);
+        const int gap = 10, w = (c.getWidth() - 2 * gap) / 3;
+        struct Stomp { int onP, modelP, k1, k2, k3; juce::Colour col; };
+        const Stomp stomps[] = { { P_FUZZ_ON, P_FUZZ_MODEL, P_FUZZ_SUSTAIN, P_FUZZ_TONE, P_FUZZ_VOLUME, colours::fuzz },
+                                 { P_OD_ON, P_OD_MODEL, P_OD_DRIVE, P_OD_TONE, P_OD_LEVEL, colours::od },
+                                 { P_PCHO_ON, P_PCHO_MODEL, P_PCHO_RATE, P_PCHO_DEPTH, P_PCHO_TONE, colours::stompChorus } };
+        for (int i = 0; i < 3; ++i)
+        {
+            auto box = c.removeFromLeft(w);
+            if (i < 2) c.removeFromLeft(gap);
+            sections.push_back({ "", stomps[i].col, box, true });
+            auto in = box.reduced(8, 7);
+            auto top = in.removeFromTop(24);
+            toggleFor(stomps[i].onP)->setBounds(top.removeFromLeft(96));
+            top.removeFromLeft(8);
+            choiceFor(stomps[i].modelP)->setBounds(top);
+            in.removeFromTop(8);
+            knobRow(in.removeFromTop(96), { knobFor(stomps[i].k1), knobFor(stomps[i].k2), knobFor(stomps[i].k3) });
+        }
+    }
+
+    // ---- row 2: amp, cabinet
+    auto ampS = row2.removeFromLeft(700);
+    row2.removeFromLeft(m);
+    auto cabS = row2;
     sections.push_back({ "AMP", colours::amp, ampS });
     sections.push_back({ "CABINET", colours::cab, cabS });
-
-    {
-        auto c = content(pedalS);
-        auto r1 = c.removeFromTop(92);
-        knobFor(P_INPUT)->setBounds(r1.removeFromLeft(r1.getWidth() / 3).reduced(2, 0));
-        auto gateCol = r1.removeFromLeft(r1.getWidth() / 2);
-        toggleFor(P_GATE_ON)->setBounds(gateCol.withSizeKeepingCentre(58, 24).withY(gateCol.getY() + 30));
-        knobFor(P_GATE_THRESH)->setBounds(r1.reduced(2, 0));
-        c.removeFromTop(6);
-        choiceFor(P_PEDAL_TYPE)->setBounds(c.removeFromTop(24).reduced(4, 0));
-        c.removeFromTop(8);
-        knobRow(c.removeFromTop(92), { knobFor(P_PEDAL_DRIVE), knobFor(P_PEDAL_TONE), knobFor(P_PEDAL_LEVEL) });
-    }
+    arrows.push_back({ ampS, cabS });
     {
         auto hdr = ampS.withHeight(32).reduced(10, 5);
         toggleFor(P_AMP_BRIGHT)->setBounds(hdr.removeFromRight(70));
         hdr.removeFromRight(8);
-        choiceFor(P_AMP_MODEL)->setBounds(hdr.removeFromRight(150));
+        ampBox.setBounds(hdr.removeFromRight(170));
         auto c = content(ampS);
-        knobRow(c.removeFromTop(112), { knobFor(P_AMP_GAIN), knobFor(P_AMP_BASS), knobFor(P_AMP_MID), knobFor(P_AMP_TREBLE) });
+        knobRow(c.removeFromTop(108), { knobFor(P_AMP_GAIN), knobFor(P_AMP_BASS), knobFor(P_AMP_MID), knobFor(P_AMP_TREBLE), knobFor(P_AMP_PRESENCE) });
         c.removeFromTop(6);
         auto r2 = c.removeFromTop(104);
-        glow.setBounds(r2.removeFromRight(r2.getWidth() / 4).reduced(12, 8));
-        knobRow(r2, { knobFor(P_AMP_PRESENCE), knobFor(P_AMP_MASTER), knobFor(P_AMP_SAG) });
+        glow.setBounds(r2.removeFromRight(r2.getWidth() / 5).reduced(16, 6));
+        knobRow(r2, { knobFor(P_AMP_MASTER), knobFor(P_AMP_SAG), knobFor(P_AMP_DEPTH), knobFor(P_AMP_TIGHT) });
     }
     {
         auto hdr = cabS.withHeight(32).reduced(10, 5);
         loadIRButton.setBounds(hdr.removeFromRight(84));
+        hdr.removeFromRight(8);
+        choiceFor(P_CAB_TYPE)->setBounds(hdr.removeFromRight(190));
         auto c = content(cabS);
-        choiceFor(P_CAB_TYPE)->setBounds(c.removeFromTop(24));
+        cabView.setBounds(c.removeFromTop(108));
         c.removeFromTop(8);
-        cabView.setBounds(c.removeFromTop(90));
-        c.removeFromTop(8);
-        knobRow(c.removeFromTop(92), { knobFor(P_CAB_MIC), knobFor(P_CAB_DISTANCE), knobFor(P_CAB_LOWCUT), knobFor(P_CAB_HIGHCUT) });
+        knobRow(c.removeFromTop(100), { knobFor(P_CAB_MIC), knobFor(P_CAB_DISTANCE), knobFor(P_CAB_LOWCUT), knobFor(P_CAB_HIGHCUT) });
     }
 
-    // ---- bottom row: tremolo, chorus, delay, reverb
-    auto tremS = bottom.removeFromLeft(156);
-    bottom.removeFromLeft(m);
-    auto chorusS = bottom.removeFromLeft(226);
-    bottom.removeFromLeft(m);
-    auto delayS = bottom.removeFromLeft(366);
-    bottom.removeFromLeft(m);
-    auto verbS = bottom;
+    // ---- row 3: tremolo, chorus, delay, wall, reverb (in signal order)
+    auto tremS = row3.removeFromLeft(130);
+    row3.removeFromLeft(m);
+    auto chorusS = row3.removeFromLeft(204);
+    row3.removeFromLeft(m);
+    auto delayS = row3.removeFromLeft(296);
+    row3.removeFromLeft(m);
+    auto wallS = row3.removeFromLeft(368);
+    row3.removeFromLeft(m);
+    auto verbS = row3;
     sections.push_back({ "", colours::fx, tremS });
     sections.push_back({ "", colours::fx, chorusS });
     sections.push_back({ "", colours::verb, delayS });
+    sections.push_back({ "", colours::wall, wallS });
     sections.push_back({ "", colours::verb, verbS });
     auto headerToggle = [](juce::Rectangle<int> s, Toggle* t) { t->setBounds(s.getX() + 18, s.getY() + 6, 92, 22); };
     headerToggle(tremS, toggleFor(P_TREM_ON));
     headerToggle(chorusS, toggleFor(P_CHORUS_ON));
     headerToggle(delayS, toggleFor(P_DELAY_ON));
+    headerToggle(wallS, toggleFor(P_WALL_ON));
     headerToggle(verbS, toggleFor(P_REVERB_ON));
 
+    const int kh = 92;
     {
         auto c = content(tremS);
-        knobRow(c.removeFromTop(96), { knobFor(P_TREM_RATE), knobFor(P_TREM_DEPTH) });
+        knobFor(P_TREM_RATE)->setBounds(c.removeFromTop(kh).reduced(14, 0));
+        c.removeFromTop(4);
+        knobFor(P_TREM_DEPTH)->setBounds(c.removeFromTop(kh).reduced(14, 0));
     }
     {
         auto c = content(chorusS);
-        knobRow(c.removeFromTop(96), { knobFor(P_CHORUS_RATE), knobFor(P_CHORUS_DEPTH), knobFor(P_CHORUS_MIX) });
+        knobRow(c.removeFromTop(kh), { knobFor(P_CHORUS_RATE), knobFor(P_CHORUS_DEPTH) });
+        c.removeFromTop(4);
+        auto r2 = c.removeFromTop(kh);
+        knobFor(P_CHORUS_MIX)->setBounds(r2.withSizeKeepingCentre(r2.getWidth() / 2, kh).reduced(2, 0));
     }
     {
         auto hdr = delayS.withHeight(32).reduced(10, 5);
         toggleFor(P_DELAY_PINGPONG)->setBounds(hdr.removeFromRight(84));
         hdr.removeFromRight(6);
-        choiceFor(P_DELAY_SYNC)->setBounds(hdr.removeFromRight(80));
+        choiceFor(P_DELAY_SYNC)->setBounds(hdr.removeFromRight(72));
+        toggleFor(P_DELAY_ON)->setBounds(delayS.getX() + 18, delayS.getY() + 6, 76, 22);
         auto c = content(delayS);
-        knobRow(c.removeFromTop(96), { knobFor(P_DELAY_TIME), knobFor(P_DELAY_FEEDBACK), knobFor(P_DELAY_MIX) });
+        knobRow(c.removeFromTop(kh), { knobFor(P_DELAY_TIME), knobFor(P_DELAY_FEEDBACK), knobFor(P_DELAY_MIX) });
         c.removeFromTop(4);
-        auto r2 = c.removeFromTop(96);
+        auto r2 = c.removeFromTop(kh);
         knobRow(r2.withTrimmedLeft(r2.getWidth() / 6).withTrimmedRight(r2.getWidth() / 6), { knobFor(P_DELAY_TONE), knobFor(P_DELAY_MOD) });
     }
     {
-        auto c = content(verbS);
-        knobRow(c.removeFromTop(96), { knobFor(P_REVERB_DECAY), knobFor(P_REVERB_SIZE), knobFor(P_REVERB_MIX) });
+        auto c = content(wallS);
+        knobRow(c.removeFromTop(kh), { knobFor(P_WALL_MIX), knobFor(P_WALL_DECAY), knobFor(P_WALL_TONE), knobFor(P_WALL_SWELL) });
         c.removeFromTop(4);
-        auto r2 = c.removeFromTop(96);
+        knobRow(c.removeFromTop(kh), { knobFor(P_WALL_DETUNE), knobFor(P_WALL_GLIDE), knobFor(P_WALL_REVERSE), knobFor(P_WALL_SHIMMER) });
+    }
+    {
+        auto c = content(verbS);
+        knobRow(c.removeFromTop(kh), { knobFor(P_REVERB_DECAY), knobFor(P_REVERB_SIZE), knobFor(P_REVERB_MIX) });
+        c.removeFromTop(4);
+        auto r2 = c.removeFromTop(kh);
         knobRow(r2.withTrimmedLeft(r2.getWidth() / 6).withTrimmedRight(r2.getWidth() / 6), { knobFor(P_REVERB_PREDELAY), knobFor(P_REVERB_TONE) });
     }
 }
