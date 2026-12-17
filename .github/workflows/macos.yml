@@ -1,0 +1,97 @@
+# macOS builds for every plug-in in plugins/<name>.
+#
+# One workflow covers all plug-ins, so a new plug-in gets a Mac build with no
+# workflow changes: on a pull request or a push to main it builds only the
+# plug-ins whose folders changed; a change to this file or scripts/macos/ (or a
+# manual run with "all") builds every plug-in.
+#
+# Each plug-in job runs scripts/macos/build-plugin.sh: universal (arm64 + x86_64)
+# VST3 + AU, ad-hoc signed, auval + pluginval, then an unsigned .pkg and .zip
+# uploaded as the "<plugin>-macOS" artifact. See docs/macos.md.
+
+name: macOS
+
+on:
+  push:
+    branches: [main]
+    paths: ['plugins/**', 'scripts/macos/**', '.github/workflows/macos.yml']
+  pull_request:
+    paths: ['plugins/**', 'scripts/macos/**', '.github/workflows/macos.yml']
+  workflow_dispatch:
+    inputs:
+      plugins:
+        description: 'Plug-in folder names separated by spaces, or "all"'
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      plugins: ${{ steps.pick.outputs.plugins }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT: ${{ github.event.inputs.plugins }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          all=$(for d in plugins/*/; do [ -f "$d/CMakeLists.txt" ] && grep -q juce_add_plugin "$d/CMakeLists.txt" && basename "$d"; done)
+          case "$EVENT" in
+            workflow_dispatch)
+              if [ "$INPUT" = all ] || [ -z "$INPUT" ]; then picked="$all"; else picked="$INPUT"; fi ;;
+            *)
+              if [ "$EVENT" = pull_request ]; then range="$BASE_SHA...HEAD"; else range="$BEFORE..HEAD"; fi
+              if ! changed=$(git diff --name-only $range 2>/dev/null); then
+                echo "Could not diff $range; building everything"; picked="$all"
+              elif echo "$changed" | grep -qE '^(scripts/macos/|\.github/workflows/macos\.yml)'; then
+                picked="$all"
+              else
+                picked=$(echo "$changed" | sed -nE 's#^plugins/([^/]+)/.*#\1#p' | sort -u | while read -r p; do echo "$all" | grep -qx "$p" && echo "$p"; done)
+              fi ;;
+          esac
+          # Plug-ins whose own workflow already builds on macOS are skipped here (unless named in a
+          # manual run), so scarce Mac runners don't build them twice.
+          if [ "$EVENT" != workflow_dispatch ] || [ "$INPUT" = all ] || [ -z "$INPUT" ]; then
+            picked=$(for p in $picked; do
+              wf=".github/workflows/$p.yml"
+              if [ -f "$wf" ] && grep -qE 'runs-on:.*macos|macos-(latest|1[0-9])' "$wf"; then echo "Skipping $p (own macOS job in $wf)" >&2; else echo "$p"; fi
+            done)
+          fi
+          json=$(printf '%s\n' $picked | jq -R . | jq -sc 'map(select(length>0))')
+          echo "Building: $json"
+          echo "plugins=$json" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.plugins != '[]'
+    name: ${{ matrix.plugin }} (macOS universal)
+    runs-on: macos-15
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJSON(needs.plan.outputs.plugins) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build, validate and package
+        run: bash scripts/macos/build-plugin.sh "${{ matrix.plugin }}"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.plugin }}-macOS
+          path: dist/${{ matrix.plugin }}/
+          if-no-files-found: error
