@@ -9,6 +9,7 @@
     uninstall.command, plugins.txt
 """
 import html
+import os
 import pathlib
 import re
 import shlex
@@ -99,6 +100,18 @@ for m in plugins:
         refs.append(f'  <pkg-ref id="{q(pkg_id)}" version="{q(m["VERSION"])}" onConclusion="none">#{q(pkg)}</pkg-ref>')
     outline.append("    </line>")
 
+presets_pkg = os.environ.get("BUNDLE_PRESETS_PKG", "")
+presets_count = os.environ.get("BUNDLE_PRESETS_COUNT", "")
+if presets_pkg:
+    pid = "com.olaudio.abletonpresets"
+    outline.append('    <line choice="ableton-presets"/>')
+    choices.append(
+        f'  <choice id="ableton-presets" title="Ableton presets" description="'
+        + q(f"{presets_count} one-click presets for Live's browser (User Library > Presets > OlAudio). "
+            "They load the VST3 versions. Copied into your ~/Music/Ableton/User Library.")
+        + f'">\n    <pkg-ref id="{pid}"/>\n  </choice>')
+    refs.append(f'  <pkg-ref id="{pid}" version="{q(version)}" onConclusion="none">#{q(presets_pkg)}</pkg-ref>')
+
 dist = f"""<?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
   <title>OlAudio Plug-ins {q(version)}</title>
@@ -122,9 +135,14 @@ rows = "\n".join(
     f"{'' if m['au_pkg'] else ' (VST3 only)'}</li>" for m in plugins)
 style = ("<style>body{font:13px -apple-system,Helvetica,sans-serif;margin:0 4px}"
          "ul{columns:2;padding-left:18px;margin:6px 0}li{margin:1px 0}h3{margin:10px 0 4px}</style>")
+presets_line = ""
+if presets_pkg:
+    presets_line = (f"<p>It also adds <b>{q(presets_count)} Ableton presets</b> to your User Library, so each "
+                    f"plug-in's factory sounds load in one click from Live's browser.</p>")
 welcome = f"""<!DOCTYPE html><html><head><meta charset="utf-8">{style}</head><body>
 <p>This installs <b>{len(plugins)} OlAudio plug-ins</b> for Ableton Live and other hosts, as universal
 (Apple Silicon and Intel) VST3 and Audio Unit plug-ins, into <code>/Library/Audio/Plug-Ins</code>.</p>
+{presets_line}
 <p>Click <b>Customize</b> on the Installation Type step to pick which plug-ins and formats to install.</p>
 <ul>
 {rows}
@@ -137,12 +155,18 @@ midi_note = ""
 if midi:
     midi_note = (f"<p><b>MIDI plug-ins</b> ({q(', '.join(midi))}): Live can't take MIDI out of an "
                  f"Audio Unit, so load the VST3 of these.</p>")
+presets_note = ""
+if presets_pkg:
+    presets_note = ("<p><b>Presets:</b> in Live's browser, open User Library &gt; Presets &gt; Instruments or "
+                    "Audio Effects &gt; OlAudio and double-click one. A copy is kept in "
+                    "/Library/Application Support/OlAudio/Ableton Presets for other user accounts.</p>")
 conclusion = f"""<!DOCTYPE html><html><head><meta charset="utf-8">{style}</head><body>
 <h3>In Ableton Live</h3>
 <p>Open <b>Live &gt; Settings &gt; Plug-Ins</b>, turn on <b>Use VST3 Plug-In System Folders</b> and
 <b>Use Audio Units v2</b>, then click <b>Rescan</b>. The plug-ins appear under Plug-Ins in Live's
 browser.</p>
 {midi_note}
+{presets_note}
 <p>If an Audio Unit doesn't show, log out and back in (or run
 <code>killall -9 AudioComponentRegistrar</code> in Terminal) and rescan.</p>
 <p>To uninstall, run the <code>uninstall.command</code> that came with this installer.</p>
@@ -165,6 +189,9 @@ uninstall = "#!/bin/bash\n" \
     "sudo -v || exit 1\n" + \
     "".join(f"sudo rm -rf {shlex.quote(p)}\n" for p in paths) + \
     "".join(f"sudo pkgutil --forget {shlex.quote(i)} >/dev/null 2>&1\n" for i in ids) + \
+    "sudo rm -rf '/Library/Application Support/OlAudio/Ableton Presets'\n" \
+    "sudo pkgutil --forget com.olaudio.abletonpresets >/dev/null 2>&1\n" \
+    'for d in "$HOME/Music/Ableton/User Library/Presets"/*/OlAudio; do [ -d "$d" ] && rm -rf "$d"; done\n' \
     "killall -9 AudioComponentRegistrar 2>/dev/null\n" \
     'echo "Done. Rescan plug-ins in Live."\n'
 (out_dir / "uninstall.command").write_text(uninstall)

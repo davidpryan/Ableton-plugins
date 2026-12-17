@@ -9,6 +9,10 @@
 #   MACOS_CERTIFICATES_P12, MACOS_CERTIFICATES_PASSWORD, APPLE_ID, APPLE_APP_PASSWORD, APPLE_TEAM_ID
 # Without them the bundles are ad-hoc signed and the .pkg is unsigned, with a warning.
 #
+# Ableton presets: the "Ableton-Presets" artifact of the latest successful
+# ableton-presets.yml run on main goes in as an "Ableton presets" choice. If there is none,
+# the installer has no presets (pull requests use a one-preset stand-in to test the step).
+#
 # Runs: on a v* tag, on a manual run (all plug-ins or a list), on a push to main that changes
 # this file or scripts/macos/ (all plug-ins), and on pull requests that change those (a few
 # plug-ins only, to test the packaging without tying up the Mac runners).
@@ -37,6 +41,7 @@ on:
 
 permissions:
   contents: write   # for attaching the installer to a release on a tag
+  actions: read     # for downloading the Ableton presets from the presets workflow
 
 concurrency:
   group: macos-bundle-${{ github.event.pull_request.number || github.ref }}
@@ -140,6 +145,25 @@ jobs:
           fi
           ls components/*/meta.env >/dev/null 2>&1 || { echo "::error::No plug-in built"; exit 1; }
 
+      - name: Get the Ableton presets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ableton-presets.yml --branch main --status success \
+                 -L 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
+          if [ -n "$id" ] && gh run download "$id" -R "$GITHUB_REPOSITORY" -n Ableton-Presets -D presets; then
+            echo "Ableton presets from run $id"
+            echo "PRESETS_DIR=$PWD/presets" >> "$GITHUB_ENV"
+          elif [ "$EVENT" = pull_request ]; then
+            echo "No presets run on main yet; using a one-preset stand-in to test packaging"
+            d="presets/OlAudio Presets/Presets/Audio Effects/OlAudio/CI Test"
+            mkdir -p "$d" && echo '<Ableton/>' | gzip > "$d/CI Test.adv"
+            echo "PRESETS_DIR=$PWD/presets" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No successful ableton-presets.yml run on main, so the installer has no Ableton presets."
+          fi
+
       - name: Import signing certificate
         env:
           MACOS_CERTIFICATES_P12: ${{ secrets.MACOS_CERTIFICATES_P12 }}
@@ -166,6 +190,14 @@ jobs:
             n=$((n+1))
           done < dist/bundle/plugins.txt
           echo "Installed $n plug-ins"
+          if [ -n "${PRESETS_DIR:-}" ]; then
+            n=$(find "/Library/Application Support/OlAudio/Ableton Presets/Presets" -name '*.adv' | wc -l | tr -d ' ')
+            [ "$n" -gt 0 ] || { echo "::error::Ableton presets were not installed"; exit 1; }
+            echo "Installed $n Ableton presets"
+            u=$(find "$HOME/Music/Ableton/User Library/Presets" -path '*/OlAudio/*' -name '*.adv' 2>/dev/null | wc -l | tr -d ' ')
+            echo "In $USER's User Library: $u"
+            [ "$u" = "$n" ] || echo "::warning::postinstall copied $u of $n presets into the User Library"
+          fi
 
       - name: Summary
         run: |
@@ -183,6 +215,12 @@ jobs:
             echo "| Plug-in | Version | Formats |"
             echo "|---|---|---|"
             awk -F'\t' '{print "| " $2 " | " $3 " | " $4 " |"}' dist/bundle/plugins.txt
+            echo
+            if [ -n "${PRESETS_DIR:-}" ]; then
+              echo "Ableton presets: $(find "$PRESETS_DIR" -name '*.adv' | wc -l | tr -d ' ')"
+            else
+              echo "Ableton presets: none (no ableton-presets.yml run on main)"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload installer
