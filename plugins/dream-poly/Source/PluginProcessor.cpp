@@ -93,7 +93,9 @@ void DreamPolyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         else if (m.isChannelPressure())
         {
             if (mpeOn && mch > 0) engine.setNotePressure (mch, (float) m.getChannelPressureValue() / 127.f);
+            else engine.aftertouch ((float) m.getChannelPressureValue() / 127.f);
         }
+        else if (m.isAftertouch()) engine.polyPressure (m.getNoteNumber(), (float) m.getAfterTouchValue() / 127.f);
         else if (m.isAllNotesOff() || m.isAllSoundOff()) engine.allNotesOff();
         else if (m.isController())
         {

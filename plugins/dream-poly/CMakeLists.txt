@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DreamPoly VERSION 1.0.0 LANGUAGES C CXX)
+project(DreamPoly VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -65,3 +65,17 @@ target_link_libraries(DreamPoly
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# Renders the editor to PNG, one image per classic voice model (run under xvfb-run on Linux): DreamPolyScreenshot <output dir>
+option(DP_BUILD_SCREENSHOT "Build the editor screenshot tool" OFF)
+if(DP_BUILD_SCREENSHOT)
+    juce_add_console_app(DreamPolyScreenshot PRODUCT_NAME "DreamPolyScreenshot")
+    file(GLOB DP_SHOT_SOURCES CONFIGURE_DEPENDS Source/*.cpp Source/Engine/*.cpp Source/UI/*.cpp)
+    target_sources(DreamPolyScreenshot PRIVATE ${DP_SHOT_SOURCES} Tests/Screenshot.cpp)
+    target_include_directories(DreamPolyScreenshot PRIVATE Source)
+    target_compile_definitions(DreamPolyScreenshot PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
+        JucePlugin_Name="Dream Poly" JucePlugin_IsSynth=1 JucePlugin_WantsMidiInput=1
+        JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0 JucePlugin_VersionString="${PROJECT_VERSION}")
+    target_link_libraries(DreamPolyScreenshot PRIVATE juce::juce_audio_utils juce::juce_gui_extra juce::juce_recommended_config_flags)
+endif()

@@ -543,6 +543,254 @@ static void testSampleRates()
     }
 }
 
+// ------------------------------------------------------------------------------------------------
+// 1.1 classic voice models
+static double hfRatio (const std::vector<float>& v, size_t a, size_t b)
+{
+    // rms of the first difference over rms: rises with high-frequency content
+    double d = 0, x = 0;
+    for (size_t i = a + 1; i < b; ++i) { const double e = (double) v[i] - v[i - 1]; d += e * e; x += (double) v[i] * v[i]; }
+    return x > 0 ? std::sqrt (d / x) : 0.0;
+}
+static double autoPeriod (const std::vector<float>& v, size_t a, size_t b, int minLag, int maxLag)
+{
+    // lag of the highest normalised autocorrelation peak
+    double best = -1; int bestLag = 0;
+    for (int lag = minLag; lag <= maxLag; ++lag)
+    {
+        double num = 0, e0 = 0, e1 = 0;
+        for (size_t i = a; i + (size_t) lag < b; ++i) { num += (double) v[i] * v[i + (size_t) lag]; e0 += (double) v[i] * v[i]; e1 += (double) v[i + (size_t) lag] * v[i + (size_t) lag]; }
+        const double r = num / std::sqrt (e0 * e1 + 1e-12);
+        if (r > best + 1e-9) { best = r; bestLag = lag; }
+    }
+    return (double) bestLag;
+}
+static Settings classic (int model)
+{
+    Settings s = base(); s.voiceModel = model; s.osc2Level = 0.f; s.vintage = 0.f; s.modelChar = model == 4 ? 0.f : (model == 3 ? 0.f : 1.f);
+    return s;
+}
+
+static void testDreamIgnoresModelControls()
+{
+    // the Dream voice is the 1.0 voice: the 1.1 controls and aftertouch change nothing
+    Settings a = base(); a.oscModel = 1; a.oscShape = 0.4f; a.filterModel = 2; a.resonance = 0.5f; a.drift = 0.5f; a.pulse = 0.5f; a.sub = 0.3f;
+    Settings b = a;
+    b.osc2Wave = 3; b.osc2Level = 1.f; b.osc2Semi = 7.f; b.osc2Fine = -30.f; b.osc1Sync = true; b.xmod = 1.f; b.modEnv = -1.f; b.modelChar = 0.1f; b.touch = 1.f; b.vintage = 1.f;
+    Engine ea, eb; ea.prepare (SR); eb.prepare (SR); ea.setSettings (a); eb.setSettings (b);
+    eb.aftertouch (1.f);
+    for (int n : { 48, 55, 64 }) { ea.noteOn (n, 0.8f); eb.noteOn (n, 0.8f); }
+    eb.polyPressure (55, 1.f);
+    auto ra = run (ea, 24000), rb = run (eb, 24000);
+    bool same = true;
+    for (size_t i = 0; i < ra.l.size(); ++i) if (ra.l[i] != rb.l[i] || ra.r[i] != rb.r[i]) { same = false; break; }
+    CHECK (same);
+}
+
+static void testVoiceModelPitchAndFilter()
+{
+    for (int m = 1; m <= 4; ++m)
+    {
+        for (int os = 0; os < 3; ++os)
+        {
+            Engine e; e.prepare (SR); auto s = classic (m); s.cutoff = 20000.f; s.oversample = os; e.setSettings (s);
+            e.noteOn (57, 1.f);
+            auto r = run (e, 24000);
+            CHECK (finite (r));
+            CHECK (rms (r.l, 8000, 24000) > 0.02);
+            CHECK (std::fabs (estimateFreq (r.l, 8000, 24000) / 220.0 - 1.0) < 0.03);
+        }
+        // osc 2 alone plays at its own interval
+        {
+            Engine e; e.prepare (SR); auto s = classic (m); s.cutoff = 20000.f; s.saw = 0.f; s.osc2Level = 1.f; s.osc2Wave = 0; s.osc2Semi = 12.f; s.osc2Fine = 0.f; e.setSettings (s);
+            e.noteOn (57, 1.f);
+            auto r = run (e, 24000);
+            CHECK (std::fabs (estimateFreq (r.l, 8000, 24000) / 440.0 - 1.0) < 0.03);
+        }
+        // the low-pass closes
+        double lvl[2];
+        const float cuts[2] = { 300.f, 15000.f };
+        for (int i = 0; i < 2; ++i)
+        {
+            Engine e; e.prepare (SR); auto s = classic (m); s.cutoff = cuts[i]; e.setSettings (s);
+            e.noteOn (60, 1.f);
+            auto r = run (e, 24000);
+            lvl[i] = rms (r.l, 12000, 24000);
+        }
+        CHECK (lvl[0] < lvl[1] * 0.8);
+        // extremes stay bounded
+        for (float res : { 0.f, 0.7f, 1.f })
+            for (float ch : { 0.f, 0.5f, 1.f })
+            {
+                Engine e; e.prepare (SR); auto s = classic (m); s.resonance = res; s.modelChar = ch; s.cutoff = 800.f; s.drive = 1.f; s.filterEnv = 1.f;
+                s.xmod = 1.f; s.modEnv = 1.f; s.osc2Level = 1.f; s.osc1Sync = ch > 0.4f; s.vintage = 1.f; s.touch = 1.f; e.setSettings (s);
+                e.aftertouch (1.f);
+                for (int n : { 24, 55, 84, 108 }) e.noteOn (n, 1.f);
+                auto r = run (e, 24000);
+                CHECK (finite (r));
+            }
+    }
+}
+
+static void testVoiceModelModulation()
+{
+    // hard sync: the period follows osc 2 (the master), not osc 1
+    for (int m = 1; m <= 4; ++m)
+    {
+        Engine e; e.prepare (SR); auto s = classic (m); s.cutoff = 20000.f; s.osc1Sync = true; s.osc2Semi = -5.f; s.osc2Fine = 0.f; e.setSettings (s);
+        e.noteOn (57, 1.f);
+        auto r = run (e, 24000);
+        const double master = 220.0 * std::pow (2.0, -5.0 / 12.0);
+        const double lag = autoPeriod (r.l, 8000, 16000, 100, 400);
+        CHECK (std::fabs (lag - SR / master) < 3.0);
+    }
+    // Jupiter and OB cross-mod add high-frequency content
+    for (int m : { 1, 3 })
+    {
+        Engine a, b; a.prepare (SR); b.prepare (SR);
+        auto s = classic (m); s.cutoff = 20000.f; s.osc2Wave = 3; s.osc2Semi = 7.f; a.setSettings (s); s.xmod = 0.6f; b.setSettings (s);
+        a.noteOn (45, 1.f); b.noteOn (45, 1.f);
+        auto ra = run (a, 24000), rb = run (b, 24000);
+        CHECK (finite (rb));
+        CHECK (hfRatio (rb.l, 8000, 24000) > hfRatio (ra.l, 8000, 24000) * 1.1);
+    }
+    // Prophet Poly-Mod: filter env to the filter opens it; Osc B to Freq A changes the waveform; env to Freq A raises the pitch
+    {
+        Engine a, b; a.prepare (SR); b.prepare (SR);
+        auto s = classic (2); s.cutoff = 300.f; s.modelChar = 1.f; s.fA = 0.001f; s.fS = 1.f; a.setSettings (s); s.modEnv = 1.f; b.setSettings (s);
+        a.noteOn (48, 1.f); b.noteOn (48, 1.f);
+        auto ra = run (a, 24000), rb = run (b, 24000);
+        CHECK (rms (rb.l, 8000, 24000) > rms (ra.l, 8000, 24000) * 1.3);
+    }
+    {
+        Engine a, b; a.prepare (SR); b.prepare (SR);
+        auto s = classic (2); s.cutoff = 20000.f; s.modelChar = 0.f; s.osc2Semi = 7.f; a.setSettings (s); s.xmod = 0.5f; b.setSettings (s);
+        a.noteOn (45, 1.f); b.noteOn (45, 1.f);
+        auto ra = run (a, 24000), rb = run (b, 24000);
+        CHECK (hfRatio (rb.l, 8000, 24000) > hfRatio (ra.l, 8000, 24000) * 1.1);
+    }
+    {
+        Engine e; e.prepare (SR); auto s = classic (2); s.cutoff = 20000.f; s.modelChar = 0.f; s.fA = 0.001f; s.fS = 1.f; s.modEnv = 0.5f; e.setSettings (s); // +12 st
+        e.noteOn (45, 1.f);
+        auto r = run (e, 24000);
+        CHECK (std::fabs (estimateFreq (r.l, 8000, 24000) / 220.0 - 1.0) < 0.04);
+    }
+    // env -> osc 1 pitch in the other models
+    {
+        Engine e; e.prepare (SR); auto s = classic (1); s.cutoff = 20000.f; s.fA = 0.001f; s.fS = 1.f; s.modEnv = -0.5f; e.setSettings (s); // -12 st
+        e.noteOn (69, 1.f);
+        auto r = run (e, 24000);
+        CHECK (std::fabs (estimateFreq (r.l, 8000, 24000) / 220.0 - 1.0) < 0.04);
+    }
+    // OB mode: the high-pass takes out a low note; the notch takes out a note at the cutoff
+    {
+        auto level = [] (float mode, int note, float cutoff)
+        {
+            Engine e; e.prepare (SR); auto s = classic (3); s.cutoff = cutoff; s.modelChar = mode; s.saw = 0.f; s.osc2Level = 1.f; s.osc2Wave = 3; s.osc2Fine = 0.f; e.setSettings (s);
+            e.noteOn (note, 1.f);
+            auto r = run (e, 24000);
+            CHECK (finite (r));
+            return rms (r.l, 12000, 24000);
+        };
+        CHECK (level (1.f, 36, 1500.f) < level (0.f, 36, 1500.f) * 0.3);
+        CHECK (level (1.f / 3.f, 69, 440.f) < level (0.f, 69, 440.f) * 0.3);
+        CHECK (level (2.f / 3.f, 36, 1500.f) < level (0.f, 36, 1500.f) * 0.5);   // band-pass
+    }
+    // CS: the series high-pass thins a low note; the ring modulator changes the sound
+    {
+        double lv[2];
+        for (int i = 0; i < 2; ++i)
+        {
+            Engine e; e.prepare (SR); auto s = classic (4); s.cutoff = 8000.f; s.keyTrack = 0.f; s.modelChar = i ? 0.9f : 0.f; e.setSettings (s);
+            e.noteOn (36, 1.f);
+            auto r = run (e, 24000);
+            lv[i] = rms (r.l, 12000, 24000);
+        }
+        CHECK (lv[1] < lv[0] * 0.7);
+        Engine a, b; a.prepare (SR); b.prepare (SR);
+        auto s = classic (4); s.cutoff = 20000.f; s.osc2Level = 1.f; s.osc2Wave = 3; s.osc2Semi = 7.f; a.setSettings (s); s.xmod = 1.f; b.setSettings (s);
+        a.noteOn (57, 1.f); b.noteOn (57, 1.f);
+        auto ra = run (a, 24000), rb = run (b, 24000);
+        CHECK (finite (rb) && rms (rb.l, 8000, 24000) > 0.01);
+        CHECK (std::fabs (estimateFreq (rb.l, 8000, 24000) - estimateFreq (ra.l, 8000, 24000)) > 5.0);
+    }
+}
+
+static void testTouchAndVintage()
+{
+    // aftertouch opens the filter in every classic model (channel and polyphonic)
+    for (int m = 1; m <= 4; ++m)
+    {
+        Engine a, b, c; a.prepare (SR); b.prepare (SR); c.prepare (SR);
+        auto s = classic (m); s.cutoff = 250.f; s.touch = 1.f; a.setSettings (s); b.setSettings (s); c.setSettings (s);
+        a.noteOn (48, 0.5f); b.noteOn (48, 0.5f); c.noteOn (48, 0.5f);
+        b.aftertouch (1.f); c.polyPressure (48, 1.f);
+        auto ra = run (a, 24000), rb = run (b, 24000), rc = run (c, 24000);
+        CHECK (rms (rb.l, 8000, 24000) > rms (ra.l, 8000, 24000) * 1.3);
+        CHECK (rms (rc.l, 8000, 24000) > rms (ra.l, 8000, 24000) * 1.3);
+        // Touch at 0 ignores it
+        Engine d; d.prepare (SR); s.touch = 0.f; d.setSettings (s); d.noteOn (48, 0.5f); d.aftertouch (1.f);
+        auto rd = run (d, 24000);
+        CHECK (std::fabs (rms (rd.l, 8000, 24000) / rms (ra.l, 8000, 24000) - 1.0) < 0.05);
+    }
+    // CS: velocity adds brilliance through Touch
+    {
+        Engine a, b; a.prepare (SR); b.prepare (SR);
+        auto s = classic (4); s.cutoff = 400.f; s.touch = 1.f; s.velAmp = 0.f; a.setSettings (s); b.setSettings (s);
+        a.noteOn (48, 0.2f); b.noteOn (48, 1.f);
+        auto ra = run (a, 24000), rb = run (b, 24000);
+        CHECK (hfRatio (rb.l, 8000, 24000) > hfRatio (ra.l, 8000, 24000) * 1.05);
+    }
+    // Vintage: voices differ from each other (cutoff, level and tuning spread), but stay in tune
+    {
+        auto s = classic (3); s.cutoff = 1200.f; s.voices = 8;
+        std::vector<double> lv;
+        for (int k = 0; k < 4; ++k)
+        {
+            Engine e; e.prepare (SR); s.vintage = 1.f; s.velAmp = 1.f; e.setSettings (s);
+            for (int j = 0; j < k; ++j) e.noteOn (90 + j, 0.0005f);   // occupy the first voice slots with near-silent notes
+            run (e, 4800);
+            e.noteOn (60, 1.f);
+            auto r = run (e, 24000);
+            lv.push_back (rms (r.l, 8000, 24000));
+            CHECK (std::fabs (estimateFreq (r.l, 8000, 24000) / 261.63 - 1.0) < 0.03);
+        }
+        double lo = lv[0], hi = lv[0];
+        for (double x : lv) { lo = std::min (lo, x); hi = std::max (hi, x); }
+        CHECK (hi / lo > 1.02);
+    }
+}
+
+static void testVoiceModelFuzz()
+{
+    uint32_t seed = 4242;
+    auto rf = [&seed] (float lo, float hi) { seed = seed * 1664525u + 1013904223u; return lo + (hi - lo) * ((seed >> 8) / 16777216.f); };
+    for (int t = 0; t < 60; ++t)
+    {
+        Settings s;
+        s.voiceModel = 1 + t % 4; s.mode = (int) rf (0, 2.99f); s.voices = 1 + (int) rf (0, 7.99f); s.unisonDetune = rf (0, 50); s.glide = rf (0, 1);
+        s.range = (int) rf (0, 2.99f); s.saw = rf (0, 1); s.pulse = rf (0, 1); s.sub = rf (0, 1); s.noise = rf (0, 1); s.pulseWidth = rf (0.05f, 0.95f); s.pwmDepth = rf (0, 1);
+        s.lfoRate = rf (0.05f, 30); s.lfoWave = (int) rf (0, 4.99f); s.lfoPitch = rf (0, 12); s.lfoFilter = rf (0, 4); s.lfoAmp = rf (0, 1);
+        s.cutoff = rf (20, 20000); s.resonance = rf (0, 1); s.filterEnv = rf (-1, 1); s.keyTrack = rf (0, 1); s.drive = rf (0, 1); s.velFilter = rf (0, 1);
+        s.fA = rf (0.001f, 1); s.fD = rf (0.002f, 2); s.fS = rf (0, 1); s.fR = rf (0.002f, 2); s.aA = rf (0.001f, 1); s.aS = rf (0, 1);
+        s.oversample = (int) rf (0, 2.99f); s.mpe = rf (0, 1) > 0.7f; s.drift = rf (0, 1); s.volume = rf (0, 1.5f); s.chorus = (int) rf (0, 3.99f);
+        s.osc2Wave = (int) rf (0, 4.99f); s.osc2Level = rf (0, 1); s.osc2Semi = (float) (int) rf (-24, 24); s.osc2Fine = rf (-50, 50); s.osc1Sync = rf (0, 1) > 0.5f;
+        s.xmod = rf (0, 1); s.modEnv = rf (-1, 1); s.modelChar = rf (0, 1); s.touch = rf (0, 1); s.vintage = rf (0, 1); s.arpOn = rf (0, 1) > 0.8f;
+        Engine e; e.prepare (t % 3 == 0 ? 44100.0 : (t % 3 == 1 ? 96000.0 : 22050.0)); e.setSettings (s);
+        for (int i = 0; i < 6; ++i) e.noteOn ((int) rf (0, 127), rf (0.05f, 1));
+        e.aftertouch (rf (0, 1)); e.pitchBend (rf (-1, 1)); e.modWheel (rf (0, 1));
+        auto r = run (e, 20000);
+        CHECK (finite (r));
+        e.allNotesOff();
+        r = run (e, 48000);
+        CHECK (finite (r));
+    }
+    // model switch while notes ring
+    Engine e; e.prepare (SR); auto s = base();
+    for (int n : { 48, 52, 55 }) e.noteOn (n, 0.9f);
+    for (int k = 0; k < 10; ++k) { s.voiceModel = k % 5; s.osc1Sync = k & 1; s.xmod = 0.5f; e.setSettings (s); auto r = run (e, 2400); CHECK (finite (r)); }
+}
+
 int main()
 {
     testSilenceAndNote();
@@ -566,6 +814,11 @@ int main()
     testOversamplingLatencyAndAliasing();
     testMpe();
     testSampleRates();
+    testDreamIgnoresModelControls();
+    testVoiceModelPitchAndFilter();
+    testVoiceModelModulation();
+    testTouchAndVintage();
+    testVoiceModelFuzz();
     std::printf ("All %d checks passed\n", checks);
     return 0;
 }

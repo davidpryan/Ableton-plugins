@@ -1,5 +1,7 @@
 // Dream Poly - JUCE-free synth engine: Juno-style DCO voices, 24 dB ZDF ladder filter,
 // ADSR envelopes, global LFO, voice allocator (poly / unison / mono), arpeggiator and BBD-style chorus.
+// Version 1.1 adds four classic voice models (Jupiter, Prophet, OB and CS style), each a two-oscillator
+// voice with its own modulation path and filter, selected by Settings::voiceModel.
 #pragma once
 #include <array>
 #include <cmath>
@@ -19,6 +21,13 @@ enum class HpfMode { Boost = 0, Flat, Mid, High };
 enum class OscModel { DCO = 0, VCO, Sync, DigitalFM };
 enum class FilterModel { Ladder24 = 0, Diode18, OTA12, SVF, MS20 };
 enum class ArpMode { Up = 0, Down, UpDown, Random, AsPlayed, Chord };
+// Dream is the original 1.0 voice (osc model + filter model). The others replace both with a fixed architecture:
+//  Jupiter: VCO1 + VCO2 with cross-mod (VCO2 -> VCO1 FM), IR3109-style OTA filter with a 12 to 24 dB slope.
+//  Prophet: Osc A + Osc B with Poly-Mod (Osc B and filter env -> Osc A freq / PW / filter), CEM-style 24 dB ladder.
+//  OB:      two VCOs with cross-mod into a 12 dB SEM-style state-variable filter with an LP-notch-BP-HP mode.
+//  CS:      two oscillators with a ring modulator into a series resonant HPF + LPF, touch (velocity/aftertouch) brilliance.
+enum class VoiceModel { Dream = 0, Jupiter, Prophet, OB, CS };
+enum class Osc2Wave { Saw = 0, Pulse, Triangle, Sine, Noise };
 
 // Arp step lengths in beats (quarter notes): 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32
 inline double arpStepBeats (int rateIndex)
@@ -81,6 +90,18 @@ struct Settings
     float arpGate = 0.6f, arpSwing = 0.f;
     // master
     float volume = 0.7f; // linear
+    // classic voice models (1.1). All ignored when voiceModel == Dream.
+    int voiceModel = 0;         // VoiceModel
+    int osc2Wave = 0;           // Osc2Wave
+    float osc2Level = 0.6f;     // 0..1
+    float osc2Semi = 0.f;       // -24..24 semitones
+    float osc2Fine = 7.f;       // -50..50 cents
+    bool osc1Sync = false;      // osc 1 hard-synced to osc 2
+    float xmod = 0.f;           // Jupiter/OB: cross-mod depth, Prophet: Poly-Mod from Osc B, CS: ring mod blend
+    float modEnv = 0.f;         // -1..1 filter env -> osc 1 pitch (+-2 oct); Prophet: Poly-Mod filter env amount
+    float modelChar = 0.5f;     // Jupiter: slope 12..24 dB, Prophet: PM dest Freq->PW->Filter, OB: LP->notch->BP->HP, CS: HPF cutoff
+    float touch = 0.5f;         // aftertouch (and CS velocity) brilliance
+    float vintage = 0.3f;       // per-voice-card component spread (cutoff, envelope, tuning, level)
 };
 
 class Engine
@@ -105,6 +126,8 @@ public:
     void pitchBend (float v);   // -1..1
     void modWheel (float v);    // 0..1
     void sustainPedal (bool down);
+    void aftertouch (float v);                    // channel pressure 0..1 (non-MPE)
+    void polyPressure (int note, float v);        // polyphonic aftertouch 0..1
 
     // Renders n samples, ADDING nothing: writes to out buffers (overwrites).
     void render (float* left, float* right, int n);
@@ -129,9 +152,11 @@ private:
     struct Filt
     {
         float s[4] = { 0, 0, 0, 0 };
-        float ic1 = 0.f, ic2 = 0.f, hpState = 0.f;
-        void reset() { s[0] = s[1] = s[2] = s[3] = ic1 = ic2 = hpState = 0.f; }
+        float ic1 = 0.f, ic2 = 0.f, hpState = 0.f, h1 = 0.f, h2 = 0.f;
+        void reset() { s[0] = s[1] = s[2] = s[3] = ic1 = ic2 = hpState = h1 = h2 = 0.f; }
         float process (float x, float g, float res, float drive, int model, float morph);
+        // classic voice-model filters; gHp is the CS series high-pass coefficient
+        float processClassic (float x, float g, float res, float drive, int voiceModel, float character, float gHp);
     };
 
     // half-band FIR decimator (2x -> 1x), 33 taps
@@ -164,6 +189,10 @@ private:
         int channel = 0;
         float hpState = 0.f;
         float pwSmooth = 0.5f;
+        // classic voice models
+        double phaseB = 0.0;      // oscillator 2 / Osc B
+        float polyPress = 0.f;    // polyphonic aftertouch
+        float cardCut = 0.f, cardEnv = 0.f, cardDet = 0.f, cardDet2 = 0.f, cardGain = 0.f; // voice card spread -1..1
     };
 
     struct Biquad
@@ -218,6 +247,8 @@ private:
     static float polyBlep (double t, double dt);
     static float envCoef (float seconds, double sr);
     void updateEnv (Env& e, float a, float d, float s, float r, bool gateOverride = false);
+    void renderClassicVoice (Voice& v, size_t vi, int pos, int sub, int os, double srO, float nyqO, float* vl, float* vr,
+                             float cFA, float cFD, float cFR, float cAA, float cAD, float cAR, float aSus, float res);
     float lfoStep (double dt);
     void processChorus (float& l, float& r);
     void updateHpf();
@@ -231,7 +262,7 @@ private:
     uint32_t rngState = 12345u;
 
     // performance state
-    float bend = 0.f, wheel = 0.f;
+    float bend = 0.f, wheel = 0.f, chanPress = 0.f;
     float lfoPhase = 0.f, lfoValue = 0.f, shValue = 0.f;
     bool sustainDown = false;
     float lastNoteSemis = 60.f;

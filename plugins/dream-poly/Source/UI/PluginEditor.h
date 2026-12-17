@@ -87,6 +87,7 @@ private:
     void applyFactory (int index);
     void refreshPresetText();
     void placeKnobs (juce::Rectangle<int> area, std::initializer_list<const char*> ids);
+    void updateModelLabels();
 
     DreamPolyProcessor& proc;
     dpui::LookAndFeel laf;
@@ -98,7 +99,8 @@ private:
     std::vector<Section> sections;
 
     juce::TextButton presetButton, prevBtn { "<" }, nextBtn { ">" }, saveBtn { "Save" }, deleteBtn { "Del" }, learnBtn { "MIDI Learn" }, clearCcBtn { "Clear CCs" };
-    juce::Label learnStatus, title, subtitle;
+    juce::Label learnStatus, title, subtitle, modelNotes;
+    int shownModel = -1;
     dpui::EnvView fEnvView, aEnvView;
     dpui::FilterView filterView;
     dpui::ScopeView scopeView;

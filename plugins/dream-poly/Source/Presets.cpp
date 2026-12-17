@@ -8,6 +8,7 @@ using namespace id;
 // Choices: mode 0 Poly 1 Unison 2 Mono | range 0 16' 1 8' 2 4' | lfoWave 0 Tri 1 Sine 2 Sq 3 S&H 4 Ramp
 // hpf 0 Boost 1 Flat 2 250 3 700 | chorus 0 Off 1 I 2 II 3 I+II | arpMode 0 Up 1 Down 2 UpDn 3 Rnd 4 AsPl 5 Chord
 // arpRate 0 1/4 1/8 1/8T 1/16 1/16T 1/32
+// 1.1: vModel 0 Dream 1 Jupiter 2 Prophet 3 OB 4 CS | osc2Wave 0 Saw 1 Pulse 2 Tri 3 Sine 4 Noise
 const std::vector<FactoryPreset>& factoryPresets()
 {
     static const std::vector<FactoryPreset> bank = {
@@ -110,6 +111,53 @@ const std::vector<FactoryPreset>& factoryPresets()
         { "MPE Expressive Lead", "Lead", { { mpe, 1 }, { mpePress, 2.5f }, { mpeSlide, 2 }, { saw, .8f }, { pulse, .4f }, { pwm, .3f }, { cutoff, 1500 }, { res, .3f }, { fenv, .3f }, { aA, .01f }, { aS, 1 }, { aR, .4f }, { chorus, 2 }, { chorusMix, .4f } } },
         { "Init Saw", "Init", { { saw, 1 }, { sub, 0 }, { cutoff, 8000 }, { res, 0 }, { fenv, 0 }, { aA, .003f }, { aD, .3f }, { aS, 1 }, { aR, .2f }, { chorus, 0 } } },
         { "Init Chorus Poly", "Init", { { saw, .8f }, { pulse, .4f }, { sub, .3f }, { cutoff, 3500 }, { res, .15f }, { fenv, .3f }, { chorus, 1 } } },
+
+        // ----- 1.1 classic voice models (appended so 1.0 program numbers stay the same) -----
+        // vModel 1 Jupiter 2 Prophet 3 OB 4 CS | osc2Wave 0 Saw 1 Pulse 2 Tri 3 Sine 4 Noise
+        { "JP Brass", "Jupiter", { { vModel, 1 }, { saw, 1 }, { sub, 0 }, { osc2Level, .8f }, { osc2Fine, 9 }, { cutoff, 700 }, { res, .1f }, { fenv, .6f }, { fA, .15f }, { fD, .8f }, { fS, .5f },
+            { aA, .06f }, { aS, .9f }, { aR, .35f }, { vChar, 1 }, { chorus, 0 }, { vintage, .3f } } },
+        { "JP Sync Sweep", "Jupiter", { { vModel, 1 }, { mode, 2 }, { osc1Sync, 1 }, { osc2Level, 0 }, { modEnv, .5f }, { saw, 1 }, { sub, 0 }, { cutoff, 3500 }, { res, .2f }, { fenv, .2f },
+            { fA, .001f }, { fD, 1.2f }, { fS, 0 }, { aA, .003f }, { aS, 1 }, { aR, .3f }, { vChar, 1 }, { glide, .05f }, { chorus, 0 } } },
+        { "JP Cross-Mod Bell", "Jupiter", { { vModel, 1 }, { xmod, .45f }, { osc2Wave, 3 }, { osc2Semi, 19 }, { osc2Fine, 0 }, { osc2Level, 0 }, { saw, 0 }, { pulse, .8f }, { sub, 0 },
+            { cutoff, 6000 }, { res, .05f }, { fenv, .3f }, { fD, .8f }, { fS, 0 }, { aA, .002f }, { aD, 2.2f }, { aS, 0 }, { aR, 1.5f }, { vChar, 1 }, { chorus, 2 }, { chorusMix, .3f } } },
+        { "JP Unison Lead", "Jupiter", { { vModel, 1 }, { mode, 1 }, { voices, 8 }, { uniDetune, 18 }, { spread, .9f }, { saw, 1 }, { sub, 0 }, { osc2Level, .7f }, { osc2Semi, -12 },
+            { cutoff, 2800 }, { res, .25f }, { fenv, .35f }, { fD, .6f }, { fS, .5f }, { vChar, 1 }, { aS, 1 }, { aR, .35f }, { chorus, 0 }, { glide, .04f } } },
+        { "JP 12 dB Strings", "Jupiter", { { vModel, 1 }, { vChar, 0 }, { saw, 1 }, { pulse, .3f }, { sub, 0 }, { osc2Level, .6f }, { osc2Fine, 12 }, { pwm, .4f }, { lfoRate, .6f },
+            { cutoff, 3800 }, { res, .25f }, { fenv, .1f }, { aA, .5f }, { aS, .9f }, { aR, 1.4f }, { chorus, 2 }, { chorusMix, .5f }, { hpf, 2 } } },
+
+        { "Prophet Brass", "Prophet", { { vModel, 2 }, { saw, 1 }, { sub, 0 }, { osc2Level, .8f }, { osc2Fine, 6 }, { cutoff, 650 }, { res, .15f }, { fenv, .55f }, { fA, .08f }, { fD, .9f },
+            { fS, .55f }, { aA, .04f }, { aS, .9f }, { aR, .3f }, { chorus, 0 }, { drift, .4f } } },
+        { "Prophet Sync Lead", "Prophet", { { vModel, 2 }, { mode, 2 }, { osc1Sync, 1 }, { modEnv, .55f }, { vChar, 0 }, { osc2Level, 0 }, { saw, 1 }, { pulse, .3f }, { sub, 0 },
+            { fA, .001f }, { fD, 1.5f }, { fS, .1f }, { fenv, .25f }, { cutoff, 2500 }, { res, .2f }, { aS, 1 }, { aR, .3f }, { glide, .06f }, { chorus, 0 } } },
+        { "Poly-Mod Bell", "Prophet", { { vModel, 2 }, { xmod, .55f }, { osc2Semi, 7 }, { osc2Fine, 0 }, { osc2Level, 0 }, { vChar, 0 }, { saw, .9f }, { sub, 0 }, { cutoff, 5000 },
+            { fenv, .2f }, { fD, .8f }, { fS, 0 }, { aA, .002f }, { aD, 1.6f }, { aS, 0 }, { aR, 1.2f }, { chorus, 0 } } },
+        { "Poly-Mod Growl Bass", "Prophet", { { vModel, 2 }, { xmod, .5f }, { vChar, 1 }, { osc2Wave, 2 }, { osc2Semi, -12 }, { osc2Fine, 0 }, { osc2Level, .4f }, { mode, 2 }, { range, 0 },
+            { saw, 1 }, { sub, .3f }, { cutoff, 400 }, { res, .45f }, { fenv, .5f }, { fD, .3f }, { fS, .3f }, { aA, .002f }, { aS, 1 }, { aR, .15f }, { chorus, 0 } } },
+        { "Poly-Mod PWM Strings", "Prophet", { { vModel, 2 }, { vChar, .5f }, { modEnv, .3f }, { saw, .3f }, { pulse, .8f }, { pwm, .5f }, { lfoRate, .8f }, { sub, 0 }, { osc2Level, .5f },
+            { osc2Fine, 8 }, { cutoff, 3000 }, { res, .1f }, { fenv, .15f }, { fA, .6f }, { fD, 2 }, { aA, .45f }, { aS, .95f }, { aR, 1.2f }, { chorus, 2 }, { chorusMix, .4f } } },
+
+        { "OB Jump Brass", "OB", { { vModel, 3 }, { saw, 1 }, { sub, 0 }, { osc2Level, .9f }, { osc2Fine, 10 }, { cutoff, 900 }, { res, .2f }, { fenv, .55f }, { fA, .02f }, { fD, .6f },
+            { fS, .45f }, { aA, .01f }, { aS, .95f }, { aR, .3f }, { vChar, 0 }, { vintage, .5f }, { chorus, 0 }, { drift, .5f } } },
+        { "OB Big Pad", "OB", { { vModel, 3 }, { saw, 1 }, { pulse, .3f }, { pwm, .4f }, { lfoRate, .4f }, { sub, 0 }, { osc2Level, .9f }, { osc2Fine, 14 }, { cutoff, 1800 }, { res, .2f },
+            { fenv, .25f }, { fA, 1 }, { fD, 2 }, { fS, .5f }, { aA, .9f }, { aS, .9f }, { aR, 2.2f }, { vChar, 0 }, { vintage, .6f }, { chorus, 1 }, { chorusMix, .35f }, { drift, .6f } } },
+        { "SEM Notch Sweep", "OB", { { vModel, 3 }, { vChar, .33f }, { saw, 1 }, { sub, 0 }, { osc2Level, .7f }, { osc2Semi, 12 }, { cutoff, 600 }, { res, .7f }, { fenv, .6f }, { fA, 2 },
+            { fD, 3 }, { fS, .3f }, { fR, 2 }, { aA, .5f }, { aS, 1 }, { aR, 2 }, { lfoFilter, .5f }, { lfoRate, .2f }, { lfoWave, 1 }, { chorus, 2 }, { chorusMix, .3f } } },
+        { "OB Bass", "OB", { { vModel, 3 }, { mode, 2 }, { range, 0 }, { saw, 1 }, { pulse, .5f }, { sub, 0 }, { osc2Level, .8f }, { osc2Semi, -12 }, { osc2Fine, 4 }, { cutoff, 380 },
+            { res, .3f }, { fenv, .5f }, { fD, .3f }, { fS, .2f }, { aA, .002f }, { aS, .9f }, { aR, .12f }, { vChar, 0 }, { chorus, 0 }, { vintage, .3f }, { glide, .03f } } },
+        { "OB Band Lead", "OB", { { vModel, 3 }, { mode, 2 }, { vChar, .66f }, { saw, 1 }, { sub, 0 }, { osc2Level, .8f }, { osc2Fine, 9 }, { cutoff, 1400 }, { res, .55f }, { fenv, .35f },
+            { fD, .5f }, { fS, .5f }, { aS, 1 }, { aR, .3f }, { glide, .07f }, { lfoRate, 5.2f }, { lfoPitch, .1f }, { lfoDelay, .6f }, { chorus, 0 }, { drift, .5f } } },
+
+        { "CS Blade Brass", "CS", { { vModel, 4 }, { saw, 1 }, { sub, 0 }, { osc2Level, .8f }, { osc2Fine, 8 }, { cutoff, 900 }, { res, .25f }, { fenv, .45f }, { fA, .8f }, { fD, 2 },
+            { fS, .6f }, { fR, 1.5f }, { aA, .5f }, { aS, .95f }, { aR, 2.5f }, { vChar, .25f }, { touch, .8f }, { lfoRate, 5.5f }, { lfoPitch, .05f }, { lfoDelay, 1 },
+            { chorus, 2 }, { chorusMix, .3f } } },
+        { "CS Touch Lead", "CS", { { vModel, 4 }, { mode, 2 }, { saw, .8f }, { pulse, .4f }, { sub, 0 }, { osc2Level, .4f }, { osc2Semi, 12 }, { cutoff, 1000 }, { res, .3f }, { fenv, .2f },
+            { touch, 1 }, { velF, .5f }, { aA, .02f }, { aS, 1 }, { aR, .4f }, { glide, .08f }, { lfoRate, 5.5f }, { vChar, .3f }, { chorus, 0 } } },
+        { "CS Ring Bells", "CS", { { vModel, 4 }, { xmod, .7f }, { osc2Wave, 3 }, { osc2Semi, 17 }, { osc2Fine, 0 }, { saw, 0 }, { pulse, .9f }, { sub, 0 }, { range, 2 }, { cutoff, 7000 },
+            { res, .1f }, { fenv, 0 }, { aA, .002f }, { aD, 2.5f }, { aS, 0 }, { aR, 2 }, { vChar, .2f }, { chorus, 2 }, { chorusMix, .5f } } },
+        { "CS Sine Strings", "CS", { { vModel, 4 }, { osc2Wave, 3 }, { osc2Level, .9f }, { saw, .7f }, { pulse, .3f }, { pwm, .3f }, { sub, 0 }, { cutoff, 2500 }, { res, .15f }, { fenv, .1f },
+            { vChar, .45f }, { aA, .7f }, { aS, .9f }, { aR, 2 }, { lfoRate, 5 }, { lfoPitch, .06f }, { lfoDelay, 1.4f }, { touch, .6f }, { chorus, 3 }, { chorusMix, .4f } } },
+        { "CS Resonant Sweep", "CS", { { vModel, 4 }, { res, .75f }, { vChar, .55f }, { saw, 1 }, { sub, 0 }, { osc2Level, .6f }, { osc2Fine, 6 }, { cutoff, 500 }, { fenv, .7f }, { fA, 3 },
+            { fD, 3 }, { fS, .3f }, { fR, 3 }, { aA, 2 }, { aS, 1 }, { aR, 3 }, { touch, .7f }, { chorus, 2 } } },
     };
     return bank;
 }

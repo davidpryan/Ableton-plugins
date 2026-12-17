@@ -2,7 +2,7 @@
 #ifndef Vst3Dir
   #define Vst3Dir "..\build\DreamPoly_artefacts\Release\VST3\Dream Poly.vst3"
 #endif
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 
 [Setup]
 AppId={{B7D41E92-3C5A-4F08-A6E1-92D0C7F5A318}

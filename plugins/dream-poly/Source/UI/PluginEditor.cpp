@@ -7,7 +7,39 @@ namespace pid = dp::id;
 namespace
 {
     const juce::Colour cLfo (0xff4dd0c8), cDco (0xffffa36b), cVcf (0xffb48cff), cEnv (0xffff7eb6), cOut (0xff6bb6ff),
-        cArp (0xff8be28b), cVoice (0xffffd166), cLearn (0xffff6b6b);
+        cArp (0xff8be28b), cVoice (0xffffd166), cLearn (0xffff6b6b), cModel (0xffffb86b);
+
+    // Per-model labels and help for the shared Voice Model controls
+    struct ModelText
+    {
+        const char* name; const char* osc2; const char* xmod; const char* xmodTip; const char* env; const char* envTip;
+        const char* chr; const char* chrTip; const char* notes;
+    };
+    const ModelText kModelText[5] = {
+        { "Dream", "OSC 2", "X-MOD", "Not used by the Dream voice.", "ENV>OSC1", "Not used by the Dream voice.", "CHAR", "Not used by the Dream voice.",
+          "DREAM: the original Juno-style voice. The Osc Model and Filter Model menus pick its oscillator and filter. "
+          "Pick Jupiter, Prophet, OB or CS above to swap in a classic two-oscillator voice." },
+        { "Jupiter", "VCO 2", "X-MOD", "Cross-mod: VCO 2 frequency-modulates VCO 1 for clangy, metallic tones.",
+          "ENV>VCO1", "Filter envelope to VCO 1 pitch (up to 24 semitones either way). With Sync on, this is the classic sync sweep.",
+          "SLOPE", "Filter slope: 12 dB (brighter, gentler) to 24 dB (the classic IR3109 OTA low-pass).",
+          "JUPITER: two VCOs, cross-mod and sync into a 4-pole OTA filter with a 12 to 24 dB slope. Warm brass, big pads and "
+          "clean, glassy keys. Try Unison mode for the famous stacked leads." },
+        { "Prophet", "OSC B", "PM OSC B", "Poly-Mod: Osc B as a modulation source, sent to the PM DEST.",
+          "PM ENV", "Poly-Mod: the filter envelope as a modulation source, sent to the PM DEST.",
+          "PM DEST", "Poly-Mod destination: Osc A frequency, Osc A pulse width, or the filter (blends in between).",
+          "PROPHET: Osc A and Osc B into a punchy 24 dB Curtis-style ladder. Poly-Mod sends Osc B and the filter envelope to "
+          "Osc A pitch, pulse width or the filter. Sync + PM ENV to Freq A is the sync-sweep lead." },
+        { "OB", "VCO 2", "X-MOD", "Cross-mod: VCO 2 frequency-modulates VCO 1.",
+          "ENV>VCO1", "Filter envelope to VCO 1 pitch (up to 24 semitones either way).",
+          "MODE", "SEM-style filter mode: low-pass, notch, band-pass, high-pass (blends in between).",
+          "OB: two loose, drifting VCOs into a 12 dB SEM-style state-variable filter with a low-pass to notch to band-pass to "
+          "high-pass mode. Big brass stabs, fat detuned pads and the famous jump lead. Turn up Vintage for wider voice-card spread." },
+        { "CS", "OSC 2", "RING", "Ring modulator: blends the oscillator mix toward Osc 1 x Osc 2 for bells and metallic tones.",
+          "ENV>OSC1", "Filter envelope to oscillator 1 pitch (up to 24 semitones either way).",
+          "HPF", "Series resonant high-pass in front of the low-pass (20 Hz to 2.5 kHz, follows Key).",
+          "CS: two oscillators and a ring modulator into a series resonant high-pass and low-pass. Touch adds brilliance from "
+          "velocity and aftertouch (channel or polyphonic), plus aftertouch vibrato. Slow brass and touch-sensitive leads." },
+    };
     constexpr int kCell = 64;
 }
 
@@ -124,6 +156,8 @@ void FilterView::paint (juce::Graphics& g)
     const int hp = (int) apvts.getRawParameterValue (pid::hpf)->load();
     const int model = (int) apvts.getRawParameterValue (pid::filterModel)->load();
     const float morph = apvts.getRawParameterValue (pid::fMorph)->load();
+    const int vmodel = (int) apvts.getRawParameterValue (pid::vModel)->load();
+    const float chr = apvts.getRawParameterValue (pid::vChar)->load();
     auto in = r.reduced (6.f, 6.f);
     juce::Path p;
     const int N = 120;
@@ -133,7 +167,42 @@ void FilterView::paint (juce::Graphics& g)
         const float w = f / fc;
         const std::complex<float> jw (0.f, w), one (1.f, 0.f);
         float mag = 1.f;
-        switch (model)
+        if (vmodel > 0)
+        {
+            const auto p1 = one + jw;
+            switch (vmodel)
+            {
+                case 1:
+                {
+                    const float k = res * (2.6f * (1.f - chr) + 4.15f * chr);
+                    const auto hm = (1.f - chr) / (p1 * p1) + chr / (p1 * p1 * p1 * p1);
+                    mag = std::abs (((1.f - chr) * (1.f + res * 0.35f) / (p1 * p1) + chr * (1.f + res * 0.6f) / (p1 * p1 * p1 * p1)) / (one + k * hm));
+                    break;
+                }
+                case 2: { auto d = p1 * p1 * p1 * p1 + res * 4.3f; mag = 1.1f / std::abs (d); break; }
+                case 3:
+                {
+                    const float kk = 2.f - 1.93f * res;
+                    auto d = jw * jw + kk * jw + one;
+                    const auto lp = one / d, hpv = jw * jw / d, notch = lp + hpv, bp = jw / d * std::min (kk, 1.f) * 1.3f;
+                    const float m = chr * 3.f;
+                    std::complex<float> h = m < 1.f ? lp + (notch - lp) * m : (m < 2.f ? notch + (bp - notch) * (m - 1.f) : bp + (hpv - bp) * (m - 2.f));
+                    mag = std::abs (h) * 1.2f;
+                    break;
+                }
+                default:
+                {
+                    const float kk = std::max (0.03f, 2.f - 2.f * res);
+                    auto d = jw * jw + kk * jw + one;
+                    const float fh = 20.f * std::exp2 (chr * 7.f);
+                    const std::complex<float> jh (0.f, f / fh);
+                    const auto hpCs = jh * jh / (jh * jh + 1.25f * jh + one);
+                    mag = std::abs (hpCs / d) * 1.25f;
+                    break;
+                }
+            }
+        }
+        else switch (model)
         {
             case 0: { auto d = (one + jw) * (one + jw) * (one + jw) * (one + jw) + res * 4.1f; mag = (1.f + res * 0.5f) / std::abs (d); break; }
             case 1: { auto d = (one + jw) * (one + jw) * (one + jw) + res * 8.2f; mag = (1.f + res * 0.5f) / std::abs (d); break; }
@@ -277,6 +346,24 @@ DreamPolyEditor::DreamPolyEditor (DreamPolyProcessor& p)
     addKnob (pid::mpePress, "PRESS", "MPE pressure opens the filter by this many octaves.", cOut);
     addKnob (pid::mpeSlide, "SLIDE", "MPE slide (CC74) moves the cutoff by this many octaves around the centre.", cOut);
 
+    // voice model (1.1)
+    addCombo (pid::vModel, "Voice model: Dream (the original voice) or a Jupiter-, Prophet-, OB- or CS-style two-oscillator voice.");
+    addCombo (pid::osc2Wave, "Oscillator 2 waveform.");
+    addToggle (pid::osc1Sync, "SYNC", "Hard-sync oscillator 1 to oscillator 2. Sweep oscillator 1 with ENV>OSC1 (or PM ENV) for sync leads.", cModel);
+    addKnob (pid::osc2Level, "OSC 2", "Oscillator 2 level in the mixer.", cModel);
+    addKnob (pid::osc2Semi, "SEMI", "Oscillator 2 interval in semitones.", cModel);
+    addKnob (pid::osc2Fine, "FINE", "Oscillator 2 detune in cents.", cModel);
+    addKnob (pid::xmod, "X-MOD", "", cModel);
+    addKnob (pid::modEnv, "ENV>OSC1", "", cModel);
+    addKnob (pid::vChar, "CHAR", "", cModel);
+    addKnob (pid::touch, "TOUCH", "Aftertouch (channel or polyphonic) opens the filter. In the CS model velocity adds brilliance too, and aftertouch adds vibrato and level.", cModel);
+    addKnob (pid::vintage, "VINTAGE", "Voice-card spread: each voice gets its own small cutoff, envelope, tuning and level offsets, like a vintage poly.", cModel);
+    modelNotes.setFont (juce::FontOptions (12.5f));
+    modelNotes.setColour (juce::Label::textColourId, textBright.withAlpha (0.85f));
+    modelNotes.setJustificationType (juce::Justification::topLeft);
+    modelNotes.setMinimumHorizontalScale (1.f);
+    addAndMakeVisible (modelNotes);
+
     for (auto* v : { &fEnvView, &aEnvView })
         addAndMakeVisible (*v);
     addAndMakeVisible (filterView);
@@ -317,7 +404,8 @@ DreamPolyEditor::DreamPolyEditor (DreamPolyProcessor& p)
     addAndMakeVisible (keyboard);
 
     refreshPresetText();
-    setSize (1480, 614);
+    updateModelLabels();
+    setSize (1480, 752);
     startTimerHz (25);
 }
 
@@ -537,6 +625,21 @@ void DreamPolyEditor::resized()
         scopeView.setBounds (row.reduced (10, 0).withTrimmedTop (30).withTrimmedBottom (10));
     }
     area.removeFromTop (gap);
+    // row D: voice model | model notes
+    {
+        auto row = area.removeFromTop (rowH - 20);
+        auto vm = row.removeFromLeft (8 * kCell + 20 + 40);
+        auto c = section (vm, "VOICE MODEL", cModel);
+        auto hdr = juce::Rectangle<int> (vm.getRight() - 10 - 300, vm.getY() + 6, 300, 20);
+        combos[pid::vModel]->cb.setBounds (hdr.removeFromLeft (110)); hdr.removeFromLeft (6);
+        combos[pid::osc2Wave]->cb.setBounds (hdr.removeFromLeft (110)); hdr.removeFromLeft (6);
+        toggles[pid::osc1Sync]->b.setBounds (hdr);
+        placeKnobs (c.withTrimmedLeft (20), { pid::osc2Level, pid::osc2Semi, pid::osc2Fine, pid::xmod, pid::modEnv, pid::vChar, pid::touch, pid::vintage });
+        row.removeFromLeft (gap);
+        c = section (row, "MODEL NOTES", cModel);
+        modelNotes.setBounds (c.reduced (2, 0).withTrimmedBottom (8));
+    }
+    area.removeFromTop (gap);
     keyboard.setBounds (area.removeFromTop (80).reduced (0, 0));
 }
 
@@ -561,12 +664,15 @@ void DreamPolyEditor::mouseDown (const juce::MouseEvent& e)
 void DreamPolyEditor::timerCallback()
 {
     level = std::max (proc.outLevel.load(), level * 0.85f);
+    updateModelLabels();
+    const int model = (int) proc.apvts.getRawParameterValue (pid::vModel)->load();
     for (auto& kv : knobs)
     {
         auto& k = *kv.second;
         if (auto* par = proc.apvts.getParameter (k.pid))
         {
-            const auto t = par->getCurrentValueAsText();
+            const auto t = k.pid == pid::vChar ? dp::characterText (model, proc.apvts.getRawParameterValue (pid::vChar)->load())
+                                               : par->getCurrentValueAsText();
             if (k.value.getText() != t) k.value.setText (t, juce::dontSendNotification);
         }
         const int cc = proc.ccForParameter (k.paramIndex);
@@ -587,6 +693,39 @@ void DreamPolyEditor::timerCallback()
     if (lastPresetShown != proc.currentPresetName) refreshPresetText();
     filterView.repaint(); fEnvView.repaint(); aEnvView.repaint(); scopeView.repaint();
     repaint (meterArea.expanded (2, 20));
+}
+
+void DreamPolyEditor::updateModelLabels()
+{
+    const int model = juce::jlimit (0, 4, (int) proc.apvts.getRawParameterValue (pid::vModel)->load());
+    if (model == shownModel) return;
+    shownModel = model;
+    const auto& t = kModelText[model];
+    auto setKnob = [this] (const char* id, const char* titleText, const char* tip)
+    {
+        auto& k = *knobs[id];
+        k.title = titleText;
+        k.name.setText (titleText, juce::dontSendNotification);
+        if (tip != nullptr) k.s.setTooltip (tip);
+    };
+    setKnob (pid::osc2Level, t.osc2, nullptr);
+    setKnob (pid::xmod, t.xmod, t.xmodTip);
+    setKnob (pid::modEnv, t.env, t.envTip);
+    setKnob (pid::vChar, t.chr, t.chrTip);
+    modelNotes.setText (t.notes, juce::dontSendNotification);
+    const bool classic = model > 0;
+    const float dim = 0.35f;
+    for (auto id : { pid::osc2Level, pid::osc2Semi, pid::osc2Fine, pid::xmod, pid::modEnv, pid::vChar, pid::touch, pid::vintage })
+        for (juce::Component* c : { (juce::Component*) &knobs[id]->s, (juce::Component*) &knobs[id]->name, (juce::Component*) &knobs[id]->value })
+            c->setAlpha (classic ? 1.f : dim);
+    combos[pid::osc2Wave]->cb.setAlpha (classic ? 1.f : dim);
+    toggles[pid::osc1Sync]->b.setAlpha (classic ? 1.f : dim);
+    // the Dream-only oscillator and filter model controls
+    combos[pid::oscModel]->cb.setAlpha (classic ? dim : 1.f);
+    combos[pid::filterModel]->cb.setAlpha (classic ? dim : 1.f);
+    for (auto id : { pid::oscShape, pid::fMorph })
+        for (juce::Component* c : { (juce::Component*) &knobs[id]->s, (juce::Component*) &knobs[id]->name, (juce::Component*) &knobs[id]->value })
+            c->setAlpha (classic ? dim : 1.f);
 }
 
 void DreamPolyEditor::refreshPresetText()
