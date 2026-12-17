@@ -1,0 +1,129 @@
+# Ableton Live preset pack: one-click .adv presets for every plug-in's factory presets.
+#
+# Builds each plug-in as a Linux VST3, hosts it with tools/ableton-presets/dumper to
+# capture the exact state of every factory program, then writes a User Library pack
+# (Presets/<Instruments|Audio Effects>/OlAudio/<Plug-in>/<Preset>.adv). VST3 state is
+# the same on every OS, so the pack works in Live on Mac and Windows.
+#
+# The pack is uploaded as the "Ableton-Presets" artifact. Installers can run this
+# workflow with workflow_call, or download the artifact from the latest run on main.
+
+name: Ableton presets
+
+on:
+  push:
+    branches: [main]
+    paths: ['tools/ableton-presets/**', '.github/workflows/ableton-presets.yml']
+  pull_request:
+    paths: ['tools/ableton-presets/**', '.github/workflows/ableton-presets.yml']
+  workflow_dispatch:
+    inputs:
+      plugins:
+        description: 'Plug-in folder names separated by spaces, or "all"'
+        default: all
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ableton-presets-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  APT_DEPS: >-
+    libasound2-dev libx11-dev libxcomposite-dev libxcursor-dev libxinerama-dev libxrandr-dev
+    libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb ninja-build
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      plugins: ${{ steps.pick.outputs.plugins }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: pick
+        env:
+          INPUT: ${{ github.event.inputs.plugins }}
+        run: |
+          all=$(for d in plugins/*/; do [ -f "$d/CMakeLists.txt" ] && grep -q juce_add_plugin "$d/CMakeLists.txt" && basename "$d"; done)
+          if [ -z "$INPUT" ] || [ "$INPUT" = all ]; then picked="$all"; else picked="$INPUT"; fi
+          json=$(printf '%s\n' $picked | jq -R . | jq -sc 'map(select(length>0))')
+          echo "Plug-ins: $json"
+          echo "plugins=$json" >> "$GITHUB_OUTPUT"
+
+  dumper:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y $APT_DEPS
+      - name: Build preset dumper
+        run: |
+          cmake -S tools/ableton-presets/dumper -B build/dumper -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/dumper --parallel
+          cp build/dumper/PresetDumper_artefacts/Release/PresetDumper preset-dumper
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preset-dumper
+          path: preset-dumper
+          if-no-files-found: error
+
+  dump:
+    needs: [plan, dumper]
+    name: ${{ matrix.plugin }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        plugin: ${{ fromJSON(needs.plan.outputs.plugins) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y $APT_DEPS
+      - uses: actions/download-artifact@v4
+        with:
+          name: preset-dumper
+      - name: Build and capture presets
+        run: |
+          chmod +x preset-dumper
+          tools/ableton-presets/dump-plugin.sh "${{ matrix.plugin }}" ./preset-dumper dumps
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dump-${{ matrix.plugin }}
+          path: dumps/
+          if-no-files-found: error
+
+  pack:
+    needs: dump
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dump-*
+          path: dumps
+          merge-multiple: true
+      - name: Write .adv presets
+        run: python3 tools/ableton-presets/make_pack.py dumps "pack/OlAudio Presets"
+      - name: Check every preset is valid gzipped XML
+        run: python3 tools/ableton-presets/check_pack.py "pack/OlAudio Presets"
+      - name: Summary
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d = json.load(open("pack/OlAudio Presets/pack-index.json"))
+          print("| Plug-in | Folder | Presets |\n|---|---|---|")
+          for p in d["plugins"]:
+              print(f"| {p['plugin']} | {p['category']} | {len(p['presets'])} |")
+          print(f"\n**{sum(len(p['presets']) for p in d['plugins'])} presets** across {len(d['plugins'])} plug-ins.")
+          if d["skipped"]:
+              print("\nNo host-visible factory presets (skipped): " + ", ".join(d["skipped"]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ableton-Presets
+          path: pack/
+          if-no-files-found: error
