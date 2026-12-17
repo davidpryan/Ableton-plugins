@@ -121,24 +121,34 @@ private:
     int w = 0; float inDb[N] {}, outDb[N] {}, gn[N] {};
     Mode mode; Colour col; juce::Rectangle<float> plot; bool dragging = false;
 
+    int model() const { return juce::jlimit (0, 4, (int) (proc.apvts.getRawParameterValue (kParamDefs[cpModel].id)->load() + 0.5f)); }
+    bool isOpto() const { return model() == M_Style && (int) (proc.apvts.getRawParameterValue (kParamDefs[cpStyle].id)->load() + 0.5f) == S_Opto; }
     juce::RangedAudioParameter* handleParam() const
     {
         if (mode == Comp)
         {
-            const int st = (int) (proc.apvts.getRawParameterValue (kParamDefs[cpStyle].id)->load() + 0.5f);
-            return proc.apvts.getParameter (kParamDefs[st == S_Opto ? opPeak : (st == S_Bus ? cpThresh : cpThresh)].id);
+            switch (model())
+            {
+                case M_Fet:    return proc.apvts.getParameter (kParamDefs[fetInput].id);
+                case M_VariMu: return proc.apvts.getParameter (kParamDefs[vmThresh].id);
+                case M_Ott:    return nullptr;
+                default: break;
+            }
+            return proc.apvts.getParameter (kParamDefs[isOpto() ? opPeak : cpThresh].id);
         }
         if (mode == Clip) return proc.apvts.getParameter (kParamDefs[ckCeiling].id);
         return nullptr;
     }
     float handleDb (float v) const
     {
-        if (mode == Comp && (int) (proc.apvts.getRawParameterValue (kParamDefs[cpStyle].id)->load() + 0.5f) == S_Opto) return -3.f - 0.5f * v;
+        if (mode == Comp && model() == M_Fet) return Engine::kFetThreshold - v;
+        if (mode == Comp && isOpto()) return -3.f - 0.5f * v;
         return v;
     }
     float dbToParam (float db) const
     {
-        if (mode == Comp && (int) (proc.apvts.getRawParameterValue (kParamDefs[cpStyle].id)->load() + 0.5f) == S_Opto) return (-3.f - db) * 2.f;
+        if (mode == Comp && model() == M_Fet) return Engine::kFetThreshold - db;
+        if (mode == Comp && isOpto()) return (-3.f - db) * 2.f;
         return db;
     }
     juce::String modeLabel() const { return mode == Clip ? "Ceiling" : "Thresh"; }
@@ -180,7 +190,22 @@ public:
         auto Y = [&] (float db) { return sq.getBottom() - sq.getHeight() * (db + 60.f) / 60.f; };
         g.setColour (dim.withAlpha (0.5f)); g.drawLine (X (-60.f), Y (-60.f), X (0.f), Y (0.f), 1.f);
         juce::Path p;
-        if (kind == CompCurve)
+        const int mdl = juce::jlimit (0, 4, (int) (proc.apvts.getRawParameterValue (kParamDefs[cpModel].id)->load() + 0.5f));
+        if (kind == CompCurve && mdl != M_Style)
+        {
+            float vals[kNumParams];
+            for (int i = 0; i < kNumParams; ++i) vals[i] = proc.apvts.getRawParameterValue (kParamDefs[i].id)->load();
+            for (int i = 0; i <= 120; ++i)
+            {
+                const float in = -60.f + 60.f * (float) i / 120.f;
+                const float out = juce::jlimit (-60.f, 0.f, in + Engine::modelStaticGain (vals, in));
+                if (i == 0) p.startNewSubPath (X (in), Y (out)); else p.lineTo (X (in), Y (out));
+            }
+            g.setColour (col.withAlpha (0.4f));
+            if (mdl == M_Ott) { g.drawHorizontalLine ((int) Y (-30.f - vals[ottIn]), sq.getX(), sq.getRight()); g.drawHorizontalLine ((int) Y (-40.f - vals[ottIn]), sq.getX(), sq.getRight()); }
+            else g.drawHorizontalLine ((int) Y (mdl == M_Fet ? Engine::kFetThreshold - vals[fetInput] : (mdl == M_VariMu ? vals[vmThresh] : vals[cpThresh])), sq.getX(), sq.getRight());
+        }
+        else if (kind == CompCurve)
         {
             const auto e = effectiveComp (proc.apvts);
             for (int i = 0; i <= 120; ++i)
@@ -268,6 +293,37 @@ public:
     }
 private:
     float value = 0;
+};
+
+/** OTT: three centre-zero bars showing each band's upward (up) and downward (down) gain change. */
+class OttMeter : public juce::Component
+{
+public:
+    void set (const float* g) { for (int b = 0; b < 3; ++b) v[b] += (g[b] - v[b]) * 0.5f; repaint(); }
+    void paint (juce::Graphics& gr) override
+    {
+        auto r = getLocalBounds().toFloat();
+        gr.setColour (panel); gr.fillRoundedRectangle (r, 6.f);
+        auto inner = r.reduced (10.f, 8.f);
+        auto labels = inner.removeFromBottom (14.f);
+        const float w = inner.getWidth() / 3.f, cy = inner.getCentreY();
+        static const char* names[3] = { "LOW", "MID", "HIGH" };
+        for (int b = 0; b < 3; ++b)
+        {
+            auto bar = juce::Rectangle<float> (inner.getX() + w * (float) b + 8.f, inner.getY(), w - 16.f, inner.getHeight());
+            gr.setColour (bg); gr.fillRect (bar);
+            const float h = bar.getHeight() * 0.5f * juce::jlimit (0.f, 1.f, std::fabs (v[b]) / 24.f);
+            gr.setColour (v[b] >= 0 ? mbCol : grCol);
+            if (v[b] >= 0) gr.fillRect (bar.getX(), cy - h, bar.getWidth(), h); else gr.fillRect (bar.getX(), cy, bar.getWidth(), h);
+            gr.setColour (edge); gr.drawHorizontalLine ((int) cy, bar.getX(), bar.getRight());
+            gr.setColour (text); gr.setFont (10.f);
+            gr.drawText ((v[b] >= 0 ? "+" : "") + juce::String (v[b], 1), bar.toNearestInt().removeFromTop (14), juce::Justification::centred);
+            gr.setColour (dim);
+            gr.drawText (names[b], juce::Rectangle<float> (bar.getX(), labels.getY(), bar.getWidth(), 14.f), juce::Justification::centred);
+        }
+    }
+private:
+    float v[3] {};
 };
 
 /** Multiband display: spectrum, crossover handles, thresholds and per-band meters. */

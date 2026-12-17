@@ -20,7 +20,7 @@ CompressorEditor::CompressorEditor (CompressorProcessor& p)
       kIn (p.apvts, inGain, "INPUT", masterCol), kOut (p.apvts, outGain, "OUTPUT", masterCol), kMix (p.apvts, mix, "MIX", masterCol),
       msBtn (p.apvts, msMode, "Mid / Side", masterCol),
       compHist (p, HistoryDisplay::Comp, compCol), compCurve (p, CurveDisplay::CompCurve, compCol),
-      style (p.apvts, cpStyle), detector (p.apvts, cpDetect), busRatioC (p.apvts, busRatio), busAttackC (p.apvts, busAttack), busReleaseC (p.apvts, busRelease),
+      detector (p.apvts, cpDetect), busRatioC (p.apvts, busRatio), busAttackC (p.apvts, busAttack), busReleaseC (p.apvts, busRelease),
       kThr (p.apvts, cpThresh, "THRESHOLD", compCol), kRatio (p.apvts, cpRatio, "RATIO", compCol), kKnee (p.apvts, cpKnee, "KNEE", compCol),
       kAtk (p.apvts, cpAttack, "ATTACK", compCol), kRel (p.apvts, cpRelease, "RELEASE", compCol), kMakeup (p.apvts, cpMakeup, "GAIN", compCol),
       kCMix (p.apvts, cpMix, "COMP MIX", compCol), kRange (p.apvts, cpRange, "RANGE", compCol), kLook (p.apvts, cpLookahead, "LOOKAHEAD", compCol),
@@ -29,6 +29,15 @@ CompressorEditor::CompressorEditor (CompressorProcessor& p)
       tAutoRel (p.apvts, cpAutoRel, "Auto Release", compCol), tAutoGain (p.apvts, cpAutoGain, "Auto Gain", compCol),
       tScExt (p.apvts, cpScExt, "Ext. Sidechain", compCol), tScListen (p.apvts, cpScListen, "Listen", compCol),
       tLimit (p.apvts, opLimit, "Limit", compCol), tNoise (p.apvts, opNoise, "Noise", compCol),
+      kFetIn (p.apvts, fetInput, "INPUT", compCol, true), kFetOut (p.apvts, fetOutput, "OUTPUT", compCol, true),
+      kFetAtk (p.apvts, fetAttack, "ATTACK", compCol), kFetRel (p.apvts, fetRelease, "RELEASE", compCol),
+      kVmThr (p.apvts, vmThresh, "THRESHOLD", compCol, true), kVmOut (p.apvts, vmOutput, "OUTPUT", compCol, true), kVmDrive (p.apvts, vmDrive, "TUBE DRIVE", compCol),
+      kOttDepth (p.apvts, ottDepth, "DEPTH", compCol, true), kOttTime (p.apvts, ottTime, "TIME", compCol), kOttUp (p.apvts, ottUp, "UPWARD", compCol),
+      kOttDown (p.apvts, ottDown, "DOWNWARD", compCol), kOttIn (p.apvts, ottIn, "IN GAIN", compCol), kOttOut (p.apvts, ottOut, "OUT GAIN", compCol),
+      kOttLow (p.apvts, ottLow, "LOW", compCol), kOttMid (p.apvts, ottMid, "MID", compCol), kOttHigh (p.apvts, ottHigh, "HIGH", compCol),
+      kOttX1 (p.apvts, ottX1, "LOW / MID", compCol), kOttX2 (p.apvts, ottX2, "MID / HIGH", compCol),
+      kDpPunch (p.apvts, dpPunch, "PUNCH", compCol), kDpBody (p.apvts, dpBody, "BODY", compCol), kDpCrush (p.apvts, dpCrush, "CRUSH", compCol),
+      fetRatioC (p.apvts, fetRatio), vmTimeC (p.apvts, vmTime),
       bandDisplay (p), bModeC (p.apvts, mb1Mode), phaseC (p.apvts, mbPhase),
       kMbKnee (p.apvts, mbKnee, "KNEE", mbCol), kBThr (p.apvts, mb1Thr, "THRESHOLD", mbCol), kBRatio (p.apvts, mb1Ratio, "RATIO", mbCol),
       kBAtt (p.apvts, mb1Att, "ATTACK", mbCol), kBRel (p.apvts, mb1Rel, "RELEASE", mbCol), kBGain (p.apvts, mb1Gain, "GAIN", mbCol),
@@ -80,13 +89,16 @@ CompressorEditor::CompressorEditor (CompressorProcessor& p)
     setupLabel (latencyLabel, "", juce::Justification::centredRight, 11.f); add (latencyLabel);
     setupLabel (scLabel, "", juce::Justification::centredLeft, 11.f); add (scLabel);
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &compHist, &compCurve, &needle, &grBar, &style, &detector, &busRatioC, &busAttackC, &busReleaseC,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &compHist, &compCurve, &needle, &grBar, &styleCombo, &detector, &busRatioC, &busAttackC, &busReleaseC,
         &kThr, &kRatio, &kKnee, &kAtk, &kRel, &kMakeup, &kCMix, &kRange, &kLook, &kLink, &kChar, &kScHp, &kScLp, &kPeak,
         &tAutoRel, &tAutoGain, &tScExt, &tScListen, &tLimit, &tNoise, &styleLbl, &detLbl, &busRatioLbl, &busAtkLbl, &busRelLbl, &scGroupLbl,
+        &kFetIn, &kFetOut, &kFetAtk, &kFetRel, &kVmThr, &kVmOut, &kVmDrive, &kOttDepth, &kOttTime, &kOttUp, &kOttDown, &kOttIn, &kOttOut,
+        &kOttLow, &kOttMid, &kOttHigh, &kOttX1, &kOttX2, &kDpPunch, &kDpBody, &kDpCrush, &fetRatioC, &vmTimeC, &fetRatioLbl, &vmTimeLbl, &ottMeter,
         &bandDisplay, &bandsC, &bModeC, &kMbKnee, &kBThr, &kBRatio, &kBAtt, &kBRel, &kBGain, &kBRange, &tBSolo, &tBByp, &tBSc, &bandsLbl, &bandTitle, &modeLbl, &phaseC, &phaseLbl,
         &tsHist, &kTsAtk, &kTsSus, &kTsSpeed, &kTsOut, &tTsSc, &ckHist, &ckCurve, &kCkDrive, &kCkCeil, &kCkKnee, &kCkMix, &ckShapeC, &ckOsC, &ckShapeLbl, &ckOsLbl })
         add (*c);
     setupLabel (styleLbl, "STYLE"); setupLabel (detLbl, "DETECTOR"); setupLabel (busRatioLbl, "RATIO"); setupLabel (busAtkLbl, "ATTACK"); setupLabel (busRelLbl, "RELEASE");
+    setupLabel (fetRatioLbl, "RATIO"); setupLabel (vmTimeLbl, "TIME");
     setupLabel (scGroupLbl, "SIDECHAIN"); setupLabel (bandsLbl, "BANDS"); setupLabel (phaseLbl, "PHASE"); setupLabel (modeLbl, "MODE"); setupLabel (ckShapeLbl, "SHAPE"); setupLabel (ckOsLbl, "OVERSAMPLING");
     setupLabel (bandTitle, "BAND 1", juce::Justification::centredLeft, 14.f); bandTitle.setColour (juce::Label::textColourId, mbCol);
     bandDisplay.onSelect = [this] (int b) { selectBand (b); };
@@ -98,6 +110,27 @@ CompressorEditor::CompressorEditor (CompressorProcessor& p)
     bandsAtt->sendInitialUpdate();
     bandsC.onChange = [this] { bandsAtt->setValueAsCompleteGesture ((float) bandsC.getSelectedId()); };
 
+    // one STYLE menu drives two parameters: the eight classic styles (cpStyle, model = Style) and the wave 2 models (cpModel)
+    {
+        int id = 1;
+        styleCombo.addSectionHeading ("Styles");
+        for (auto& c : splitChoices (kParamDefs[cpStyle].choices)) styleCombo.addItem (c, id++);
+        styleCombo.addSectionHeading ("Models");
+        const auto models = splitChoices (kParamDefs[cpModel].choices);
+        for (size_t i = 1; i < models.size(); ++i) styleCombo.addItem (models[i], 8 + (int) i);
+        styleCombo.setTooltip ("Compressor style or model. Styles share one set of controls; FET, Vari-Mu, OTT and Drum Punch are separate engines with their own layout.");
+        styleAtt = std::make_unique<juce::ParameterAttachment> (*proc.apvts.getParameter (kParamDefs[cpStyle].id), [this] (float v) { styleVal = (int) (v + 0.5f); syncStyleCombo(); });
+        modelAtt = std::make_unique<juce::ParameterAttachment> (*proc.apvts.getParameter (kParamDefs[cpModel].id), [this] (float v) { modelVal = juce::jlimit (0, 4, (int) (v + 0.5f)); syncStyleCombo(); });
+        styleCombo.onChange = [this]
+        {
+            const int sel = styleCombo.getSelectedId();
+            if (sel <= 0) return;
+            if (sel <= 8) { modelAtt->setValueAsCompleteGesture (0.f); styleAtt->setValueAsCompleteGesture ((float) (sel - 1)); }
+            else modelAtt->setValueAsCompleteGesture ((float) (sel - 8));
+        };
+        styleAtt->sendInitialUpdate(); modelAtt->sendInitialUpdate();
+    }
+
     selectBand (0);
     setTab (0);
     updatePresetLabel();
@@ -105,6 +138,16 @@ CompressorEditor::CompressorEditor (CompressorProcessor& p)
 }
 
 CompressorEditor::~CompressorEditor() { stopTimer(); setLookAndFeel (nullptr); }
+
+int CompressorEditor::currentModel() const
+{
+    return juce::jlimit (0, 4, (int) (proc.apvts.getRawParameterValue (kParamDefs[cpModel].id)->load() + 0.5f));
+}
+
+void CompressorEditor::syncStyleCombo()
+{
+    styleCombo.setSelectedId (modelVal > 0 ? 8 + modelVal : juce::jlimit (0, 7, styleVal) + 1, juce::dontSendNotification);
+}
 
 juce::Colour CompressorEditor::tabColour (int t) const { return t == 0 ? compCol : t == 1 ? mbCol : t == 2 ? tsCol : ckCol; }
 
@@ -149,11 +192,15 @@ void CompressorEditor::layoutAll()
     const juce::Rectangle<int> main (44, 90, 912, 450);
     const bool isComp = tab == TabComp, isMb = tab == TabMb, isTs = tab == TabTs;
     const int st = (int) (proc.apvts.getRawParameterValue (kParamDefs[cpStyle].id)->load() + 0.5f);
-    const bool opto = st == S_Opto, bus = st == S_Bus;
+    const int mdl = currentModel();
+    const bool opto = mdl == M_Style && st == S_Opto, bus = mdl == M_Style && st == S_Bus;
+    const bool fetM = mdl == M_Fet, vmM = mdl == M_VariMu, ottM = mdl == M_Ott, dpM = mdl == M_DrumPunch;
 
     auto show = [] (std::initializer_list<juce::Component*> cs, bool v) { for (auto* c : cs) c->setVisible (v); };
-    show ({ &compHist, &compCurve, &needle, &grBar, &style, &detector, &busRatioC, &busAttackC, &busReleaseC, &kThr, &kRatio, &kKnee, &kAtk, &kRel, &kMakeup, &kCMix, &kRange, &kLook, &kLink, &kChar, &kScHp, &kScLp, &kPeak,
-            &tAutoRel, &tAutoGain, &tScExt, &tScListen, &tLimit, &tNoise, &styleLbl, &detLbl, &busRatioLbl, &busAtkLbl, &busRelLbl, &scGroupLbl }, false);
+    show ({ &compHist, &compCurve, &needle, &grBar, &styleCombo, &detector, &busRatioC, &busAttackC, &busReleaseC, &kThr, &kRatio, &kKnee, &kAtk, &kRel, &kMakeup, &kCMix, &kRange, &kLook, &kLink, &kChar, &kScHp, &kScLp, &kPeak,
+            &tAutoRel, &tAutoGain, &tScExt, &tScListen, &tLimit, &tNoise, &styleLbl, &detLbl, &busRatioLbl, &busAtkLbl, &busRelLbl, &scGroupLbl,
+            &kFetIn, &kFetOut, &kFetAtk, &kFetRel, &kVmThr, &kVmOut, &kVmDrive, &kOttDepth, &kOttTime, &kOttUp, &kOttDown, &kOttIn, &kOttOut,
+            &kOttLow, &kOttMid, &kOttHigh, &kOttX1, &kOttX2, &kDpPunch, &kDpBody, &kDpCrush, &fetRatioC, &vmTimeC, &fetRatioLbl, &vmTimeLbl, &ottMeter }, false);
     show ({ &bandDisplay, &bandsC, &bModeC, &kMbKnee, &kBThr, &kBRatio, &kBAtt, &kBRel, &kBGain, &kBRange, &tBSolo, &tBByp, &tBSc, &bandsLbl, &bandTitle, &modeLbl, &phaseC, &phaseLbl }, false);
     show ({ &tsHist, &kTsAtk, &kTsSus, &kTsSpeed, &kTsOut, &tTsSc }, false);
     show ({ &ckHist, &ckCurve, &kCkDrive, &kCkCeil, &kCkKnee, &kCkMix, &ckShapeC, &ckOsC, &ckShapeLbl, &ckOsLbl }, false);
@@ -168,16 +215,52 @@ void CompressorEditor::layoutAll()
 
     if (isComp)
     {
-        show ({ &compHist, &compCurve, &style, &styleLbl, &kMakeup, &kCMix, &kScHp, &kScLp, &tScExt, &tScListen, &scGroupLbl }, true);
+        show ({ &compHist, &compCurve, &styleCombo, &styleLbl, &kMakeup, &kCMix, &kScHp, &kScLp, &tScExt, &tScListen, &scGroupLbl }, true);
         compHist.setBounds (main.getX(), main.getY(), 620, 204);
         compCurve.setBounds (main.getX() + 628, main.getY(), 284, 110);
         grBar.setBounds (main.getX() + 628, main.getY() + 120, 284, 26);
         needle.setBounds (main.getX() + 628, main.getY() + 116, 284, 88);
-        grBar.setVisible (! (opto || bus)); needle.setVisible (opto || bus);
+        ottMeter.setBounds (main.getX() + 628, main.getY() + 116, 284, 88);
+        const bool analog = opto || bus || fetM || vmM;
+        grBar.setVisible (! analog && ! ottM); needle.setVisible (analog); ottMeter.setVisible (ottM);
 
         const int y1 = main.getY() + 214, y2 = y1 + kh + 4;
-        styleLbl.setBounds (main.getX(), y1, 80, 14); style.setBounds (main.getX(), y1 + 16, 130, 26);
-        if (opto)
+        styleLbl.setBounds (main.getX(), y1, 80, 14); styleCombo.setBounds (main.getX(), y1 + 16, 130, 26);
+        const int x0 = main.getX();
+        if (fetM)
+        {
+            show ({ &kFetIn, &kFetOut, &fetRatioC, &fetRatioLbl, &kFetAtk, &kFetRel, &kLink, &kChar, &kRange }, true);
+            kMakeup.setVisible (false);
+            kFetIn.setBounds (x0 + 150, y1 - 6, 130, 124); kFetOut.setBounds (x0 + 290, y1 - 6, 130, 124);
+            fetRatioLbl.setBounds (x0 + 440, y1, 100, 14); fetRatioC.setBounds (x0 + 440, y1 + 16, 100, 26);
+            kFetAtk.setBounds (x0 + 560, y1, kw, kh); kFetRel.setBounds (x0 + 662, y1, kw, kh); kCMix.setBounds (x0 + 764, y1, kw, kh);
+            layoutRow ({ x0 + 560, y2 + 24, 320, kh - 10 }, { &kLink, &kChar, &kRange }, kw, 6);
+        }
+        else if (vmM)
+        {
+            show ({ &kVmThr, &kVmOut, &vmTimeC, &vmTimeLbl, &kVmDrive, &kLink, &kRange }, true);
+            kMakeup.setVisible (false);
+            kVmThr.setBounds (x0 + 150, y1 - 6, 130, 124); kVmOut.setBounds (x0 + 290, y1 - 6, 130, 124);
+            vmTimeLbl.setBounds (x0 + 440, y1, 100, 14); vmTimeC.setBounds (x0 + 440, y1 + 16, 100, 26);
+            kVmDrive.setBounds (x0 + 560, y1, kw, kh); kCMix.setBounds (x0 + 662, y1, kw, kh); kLink.setBounds (x0 + 764, y1, kw, kh);
+            kRange.setBounds (x0 + 560, y2 + 24, kw, kh - 10);
+        }
+        else if (ottM)
+        {
+            show ({ &kOttDepth, &kOttTime, &kOttUp, &kOttDown, &kOttIn, &kOttOut, &kOttLow, &kOttMid, &kOttHigh, &kOttX1, &kOttX2 }, true);
+            kMakeup.setVisible (false); kCMix.setVisible (false);
+            kOttDepth.setBounds (x0 + 150, y1 - 6, 130, 124);
+            layoutRow ({ x0 + 296, y1, 600, kh }, { &kOttTime, &kOttUp, &kOttDown, &kOttIn, &kOttOut }, kw, 8);
+            layoutRow ({ x0 + 296, y2 + 10, 600, kh }, { &kOttLow, &kOttMid, &kOttHigh, &kOttX1, &kOttX2 }, kw, 8);
+        }
+        else if (dpM)
+        {
+            show ({ &kThr, &kRatio, &kKnee, &kAtk, &kRel, &kDpPunch, &kDpBody, &kDpCrush, &kLink, &tAutoGain }, true);
+            layoutRow ({ x0 + 140, y1, 780, kh }, { &kThr, &kRatio, &kKnee, &kAtk, &kRel, &kMakeup, &kCMix }, kw, 8);
+            tAutoGain.setBounds (x0, y1 + 50, 130, 24);
+            layoutRow ({ x0 + 140, y2, 800, kh }, { &kDpPunch, &kDpBody, &kDpCrush, &kLink }, kw, 8);
+        }
+        else if (opto)
         {
             show ({ &kPeak, &tLimit, &tNoise }, true);
             kPeak.setBounds (main.getX() + 150, y1 - 6, 130, 124);
@@ -210,12 +293,15 @@ void CompressorEditor::layoutAll()
             detLbl.setBounds (main.getX(), y2 + 2, 80, 14); detector.setBounds (main.getX(), y2 + 18, 130, 26);
         }
         // sidechain group (all styles share the same cluster, bottom row)
-        const int scx = opto ? main.getX() + 150 : (bus ? main.getX() + 150 : main.getX() + 140 + 4 * (kw + 8) + 24);
-        const int scy = (opto || bus) ? y2 + 22 : y2;
+        const bool bigRow = opto || bus || fetM || vmM;
+        const int scx = bigRow ? main.getX() + 150 : main.getX() + 140 + 4 * (kw + 8) + 24;
+        const int scy = bigRow ? y2 + 22 : y2;
         scGroupLbl.setBounds (scx, scy - 2, 90, 14);
         kScHp.setBounds (scx, scy + 12, kw, kh - 10); kScLp.setBounds (scx + kw + 6, scy + 12, kw, kh - 10);
         tScExt.setBounds (scx + 2 * kw + 16, scy + 24, 112, 28); tScListen.setBounds (scx + 2 * kw + 16, scy + 58, 112, 28);
-        if (opto || bus) { tAutoRel.setVisible (false); tAutoGain.setVisible (false); }
+        if (bigRow || ottM) { tAutoRel.setVisible (false); tAutoGain.setVisible (false); }
+        if (dpM) tAutoGain.setVisible (true);
+        if (ottM) for (auto* c : std::initializer_list<juce::Component*> { &kScHp, &kScLp, &tScExt, &tScListen, &scGroupLbl }) c->setVisible (false);
     }
     else if (isMb)
     {
@@ -279,7 +365,7 @@ void CompressorEditor::timerCallback()
         compHist.push (inPk, outPk, grNow);
         const float inDb = juce::Decibels::gainToDecibels (inPk, -90.f);
         compCurve.setLive (inDb, inDb - grNow);
-        needle.set (grNow); grBar.set (grNow);
+        needle.set (grNow); grBar.set (grNow); ottMeter.set (m.ottGr);
     }
     else if (tab == TabMb) bandDisplay.update (m);
     else if (tab == TabTs) tsHist.push (inPk, outPk, m.tsGain);
@@ -291,7 +377,8 @@ void CompressorEditor::timerCallback()
     }
     const int st = (int) (proc.apvts.getRawParameterValue (kParamDefs[cpStyle].id)->load() + 0.5f);
     const int nb = (int) (proc.apvts.getRawParameterValue (kParamDefs[mbBands].id)->load() + 0.5f);
-    if (st != lastStyle || nb != lastBands) { lastStyle = st; lastBands = nb; if (selBand >= nb) selectBand (nb - 1); layoutAll(); }
+    const int stKey = st + 16 * currentModel();
+    if (stKey != lastStyle || nb != lastBands) { lastStyle = stKey; lastBands = nb; if (selBand >= nb) selectBand (nb - 1); layoutAll(); }
     const int lat = proc.getReportedLatency();
     latencyLabel.setText ("Latency " + juce::String (lat) + " samples (" + juce::String (1000.0 * lat / proc.getSampleRateHz(), 1) + " ms)", juce::dontSendNotification);
     scLabel.setText (proc.isSidechainConnected() ? "Sidechain input active" : "Sidechain input not connected", juce::dontSendNotification);

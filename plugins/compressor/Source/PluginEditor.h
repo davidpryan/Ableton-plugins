@@ -27,6 +27,8 @@ private:
     void savePresetDialog();
     void selectBand (int b);
     void updatePresetLabel();
+    void syncStyleCombo();
+    int currentModel() const;
     juce::Colour tabColour (int t) const;
 
     CompressorProcessor& proc;
@@ -52,10 +54,20 @@ private:
     cmp::ui::CurveDisplay compCurve;
     cmp::ui::NeedleMeter needle;
     cmp::ui::GrBar grBar;
-    Choice style, detector, busRatioC, busAttackC, busReleaseC;
+    juce::ComboBox styleCombo;
+    std::unique_ptr<juce::ParameterAttachment> styleAtt, modelAtt;
+    int styleVal = 0, modelVal = 0;   // latest values from the attachments (the raw atomics can lag inside the callback)
+    Choice detector, busRatioC, busAttackC, busReleaseC;
     Knob kThr, kRatio, kKnee, kAtk, kRel, kMakeup, kCMix, kRange, kLook, kLink, kChar, kScHp, kScLp, kPeak;
     Toggle tAutoRel, tAutoGain, tScExt, tScListen, tLimit, tNoise;
     juce::Label styleLbl, detLbl, busRatioLbl, busAtkLbl, busRelLbl, scGroupLbl;
+    // wave 2 models
+    Knob kFetIn, kFetOut, kFetAtk, kFetRel, kVmThr, kVmOut, kVmDrive;
+    Knob kOttDepth, kOttTime, kOttUp, kOttDown, kOttIn, kOttOut, kOttLow, kOttMid, kOttHigh, kOttX1, kOttX2;
+    Knob kDpPunch, kDpBody, kDpCrush;
+    Choice fetRatioC, vmTimeC;
+    juce::Label fetRatioLbl, vmTimeLbl;
+    cmp::ui::OttMeter ottMeter;
 
     // multiband tab
     cmp::ui::BandDisplay bandDisplay;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Compressor VERSION 1.0.0 LANGUAGES C CXX)
+project(Compressor VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,4 +52,19 @@ target_link_libraries(Compressor
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 if(MSVC)
     target_compile_options(Compressor PRIVATE /O2)
+endif()
+
+# Renders the editor to PNG (run under xvfb-run on Linux): CompressorScreenshot <output dir>
+option(COMP_BUILD_SCREENSHOT "Build the editor screenshot tool" OFF)
+if(COMP_BUILD_SCREENSHOT)
+    juce_add_console_app(CompressorScreenshot PRODUCT_NAME "CompressorScreenshot")
+    target_sources(CompressorScreenshot PRIVATE
+        Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/ParamLayout.cpp
+        Source/PresetManager.cpp Source/FactoryPresets.cpp Source/DSP/Engine.cpp Tests/Screenshot.cpp)
+    target_include_directories(CompressorScreenshot PRIVATE Source)
+    target_compile_definitions(CompressorScreenshot PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
+        JucePlugin_Name="Compressor" JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0
+        JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0 JucePlugin_VersionString="${PROJECT_VERSION}")
+    target_link_libraries(CompressorScreenshot PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
 endif()
