@@ -27,6 +27,32 @@ int main() {
             CHECK(templateWeight(s, 0, 0) == 1.f);
         }
 
+    // beat school: every genre has a kick on the one, lessons build lane by lane and end full
+    for (int g = 1; g <= kNumGenres; ++g) {
+        CHECK(genreWeight(g, 0, 0) == 1.f);
+        for (int l = 0; l < kLanes; ++l) { float sum = 0; for (int i = 0; i < 16; ++i) sum += genreWeight(g, l, i); CHECK(sum > 0.5f); }
+        CHECK(lessonLaneMask(g, 0) == 0x01u);
+        CHECK(lessonLaneMask(g, kNumLessons - 1) == 0xFFu);
+        for (int n = 1; n < kNumLessons; ++n) CHECK((lessonLaneMask(g, n) & lessonLaneMask(g, n - 1)) == lessonLaneMask(g, n - 1));
+        for (int n = 0; n < kNumLessons; ++n) CHECK(std::string(lessonTitle(g, n)).size() > 5 && std::string(lessonText(g, n)).size() > 40);
+        const auto& su = genreSetup(g);
+        CHECK(su.bpm >= 80 && su.bpm <= 170 && su.swing >= 0.f && su.swing <= 0.75f);
+        // lane mask: only masked lanes get hits, and the result is deterministic
+        Pattern a, b; GenOptions o; o.genre = g; o.seed = 7; o.density = 0.9f;
+        o.laneMask = lessonLaneMask(g, 0); generate(a, o); generate(b, o);
+        CHECK(encodeBank(Bank { a, b }) == encodeBank(Bank { b, a }));
+        for (int l = 1; l < kLanes; ++l) CHECK(countHits(a, l) == 0);
+        CHECK(countHits(a, 0) >= 2);
+        o.laneMask = 0xFF; generate(a, o);
+        int total = 0; for (int l = 0; l < kLanes; ++l) total += countHits(a, l);
+        CHECK(total > 12);
+    }
+    // dembow snare figure is the 3-3-2 shape (steps 3, 6, 11, 14)
+    CHECK(genreWeight(3, 1, 3) == 1.f && genreWeight(3, 1, 6) == 1.f && genreWeight(3, 1, 11) == 1.f && genreWeight(3, 1, 14) == 1.f);
+    // Dilla pushes the snare late and the kick early; footwork kick has the 3-3-3-3-2-2 grouping
+    CHECK(genreSetup(4).shift[1] > 0.f && genreSetup(4).shift[0] < 0.f);
+    CHECK(genreWeight(1, 0, 3) == 1.f && genreWeight(1, 0, 6) == 1.f && genreWeight(1, 0, 9) == 1.f && genreWeight(1, 0, 12) == 1.f && genreWeight(1, 0, 14) == 1.f);
+
     // encode/decode round trip
     {
         Bank b; GenOptions o; o.seed = 5; generate(b.p[0], o); o.seed = 6; o.style = 2; generate(b.p[1], o);

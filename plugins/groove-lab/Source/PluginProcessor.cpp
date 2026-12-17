@@ -83,6 +83,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout GrooveLabProcessor::createLa
         L.add(std::make_unique<Choice>(pid(laneId(i, sChain)), n + " Follows", chainNames, 0));
         L.add(fp(laneId(i, sChainP), n + " Follow Chance", 0.f, 1.f, 0.5f, pct));
     }
+    // beat school (1.1): appended last so 1.0 sessions, presets and automation keep their meaning
+    juce::StringArray genres;
+    for (int i = 0; i <= gl::kNumGenres; ++i) genres.add(gl::genreName(i));
+    L.add(std::make_unique<Choice>(pid(genre), "Genre", genres, 0));
+    L.add(std::make_unique<Int>(pid(lesson), "Lesson Step", 0, gl::kNumLessons, 0));
     return L;
 }
 
@@ -101,7 +106,7 @@ GrooveLabProcessor::GrooveLabProcessor()
     P.exportBars = g(exportBars); P.synthOn = g(synthOn); P.synthVol = g(synthVol); P.kit = g(kit);
     P.hGrid = g(hGrid); P.hQuant = g(hQuant); P.hSpread = g(hSpread); P.hVelSpread = g(hVelSpread);
     P.hVelGroove = g(hVelGroove); P.hGhost = g(hGhost); P.hGhostVel = g(hGhostVel); P.hGhostPos = g(hGhostPos);
-    P.hLatency = g(hLatency); P.humGen = g(humGen);
+    P.hLatency = g(hLatency); P.humGen = g(humGen); P.genre = g(genre); P.lesson = g(lesson);
     for (int i = 0; i < gl::kLanes; ++i) {
         auto& l = P.lane[(size_t) i];
         l.mute = g(laneId(i, sMute)); l.solo = g(laneId(i, sSolo)); l.lock = g(laneId(i, sLock));
@@ -188,6 +193,28 @@ void GrooveLabProcessor::actionGenerate(int slot, bool reseed) {
     rebaselineLive();
 }
 
+void GrooveLabProcessor::actionApplyGenreSetup() {
+    const int g = juce::jlimit(0, gl::kNumGenres, juce::roundToInt(P.genre->load()));
+    if (g <= 0) return;
+    undo.beginNewTransaction("Genre setup");
+    const auto& su = gl::genreSetup(g);
+    auto set = [this](const juce::String& id, float real) {
+        if (auto* p = apvts.getParameter(id)) {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost(p->convertTo0to1(real));
+            p->endChangeGesture();
+        }
+    };
+    set(ids::swing, su.swing);
+    set(ids::steps, (float) su.steps);
+    set(ids::density, su.density);
+    set(ids::variation, su.variation);
+    set(ids::rate, 1.f);        // 1/16 steps
+    set(ids::swingGrid, 1.f);   // swing on 1/16
+    for (int i = 0; i < gl::kLanes; ++i) set(laneId(i, ids::sShift), su.shift[(size_t) i]);
+    actionGenerate(currentSlot(), false);
+}
+
 void GrooveLabProcessor::actionMutate(int slot) {
     undo.beginNewTransaction("Mutate");
     auto b = getBank();
@@ -227,7 +254,7 @@ void GrooveLabProcessor::actionSwap() {
 }
 
 std::vector<float> GrooveLabProcessor::liveSnapshotNow() const {
-    return { P.style->load(), P.density->load(), P.variation->load(), P.steps->load(), P.seed->load(), P.genProb->load() };
+    return { P.style->load(), P.genre->load(), P.lesson->load(), P.density->load(), P.variation->load(), P.steps->load(), P.seed->load(), P.genProb->load() };
 }
 
 void GrooveLabProcessor::rebaselineLive() { liveSnapshot = liveSnapshotNow(); }
@@ -243,6 +270,9 @@ void GrooveLabProcessor::timerCallback() {
 gl::GenOptions GrooveLabProcessor::buildGenOptions() const {
     gl::GenOptions o;
     o.style = juce::jlimit(0, gl::kNumStyles - 1, juce::roundToInt(P.style->load()));
+    o.genre = juce::jlimit(0, gl::kNumGenres, juce::roundToInt(P.genre->load()));
+    const int lessonStep = juce::jlimit(0, gl::kNumLessons, juce::roundToInt(P.lesson->load()));
+    if (o.genre > 0 && lessonStep > 0) o.laneMask = gl::lessonLaneMask(o.genre, lessonStep - 1);
     o.density = P.density->load();
     o.variation = P.variation->load();
     o.seed = (uint32_t) juce::jmax(1, juce::roundToInt(P.seed->load()));
@@ -298,7 +328,8 @@ juce::File GrooveLabProcessor::createMidiExportFile() const {
     const int bars = juce::jlimit(1, 16, juce::roundToInt(P.exportBars->load()));
     const auto data = gl::exportMidiFile(getBank(), S, bars, lastBpm.load());
     auto clean = [](juce::String t) { return t.replaceCharacters("/ .", "-__").retainCharacters("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"); };
-    const juce::String name = "GrooveLab_" + clean(gl::styleName(buildGenOptions().style)) + "_" + juce::String(bars) + "bars.mid";
+    const auto go = buildGenOptions();
+    const juce::String name = "GrooveLab_" + clean(go.genre > 0 ? gl::genreName(go.genre) : gl::styleName(go.style)) + "_" + juce::String(bars) + "bars.mid";
     auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("GrooveLab");
     dir.createDirectory();
     auto f = dir.getChildFile(name);

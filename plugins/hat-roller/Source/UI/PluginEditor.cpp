@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "Visualizer.h"
+#include "../Engine/Genres.h"
 #include <map>
 
 
@@ -57,6 +58,35 @@ PropertiesFile::Options hintOptions()
 } // namespace
 
 //==============================================================================
+// Shows the 16-step hat grid of the current lesson step.
+class LessonStrip : public Component
+{
+public:
+    void setGrid (const std::string& g) { grid = g; repaint(); }
+    void paint (Graphics& gr) override
+    {
+        const float gap = 4.f, w = ((float) getWidth() - gap * 15.f) / 16.f, h = (float) getHeight();
+        for (int i = 0; i < 16; ++i)
+        {
+            const char c = i < (int) grid.size() ? grid[(size_t) i] : '.';
+            const float v = c == 'X' ? 1.f : (c == 'x' ? 0.75f : (c == 'g' ? 0.4f : ((c >= '2' && c <= '6') ? 0.85f : 0.f)));
+            const float x = (float) i * (w + gap);
+            gr.setColour (pal::panelHi);
+            gr.fillRoundedRectangle (x, 0.f, w, h, 3.f);
+            if (v > 0.f)
+            {
+                gr.setColour ((c >= '2' && c <= '6') ? pal::pink : pal::teal);
+                gr.fillRoundedRectangle (x, h * (1.f - v), w, h * v, 3.f);
+            }
+            gr.setColour (i % 4 == 0 ? pal::dim : pal::line);
+            gr.fillRect (x, h - 2.f, w, 2.f);
+        }
+    }
+private:
+    std::string grid;
+};
+
+//==============================================================================
 class HatRollerEditor::Content : public Component, private Timer
 {
 public:
@@ -88,14 +118,14 @@ public:
           synthVol (apvts, ids::synthVol, "Volume", {}, pal::pink),
           secPattern ("Pattern"), secRate ("Rate & feel"), secOutput ("MIDI output", pal::pink),
           secVel ("Velocity ramp"), secPitch ("Pitch ramp", pal::pink), secTiming ("Timing"), secGen ("Generative", pal::pink),
-          secSynth ("Preview hat synth"), secDrag ("Export", pal::pink),
+          secSynth ("Preview hat synth"), secDrag ("Export", pal::pink), secSchool ("Beat school", pal::pink),
           capRate ("Rate"), capFeel ("Feel"), capCycle ("Roll length (beats)"), capRatchet ("Ratchet count"), capBars ("Bars")
     {
         setWantsKeyboardFocus (false);
         addMouseListener (this, true);
 
         for (auto* c : std::initializer_list<Component*> { &secPattern, &secRate, &secOutput, &secVel, &secPitch, &secTiming,
-                                                           &secGen, &secSynth, &secDrag, &viz, &grid, &helpBar })
+                                                           &secGen, &secSynth, &secDrag, &viz, &grid, &secSchool, &helpBar })
             addAndMakeVisible (c);
 
         buildSections();
@@ -202,7 +232,9 @@ public:
         slotA.setBounds (x, 8, 30, 28);                  x += 32;
         slotB.setBounds (x, 8, 30, 28);                  x += 42;
         undoBtn.setBounds (x, 8, 36, 28);                x += 38;
-        redoBtn.setBounds (x, 8, 36, 28);
+        redoBtn.setBounds (x, 8, 36, 28);                x += 48;
+        schoolBtn.setBounds (x, 8, 70, 28);
+        secSchool.setBounds (266, 48, 682, 294);
 
         const bool custom = cycleData.settings.pattern == hat::PatternType::Custom;
         secPattern.setBounds (12, 48, 246, 140);
@@ -442,6 +474,105 @@ private:
         slotB.onClick = [this] { switchSlot (1); };
         undoBtn.onClick = [this] { proc.undo.undo(); };
         redoBtn.onClick = [this] { proc.undo.redo(); };
+        buildSchool();
+    }
+
+    void buildSchool()
+    {
+        addAndMakeVisible (schoolBtn);
+        schoolBtn.setButtonText ("School");
+        schoolBtn.setClickingTogglesState (true);
+        schoolBtn.setColour (TextButton::buttonOnColourId, pal::pink);
+        schoolBtn.setColour (TextButton::textColourOnId, pal::bg);
+        schoolBtn.onClick = [this] { secSchool.setVisible (schoolBtn.getToggleState()); if (schoolBtn.getToggleState()) selectLesson (schoolGenre, schoolStep); };
+        for (int g = 0; g < hat::kNumGenres; ++g)
+        {
+            auto& b = genreBtns[(size_t) g];
+            b.setButtonText (hat::genreInfo (g).name);
+            b.setClickingTogglesState (true);
+            b.setRadioGroupId (5101);
+            b.setColour (TextButton::buttonOnColourId, pal::pink);
+            b.setColour (TextButton::textColourOnId, pal::bg);
+            b.onClick = [this, g] { selectLesson (g, 0); };
+            secSchool.addAndMakeVisible (b);
+        }
+        for (int n = 0; n < hat::kNumLessons; ++n)
+        {
+            auto& b = stepBtns[(size_t) n];
+            b.setButtonText ("Lesson " + String (n + 1));
+            b.setClickingTogglesState (true);
+            b.setRadioGroupId (5102);
+            b.setColour (TextButton::buttonOnColourId, pal::teal);
+            b.setColour (TextButton::textColourOnId, pal::bg);
+            b.onClick = [this, n] { selectLesson (schoolGenre, n); };
+            secSchool.addAndMakeVisible (b);
+        }
+        lessonTitle.setFont (uiFont (17.f, true));
+        lessonTitle.setColour (Label::textColourId, pal::teal);
+        lessonBody.setFont (uiFont (14.f));
+        lessonBody.setColour (Label::textColourId, pal::text);
+        lessonMeta.setFont (uiFont (12.5f));
+        lessonMeta.setColour (Label::textColourId, pal::dim);
+        for (auto* l : { &lessonTitle, &lessonBody, &lessonMeta })
+        {
+            l->setJustificationType (Justification::topLeft);
+            l->setInterceptsMouseClicks (false, false);
+            secSchool.addAndMakeVisible (l);
+        }
+        nextLessonBtn.setButtonText ("Next lesson");
+        nextLessonBtn.onClick = [this]
+        {
+            if (schoolStep + 1 < hat::kNumLessons) selectLesson (schoolGenre, schoolStep + 1);
+            else selectLesson ((schoolGenre + 1) % hat::kNumGenres, 0);
+        };
+        closeSchoolBtn.setButtonText ("Back to roller");
+        closeSchoolBtn.onClick = [this] { schoolBtn.setToggleState (false, dontSendNotification); secSchool.setVisible (false); };
+        secSchool.addAndMakeVisible (lessonStrip);
+        secSchool.addAndMakeVisible (nextLessonBtn);
+        secSchool.addAndMakeVisible (closeSchoolBtn);
+        secSchool.layout = [this] (Rectangle<int> r)
+        {
+            auto row1 = r.removeFromTop (28);
+            const int gw = row1.getWidth() / hat::kNumGenres;
+            for (auto& b : genreBtns) b.setBounds (row1.removeFromLeft (gw).reduced (2, 0));
+            r.removeFromTop (8);
+            auto row2 = r.removeFromTop (26);
+            const int sw = jmin (110, row2.getWidth() / hat::kNumLessons);
+            for (auto& b : stepBtns) b.setBounds (row2.removeFromLeft (sw).reduced (2, 0));
+            r.removeFromTop (12);
+            lessonTitle.setBounds (r.removeFromTop (24));
+            r.removeFromTop (4);
+            auto bottom = r.removeFromBottom (28);
+            nextLessonBtn.setBounds (bottom.removeFromLeft (130));
+            closeSchoolBtn.setBounds (bottom.removeFromRight (130));
+            r.removeFromBottom (8);
+            lessonStrip.setBounds (r.removeFromBottom (60));
+            r.removeFromBottom (8);
+            lessonMeta.setBounds (r.removeFromBottom (36));
+            lessonBody.setBounds (r);
+        };
+        secSchool.setVisible (false);
+        genreBtns[0].setToggleState (true, dontSendNotification);
+        stepBtns[hat::kNumLessons - 1].setToggleState (true, dontSendNotification);
+        describe (schoolBtn, "Beat school", "Genre hat lessons: footwork, amapiano, dembow, Dilla swing, baile funk and phonk. Each genre builds its hat groove in four steps, and every step loads into the roller so you can hear it.");
+        describe (nextLessonBtn, "Next lesson", "Go to the next lesson step, then on to the next genre after the last one.");
+    }
+
+    void selectLesson (int genre, int step)
+    {
+        schoolGenre = jlimit (0, hat::kNumGenres - 1, genre);
+        schoolStep = jlimit (0, hat::kNumLessons - 1, step);
+        genreBtns[(size_t) schoolGenre].setToggleState (true, dontSendNotification);
+        stepBtns[(size_t) schoolStep].setToggleState (true, dontSendNotification);
+        const auto& gi = hat::genreInfo (schoolGenre);
+        lessonTitle.setText (hat::lessonTitle (schoolGenre, schoolStep), dontSendNotification);
+        lessonBody.setText (hat::lessonText (schoolGenre, schoolStep), dontSendNotification);
+        lessonMeta.setText ("Typical tempo " + String (gi.bpm) + " BPM, swing " + String (roundToInt (gi.swing * 100.f))
+                            + "%. Each step loads into the roller as a Custom pattern at 1/16 over one bar. Press play or hold a note to hear it.",
+                            dontSendNotification);
+        lessonStrip.setGrid (hat::lessonGrid (schoolGenre, schoolStep));
+        proc.presets.applyLessonStep (schoolGenre, schoolStep);
+        refresh (true);
     }
 
     void setupPatternIcons()
@@ -606,9 +737,15 @@ private:
     ParamToggle retrigger, midiOut, synthOn;
     ChoiceCombo synthType;
     Knob synthTone, synthDecay, synthVol;
-    Section secPattern, secRate, secOutput, secVel, secPitch, secTiming, secGen, secSynth, secDrag;
+    Section secPattern, secRate, secOutput, secVel, secPitch, secTiming, secGen, secSynth, secDrag, secSchool;
     Caption capRate, capFeel, capCycle, capRatchet, capBars;
     TextButton prevBtn, presetBtn, nextBtn, saveBtn, slotA, slotB, undoBtn, redoBtn, hintClose;
+    TextButton schoolBtn, nextLessonBtn, closeSchoolBtn;
+    std::array<TextButton, hat::kNumGenres> genreBtns;
+    std::array<TextButton, hat::kNumLessons> stepBtns;
+    Label lessonTitle, lessonBody, lessonMeta;
+    LessonStrip lessonStrip;
+    int schoolGenre = 0, schoolStep = hat::kNumLessons - 1;
     HelpBar helpBar;
 };
 

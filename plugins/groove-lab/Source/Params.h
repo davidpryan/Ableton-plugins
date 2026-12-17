@@ -38,6 +38,10 @@ inline constexpr const char* hGhostPos = "hGhostPos";
 inline constexpr const char* hLatency = "hLatency";
 inline constexpr const char* humGen = "humGen";
 
+// beat school (added in 1.1; appended so 1.0 sessions load unchanged)
+inline constexpr const char* genre = "genre";
+inline constexpr const char* lesson = "lesson";
+
 // per-lane parameters are "l<lane><suffix>", e.g. "l0Mute", "l3Len"
 inline constexpr const char* sMute = "Mute";
 inline constexpr const char* sSolo = "Solo";

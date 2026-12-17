@@ -1,5 +1,6 @@
 #include "Presets.h"
 #include "Params.h"
+#include "Engine/Genres.h"
 
 namespace {
 using V = std::vector<std::pair<juce::String, float>>;
@@ -26,6 +27,21 @@ V grid(const char* pat) {
     return v;
 }
 V operator+(V a, const V& b) { a.insert(a.end(), b.begin(), b.end()); return a; }
+
+// Values for a beat-school genre at a lesson step: Custom pattern with the lesson's grid and the genre's feel.
+V genreValues(int genre, int step) {
+    const auto& gi = hat::genreInfo(genre);
+    V v = grid(hat::lessonGrid(genre, step).c_str());
+    v.push_back({ ids::rate, (float) gi.rate });
+    v.push_back({ ids::feel, (float) gi.feel });
+    v.push_back({ ids::cycle, 2.f });          // 4 beats = one bar
+    v.push_back({ ids::swing, gi.swing });
+    v.push_back({ ids::accent, gi.accent });
+    v.push_back({ ids::gate, gi.gate });
+    v.push_back({ ids::humVel, gi.humanizeVel });
+    v.push_back({ ids::humTime, gi.humanizeTime });
+    return v;
+}
 
 // Routing / output params that presets never touch.
 bool isRouting(const juce::String& id) {
@@ -111,6 +127,15 @@ const std::vector<PresetManager::Entry>& PresetManager::factory() {
         P("Other", "Pitch Climb Trap", { {PAT,1}, {RATE,2}, {CYC,2}, {PS,-8}, {PE,8}, {VS,90}, {VE,120} });
         P("Other", "Fade Out Roll", { {PAT,0}, {RATE,3}, {CYC,1}, {DEN,0.5f}, {VS,120}, {VE,30}, {GATE,0.4f} });
         P("Other", "Gate Chop", { {PAT,0}, {RATE,2}, {CYC,2}, {GRMP,0.8f}, {GATE,0.25f}, {ACC,0.3f} });
+
+        // ---- Beat School (1.1): each genre's finished hat groove; use the School panel for the lessons ----
+        for (int g = 0; g < hat::kNumGenres; ++g)
+            P("Beat School", (juce::String(hat::genreInfo(g).name) + " " + juce::String(hat::genreInfo(g).bpm)).toRawUTF8(),
+              genreValues(g, hat::kNumLessons - 1));
+        P("Beat School", "Footwork Skitter", grid("X.xgX.xgXgxgX.3g") + V{ {RATE,2}, {CYC,2}, {GATE,0.35f}, {HV,0.2f}, {HT,0.05f} });
+        P("Beat School", "Amapiano Bounce", grid("XgxgXgXgXgxgXgXg") + V{ {RATE,2}, {CYC,2}, {SWG,0.16f}, {GATE,0.35f}, {HT,0.12f}, {ACC,0.4f} });
+        P("Beat School", "Dilla Drift", grid("XgxgXgxgXg.gxgxg") + V{ {RATE,2}, {CYC,2}, {SWG,0.36f}, {HV,0.4f}, {HT,0.4f}, {GATE,0.5f} });
+        P("Beat School", "Phonk Triple Roll", grid("X.x.X.x.X.x.X333") + V{ {RATE,2}, {CYC,2}, {SWG,0.06f}, {GATE,0.4f}, {ACC,0.35f} });
         return L;
     }();
     return list;
@@ -150,6 +175,16 @@ void PresetManager::applyValues(const std::vector<std::pair<juce::String, float>
     for (auto& kv : values)
         if (auto* p = apvts.getParameter(kv.first))
             p->setValueNotifyingHost(p->convertTo0to1(kv.second));
+}
+
+void PresetManager::applyLessonStep(int genre, int step) {
+    genre = juce::jlimit(0, hat::kNumGenres - 1, genre);
+    step = juce::jlimit(0, hat::kNumLessons - 1, step);
+    if (undo) undo->beginNewTransaction("Lesson");
+    resetAllToDefaults();
+    applyValues(genreValues(genre, step));
+    currentName = juce::String(hat::genreInfo(genre).name) + " lesson " + juce::String(step + 1);
+    currentIndex = names.indexOf(currentName);
 }
 
 void PresetManager::loadIndex(int index) {

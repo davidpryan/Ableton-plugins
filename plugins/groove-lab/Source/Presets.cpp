@@ -90,6 +90,19 @@ const std::vector<PresetManager::Entry>& PresetManager::factory() {
 
         // ---- Both (generator + humanizer on incoming MIDI) ----
         P("Both", "Garage + Humanize", { {MODE,2}, {STY,0}, {DEN,0.6f}, {VAR,0.35f}, {SWG,0.2f}, {SEED,11}, {HGEN,1}, {HS,8}, {HVS,0.2f}, {HQ,0.6f}, {HSW,0.2f}, {HG,1} });
+        // ---- Beat School (1.1): one preset per genre, with the recommended swing and lane push/pull ----
+        // genre: 1 Footwork 2 Amapiano 3 Dembow 4 Dilla Swing 5 Baile Funk 6 Phonk   (tempo hint in the name)
+        for (int g = 1; g <= gl::kNumGenres; ++g) {
+            const auto& su = gl::genreSetup(g);
+            V v { {ids::genre, (float) g}, {DEN, su.density}, {VAR, su.variation}, {SWG, su.swing}, {STP, (float) su.steps},
+                  {RATE, 1}, {ids::swingGrid, 1}, {SEED, (float) (20 + g * 7)} };
+            for (int l = 0; l < gl::kLanes; ++l) v.push_back({ L(l, ids::sShift), su.shift[(size_t) l] });
+            A.push_back({ juce::String(gl::genreName(g)) + " " + juce::String(su.bpm), "Beat School", std::move(v) });
+        }
+        P("Beat School", "Dilla Morph", { {ids::genre,4}, {DEN,0.55f}, {VAR,0.5f}, {SWG,0.3f}, {RATE,1}, {ids::swingGrid,1}, {SEED,66}, {MRP,0.5f}, {HGEN,1}, {HS,10}, {HVS,0.25f} });
+        P("Beat School", "Amapiano Rolling", { {ids::genre,2}, {DEN,0.8f}, {VAR,0.35f}, {SWG,0.16f}, {RATE,1}, {ids::swingGrid,1}, {SEED,41}, {PROB,1} });
+        P("Beat School", "Footwork Two Bar", { {ids::genre,1}, {DEN,0.7f}, {VAR,0.5f}, {STP,32}, {RATE,1}, {SEED,58} });
+        P("Beat School", "Dembow Sparse", { {ids::genre,3}, {DEN,0.4f}, {VAR,0.1f}, {RATE,1}, {SEED,12} });
         return A;
     }();
     return list;

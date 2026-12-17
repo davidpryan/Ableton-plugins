@@ -23,6 +23,9 @@ public:
     juce::File getUserFolder() const;
     void rescanUser();
 
+    // Beat school: loads the genre's hat pattern at a lesson step (0..3; 3 = the full groove) as a fresh patch.
+    void applyLessonStep(int genre, int step);
+
     // A/B compare
     void storeSlot(int slot);        // snapshot current parameters into slot 0/1
     void recallSlot(int slot);       // restore snapshot (first recall of an empty slot stores current)

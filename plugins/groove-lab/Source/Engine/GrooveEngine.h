@@ -11,6 +11,8 @@ namespace gl {
 constexpr int kLanes = 8;
 constexpr int kMaxSteps = 32;
 constexpr int kNumStyles = 6;
+constexpr int kNumGenres = 6;     // beat-school genres (genre 0 = off, 1..6 = the genres)
+constexpr int kNumLessons = 4;    // lesson steps per genre
 constexpr int kNumRandModes = 5;
 constexpr int kNumRates = 4;      // 1/8, 1/16, 1/16T, 1/32
 constexpr int kNumGrids = 3;      // 1/8, 1/16, 1/32
@@ -47,13 +49,33 @@ struct GenOptions {
     int steps = 16;              // 4..32
     bool probabilistic = false;  // write step probabilities instead of rolling the dice once
     uint32_t lockMask = 0;       // bit per lane: locked lanes are left alone
+    int genre = 0;               // beat school: 0 = use `style`, 1..6 = Footwork, Amapiano, Dembow, Dilla Swing, Baile Funk, Phonk
+    uint32_t laneMask = 0xFFu;   // lanes outside the mask stay empty (lessons add lanes one at a time)
 };
 float templateWeight(int style, int lane, int step16);   // 0..1 from the style template
+float genreWeight(int genre, int lane, int step16);      // 0..1 from a beat-school genre template (genre 1..6)
 void generate(Pattern&, const GenOptions&);              // fills unlocked lanes (and clears steps >= steps)
 void mutate(Pattern&, const GenOptions&, float amount);  // small stylistic changes to unlocked lanes
 void randomizeLane(Pattern&, int lane, int mode, const GenOptions&, uint32_t salt);
 void clearPattern(Pattern&, uint32_t lockMask);
 int countHits(const Pattern&, int lane);
+
+// ---------------------------------------------------------------------------------------------
+// Genre beat school: footwork, amapiano, dembow, Dilla swing, baile funk, phonk.
+// Each genre has a template, a recommended feel (tempo, swing, lane push/pull) and a four-step
+// lesson that builds the groove lane by lane.
+struct GenreSetup {
+    int bpm;                       // typical tempo
+    float swing;                   // generator swing (0..0.75) on the 1/16 grid
+    int steps;                     // pattern length in 16th steps
+    float density, variation;
+    std::array<float, kLanes> shift;   // per-lane push/pull in steps (-0.5..0.5)
+};
+const char* genreName(int genre);              // "Off" for 0
+const GenreSetup& genreSetup(int genre);
+const char* lessonTitle(int genre, int step);  // step 0..kNumLessons-1
+const char* lessonText(int genre, int step);
+uint32_t lessonLaneMask(int genre, int step);  // lanes that sound at this lesson step
 
 // ---------------------------------------------------------------------------------------------
 // Sequencer: turns a Bank into timed notes.

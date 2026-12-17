@@ -2,7 +2,7 @@
 #ifndef Vst3Dir
   #define Vst3Dir "..\build\GrooveLab_artefacts\Release\VST3\Groove Lab.vst3"
 #endif
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 
 [Setup]
 AppId={{8A2D7E14-3C59-4F0B-A6D1-5E9C20B7F143}
