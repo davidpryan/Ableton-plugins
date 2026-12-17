@@ -16,7 +16,7 @@ Build-ups, risers, downlifters, impacts and braams, as a synth and as an FX (wav
 
 **Use as an FX.** Enable the plug-in's audio input in the host. While a voice is running, the host audio is high-pass swept along with the riser (Input Sweep sets the amount), so a loop or a chord can build with the noise. With no voice active the input passes through bit-for-bit.
 
-**Controls:** Mode, Length (or Sync Length), Tension, Curve, Tone, Noise, Filter Low/High, Resonance, Width, Drive, Detune, Sub, Impact Decay, Input Sweep, Reverb Mix/Size, Output. 40 factory presets (Riser, Downlifter, Impact, Braam, Build-up, FX) plus saveable user presets in `Documents/Riser and Impact/Presets`. The first eight parameters are the ones Live shows in Configure mode.
+**Controls:** Mode, Length (or Sync Length), Tension, Curve, Tone, Noise, Filter Low/High, Resonance, Width, Drive, Detune, Sub, Impact Decay, Input Sweep, Reverb Mix/Size, Output. 39 factory presets (Riser, Downlifter, Impact, Braam, Build-up, FX) plus saveable user presets in `Documents/Riser and Impact/Presets`. The first eight parameters are the ones Live shows in Configure mode.
 
 ## Build
 
