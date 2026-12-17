@@ -1,0 +1,34 @@
+name: Launchkey Push
+
+on:
+  push:
+    paths: ['tools/launchkey-push/**', '.github/workflows/launchkey-push.yml']
+  pull_request:
+    paths: ['tools/launchkey-push/**', '.github/workflows/launchkey-push.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/launchkey-push
+    steps:
+      - uses: actions/checkout@v4
+      # Live 12 runs its control surface scripts on Python 3.11
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pytest pyflakes
+      - name: Lint
+        run: python -m pyflakes LK_Mini_Push tests
+      - name: Test
+        run: python -m pytest -v tests
+      - name: Package
+        run: |
+          find LK_Mini_Push -name '__pycache__' -prune -exec rm -rf {} +
+          zip -r LK_Mini_Push.zip LK_Mini_Push README.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LK_Mini_Push
+          path: tools/launchkey-push/LK_Mini_Push.zip
