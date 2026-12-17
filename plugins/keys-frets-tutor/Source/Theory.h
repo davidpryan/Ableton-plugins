@@ -168,7 +168,7 @@ inline ChordInfo detectChord (const std::vector<int>& midis)
     if (midis.size() < 2) return r;
     int bass = 999; unsigned mask = 0;
     for (int m : midis) { bass = std::min (bass, m); mask |= 1u << mod12 (m); }
-    if (__builtin_popcount (mask) < 2) return r;
+    if ((mask & (mask - 1)) == 0) return r;     // fewer than two distinct pitch classes
     int bestScore = -1;
     for (int root = 0; root < 12; ++root)
     {
