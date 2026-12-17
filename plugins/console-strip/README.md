@@ -12,7 +12,7 @@ A full channel strip on one insert (wave 2, product 54): gate/expander, a four-b
 | Compressor | **VCA** (clean feed-forward bus compressor, optional dual-stage Auto release), **FET** (very fast, adds odd harmonics as gain reduction grows), **Opto** (RMS detector, soft knee, two-stage release that slows after long compression). Threshold, Ratio (to 20:1), Attack, Release, Makeup, parallel Mix and side-chain HPF. Stereo-linked. |
 | Drive | 4x oversampled (zero-latency polyphase IIR half-bands). **Console** (transformer: asymmetric, lows saturate first), **Tube** (asymmetric, even harmonics), **Tape** (soft, HF pre-emphasis). Level-matched so turning it up adds density, not just volume. |
 
-The display shows the combined curve of both EQs, the compressor's transfer curve and IN / GATE / COMP / OUT meters. 36 factory presets (Utility, Vocals, Drums, Bass, Guitar and Keys, Bus, Character) plus user presets in `Documents/Console Strip/Presets`. The first eight parameters (comp threshold and ratio, the four EQ gains, drive, output) are the ones Live shows in Configure mode and on Push.
+The display shows the combined curve of both EQs, the compressor's transfer curve and IN / GATE / COMP / OUT meters. 35 factory presets (Utility, Vocals, Drums, Bass, Guitar and Keys, Bus, Character) plus user presets in `Documents/Console Strip/Presets`. The first eight parameters (comp threshold and ratio, the four EQ gains, drive, output) are the ones Live shows in Configure mode and on Push.
 
 The analog models live in `Source/ConsoleEngine.h` (JUCE-free, header-only), ready to be shared with the Character and Compressor wave 2 upgrades.
 
