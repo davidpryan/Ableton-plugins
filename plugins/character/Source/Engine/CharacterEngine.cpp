@@ -1,4 +1,7 @@
 #include "CharacterEngine.h"
+#include "analog/Fuzz.h"
+#include "analog/Inflator.h"
+#include "analog/Tube.h"
 
 namespace ch
 {
@@ -22,6 +25,14 @@ const StyleDef kStyles[kNumStyles] = {
     { "Foldback",    C_Fold,     0.00f, 0.0f, 0,    0.0f, 0,   0,     0.00f, 1.5f, 0.0f },
     { "Crush",       C_Crush,    0.00f, 0.0f, 0,    0.0f, 0,   0,     0.00f, 1.0f, 0.0f },
     { "Smooth",      C_Smooth,   0.00f, 0.0f, 0,    0.0f, 0,   0,     0.00f, 1.0f, 0.0f },
+    // wave 2
+    { "Tape Deck",   C_Hyst,     0.00f, 5.0f, 3000, 0.0f, 0,   15000, 0.00f, 1.0f, 0.0f },
+    { "Preamp Tube", C_Triode,   0.00f, 0.0f, 0,    1.0f, 120, 16000, 0.35f, 1.0f, 0.0f },
+    { "Inflate",     C_Inflate,  0.00f, 0.0f, 0,    0.0f, 0,   0,     0.00f, 0.5f, -3.0f },
+    { "Germanium Fuzz", C_Germanium, 0.25f, 0.0f, 0, -4.0f, 200, 7000, 0.15f, 5.0f, 2.0f },
+    { "Muff Fuzz",   C_Muff,     0.00f, -3.0f, 1200, 0.0f, 0,  5000,  0.00f, 4.0f, 3.0f },
+    { "Octave Fuzz", C_Octave,   0.00f, 0.0f, 0,   -3.0f, 150, 8000,  0.00f, 2.5f, 1.0f },
+    { "Destroy",     C_Destroy,  0.00f, 0.0f, 0,    0.0f, 0,   0,     0.00f, 1.5f, 0.0f },
 };
 
 struct StyleGains
@@ -50,6 +61,24 @@ inline float hardKneeSlope(float u, float p) // derivative of hardKnee
 } // namespace
 
 const StyleDef& styleDef(int style) { return kStyles[std::clamp(style, 0, kNumStyles - 1)]; }
+
+const analog::HysteresisParams& CharacterEngine::tapeStyleHysteresis()
+{
+    static const analog::HysteresisParams p = [] { analog::HysteresisParams h; h.drive = 0.5; h.sat = 0.5; h.width = 0.45; return h; }();
+    return p;
+}
+float CharacterEngine::tapeStyleInvGain()
+{
+    static const float g = (float) (1.0 / analog::Hysteresis::smallSignalGain(tapeStyleHysteresis()));
+    return g;
+}
+
+static inline float destroyQuantise(float x, float amount)
+{
+    const float bits = 12.0f - 10.0f * clampf(amount, 0.0f, 1.0f);
+    const float q = std::pow(2.0f, bits - 1.0f);
+    return std::round(std::tanh(x) * q) / q;
+}
 
 float shapeCurve(int curve, float x, float b, float amount)
 {
@@ -83,6 +112,18 @@ float shapeCurve(int curve, float x, float b, float amount)
             const float q = std::pow(2.0f, bits - 1.0f);
             return std::round(t * q) / q;
         }
+        case C_Hyst: // static (loop-free) preview of the stateful tape style
+            return analog::Hysteresis::anhysteretic(CharacterEngine::tapeStyleHysteresis(), x) * CharacterEngine::tapeStyleInvGain();
+        case C_Triode:
+        {
+            static const auto& t = analog::TriodeTable::get(analog::TriodeType::T12AX7);
+            return t.shape(x * 0.8f, -1.5f + 2.0f * b) / 0.8f;
+        }
+        case C_Inflate: return analog::inflate(x, 1.0f, 0.0f, true);
+        case C_Germanium: return analog::germaniumFuzz(x, b, 0.5f);
+        case C_Muff: return analog::muffFuzz(x);
+        case C_Octave: return analog::octaveFuzz(x);
+        case C_Destroy: return destroyQuantise(x, amount);
         case C_Smooth:
         default: return x / std::sqrt(1.0f + x * x);
     }
@@ -120,6 +161,22 @@ EngineParams EngineParams::fromValues(const float* v)
         d.levelDb = bv[B_LEVEL]; d.stereo = std::clamp((int) std::lround(bv[B_STEREO]), 0, 2);
         d.mute = bv[B_MUTE] > 0.5f; d.solo = bv[B_SOLO] > 0.5f;
     }
+    const float* cv = v + colourParam(0);
+    auto choice = [](float x, int hi) { return std::clamp((int) std::lround(x), 0, hi); };
+    auto& c = p.colour;
+    c.type = choice(cv[M_TYPE], kNumColourTypes - 1);
+    c.pre = choice(cv[M_POS], 1) == 0;
+    c.driveDb = cv[M_DRIVE]; c.mix = cv[M_MIX] * 0.01f; c.trimDb = cv[M_TRIM];
+    c.tape.machine = choice(cv[M_TAPE_MACHINE], 3); c.tape.speed = choice(cv[M_TAPE_SPEED], 3);
+    c.tape.bias = cv[M_TAPE_BIAS] * 0.01f; c.tape.wow = cv[M_TAPE_WOW] * 0.01f;
+    c.tape.flutter = cv[M_TAPE_FLUTTER] * 0.01f; c.tape.noise = cv[M_TAPE_NOISE] * 0.01f;
+    c.tube.model = choice(cv[M_TUBE_MODEL], 3); c.tube.bias = cv[M_TUBE_BIAS] * 0.01f; c.tube.sag = cv[M_TUBE_SAG] * 0.01f;
+    c.console.model = choice(cv[M_CON_MODEL], 3); c.console.crosstalk = cv[M_CON_CROSSTALK] * 0.01f;
+    c.console.variance = cv[M_CON_VARIANCE] * 0.01f; c.console.noise = cv[M_CON_NOISE] * 0.01f;
+    c.inflator.effect = cv[M_INF_EFFECT] * 0.01f; c.inflator.curve = cv[M_INF_CURVE] * 0.01f;
+    c.inflator.clip = cv[M_INF_CLIP] > 0.5f; c.inflator.split = cv[M_INF_SPLIT] > 0.5f;
+    c.destroy.crush = cv[M_DST_CRUSH] * 0.01f; c.destroy.bits = cv[M_DST_BITS]; c.destroy.rateHz = cv[M_DST_RATE];
+    c.destroy.dark = cv[M_DST_DARK] * 0.01f; c.destroy.starve = cv[M_DST_STARVE] * 0.01f;
     return p;
 }
 
@@ -127,6 +184,9 @@ CharacterEngine::CharacterEngine()
 {
     for (auto& o : os) o.init();
     for (int b = 0; b < kMaxBands; ++b) { bandDriveDb[b] = 0; bandLevel[b] = 0; }
+    (void) tapeStyleInvGain(); // calibrate the tape style off the audio thread
+    for (auto& b : bands)
+        for (auto& c : b.ch) c.hyst.setParams(tapeStyleHysteresis());
 }
 
 void CharacterEngine::prepare(double sampleRate, int block)
@@ -151,6 +211,11 @@ void CharacterEngine::applyQuality(int q)
     agSmooth = std::exp(-1.0 / (150.0 * ms));
     smoothCoef = (float) std::exp(-1.0 / (0.015 * fs));
     for (auto& d : dcBlock) d.setCutoff(8.0, osFs);
+    for (auto& b : bands)
+        for (auto& c : b.ch) c.hyst.prepare(osFs);
+    colour.setParams(next.colour);
+    colour.prepare(fs, factor);
+    for (auto& d : dryDelay) d.setMaxDelay((int) std::lround(analog::TapeMachine::kBaseDelaySec * fs + 2) * factor + 16);
     reset();
 }
 
@@ -158,7 +223,8 @@ void CharacterEngine::reset()
 {
     for (auto& o : os) o.reset();
     for (auto& x : xo) x.reset();
-    for (int c = 0; c < 2; ++c) { lowCut[c].reset(); highCut[c].reset(); dcBlock[c].reset(); }
+    for (int c = 0; c < 2; ++c) { lowCut[c].reset(); highCut[c].reset(); dcBlock[c].reset(); dryDelay[c].reset(); }
+    colour.reset();
     cur = next;
     for (int i = 0; i < 3; ++i) sXover[i] = cur.xover[i];
     sIn = dbToGain(cur.inputDb); sOut = dbToGain(cur.outputDb); sMix = cur.mix;
@@ -293,7 +359,17 @@ inline float CharacterEngine::processBandSample(int b, ChanState& st, float x, f
         u *= 1.0f / (1.0f + 0.25f * s);
     }
     if (fb > 0) u += fb * st.fbBp.process(st.fbY);
-    float y = shapeCurve(sd.curve, u, bias, amount);
+    float y;
+    if (sd.curve == C_Hyst) y = st.hyst.process(u) * tapeStyleInvGain();
+    else if (sd.curve == C_Destroy)
+    {
+        // bit reduction plus sample-and-hold that drops from 48 kHz to about 1.2 kHz as the drive goes up
+        y = destroyQuantise(u, amount);
+        st.holdPhase += (float) (48000.0 * std::pow(1.0 / 40.0, (double) clampf(amount, 0.0f, 1.0f)) / osFs);
+        if (st.holdPhase >= 1.0f) { st.holdPhase -= std::floor(st.holdPhase); st.holdVal = y; }
+        y = st.holdVal;
+    }
+    else y = shapeCurve(sd.curve, u, bias, amount);
     st.fbY = y;
     if (sd.hfEmphHz > 0) y += kGains.hfPost[style] * (y - st.hfPost.lp(y));
     if (sd.lfEmphHz > 0) y += kGains.lfPost[style] * st.lfPost.lp(y);
@@ -310,6 +386,7 @@ void CharacterEngine::process(float* left, float* right, int numSamples)
     if (next.qualityLog2 != activeQuality) { cur = next; applyQuality(next.qualityLog2); }
     const bool bandsChanged = next.numBands != cur.numBands;
     cur = next;
+    colour.setParams(cur.colour);
     configureStyles();
     if (bandsChanged || configuredLow != cur.lowCutHz || configuredThump != cur.thump || configuredHigh != cur.highCutHz)
         configureFilters();
@@ -340,6 +417,7 @@ void CharacterEngine::process(float* left, float* right, int numSamples)
         sIn = tIn + k * (sIn - tIn);
         sOut = tOut + k * (sOut - tOut);
         sMix = tMix + k * (sMix - tMix);
+        colour.tick();
         for (int b = 0; b < cur.numBands; ++b)
         {
             auto& bs = bands[b]; const auto& p = cur.band[b];
@@ -375,9 +453,18 @@ void CharacterEngine::process(float* left, float* right, int numSamples)
         for (int s = 0; s < nOs; ++s)
         {
             const float rawL = upL[s], rawR = mono ? rawL : upR[s];
-            const float dryL = xo[0].dryChain(rawL), dryR = mono ? dryL : xo[1].dryChain(rawR);
+            float dryL = xo[0].dryChain(rawL), dryR = mono ? dryL : xo[1].dryChain(rawR);
+            // the tape unit delays the wet path for wow and flutter: delay the dry path to match
+            const int colLat = colour.latency() * nOs;
+            dryDelay[0].push(dryL);
+            if (!mono) dryDelay[1].push(dryR);
+            if (colLat > 0) { dryL = dryDelay[0].readInt((size_t) colLat); dryR = mono ? dryL : dryDelay[1].readInt((size_t) colLat); }
             float wl = rawL * sIn, wr = rawR * sIn;
             if (lowOn) { wl = lowCut[0].process(wl); wr = mono ? wl : lowCut[1].process(wr); }
+            const float inL = wl, inR = wr;
+            const bool colourOn = !colour.idle();
+            const bool colourPre = colour.runsPre(); // decided once: a switch inside process() must not run the unit twice
+            if (colourOn && colourPre) colour.process(wl, wr, mono);
             xo[0].split(wl, bl);
             if (mono) for (int b = 0; b < cur.numBands; ++b) br[b] = bl[b];
             else xo[1].split(wr, br);
@@ -429,6 +516,7 @@ void CharacterEngine::process(float* left, float* right, int numSamples)
                 sumL += yl; sumR += yr;
             }
 
+            if (colourOn && !colourPre) colour.process(sumL, sumR, mono);
             if (highOn) { sumL = highCut[0].process(sumL); sumR = mono ? sumL : highCut[1].process(sumR); }
             // DC blocker (asymmetric curves add offset)
             sumL -= dcBlock[0].lp(sumL);
@@ -436,7 +524,7 @@ void CharacterEngine::process(float* left, float* right, int numSamples)
 
             if (cur.autoGain)
             {
-                const double ein = 0.5 * ((double) wl * wl + (double) wr * wr);
+                const double ein = 0.5 * ((double) inL * inL + (double) inR * inR);
                 const double eout = 0.5 * ((double) sumL * sumL + (double) sumR * sumR);
                 agIn = ein + agCoef * (agIn - ein);
                 agOut = eout + agCoef * (agOut - eout);
@@ -469,6 +557,7 @@ void CharacterEngine::process(float* left, float* right, int numSamples)
     outPeak = std::max(outPeak.load(), blockOutPeak);
     autoGainDb = gainToDb(agGain);
     lfoValue = lfoOut;
+    colourLevel = std::max(colourLevel.load(), colour.takeLevel());
     for (int b = 0; b < kMaxBands; ++b)
     {
         bandDriveDb[b] = b < cur.numBands ? driveShown[b] : 0.0f;

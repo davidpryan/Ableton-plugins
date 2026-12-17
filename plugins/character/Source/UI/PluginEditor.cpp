@@ -369,9 +369,253 @@ void BandStrip::resized()
     mix->setBounds(bottom);
 }
 
+
+// ---------------------------------------------------------------- ColourPanel
+juce::Colour ColourPanel::typeColour(int type)
+{
+    static const juce::Colour c[kNumColourTypes] = { colours::dim, juce::Colour(0xffe8b04a), juce::Colour(0xffff6a3d),
+                                                     juce::Colour(0xff5ec8ff), juce::Colour(0xff7fe07a), juce::Colour(0xffff4d6d) };
+    return c[juce::jlimit(0, kNumColourTypes - 1, type)];
+}
+
+juce::ComboBox& ColourPanel::makeCombo(juce::ComboBox& box, juce::Label& label, std::unique_ptr<ComboAtt>& att, int param, const juce::String& text)
+{
+    fillCombo(box, paramDefs()[(size_t) param]);
+    addChildComponent(box);
+    att = std::make_unique<ComboAtt>(proc.apvts, paramDefs()[(size_t) param].id, box);
+    label.setText(text, juce::dontSendNotification);
+    label.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+    label.setColour(juce::Label::textColourId, colours::dim);
+    label.setJustificationType(juce::Justification::centred);
+    label.attachToComponent(&box, false);
+    return box;
+}
+
+std::unique_ptr<Knob> ColourPanel::makeKnob(int param, const juce::String& text, int type)
+{
+    auto k = std::make_unique<Knob>(proc, param, text, typeColour(type));
+    addChildComponent(*k);
+    return k;
+}
+
+ColourPanel::ColourPanel(CharacterProcessor& p) : proc(p)
+{
+    const auto& names = colourTypeNames();
+    for (int t = 0; t < kNumColourTypes; ++t)
+    {
+        auto& b = typeButtons[(size_t) t];
+        b.setButtonText(juce::String(names[(size_t) t]).toUpperCase());
+        b.setClickingTogglesState(false);
+        b.setColour(juce::TextButton::buttonOnColourId, typeColour(t).withAlpha(t == 0 ? 0.5f : 0.9f));
+        b.onClick = [this, t] { proc.setValue(colourParam(M_TYPE), (float) t); refresh(); };
+        addAndMakeVisible(b);
+    }
+    typeButtons[CT_Tape].setTooltip("Tape machines: hysteresis saturation, head bump, gap loss, wow, flutter and hiss");
+    typeButtons[CT_Tube].setTooltip("Tube stages modelled from triode curves: bias, grid blocking and power-supply sag");
+    typeButtons[CT_Console].setTooltip("Console channels: transformers, amplifier stage, channel tolerances and crosstalk");
+    typeButtons[CT_Inflator].setTooltip("Loudness inflator: more perceived level with very little audible distortion");
+    typeButtons[CT_Destroy].setTooltip("Crushing compression, bit and sample-rate reduction, darkness and starved gating");
+
+    fillCombo(posBox, paramDefs()[(size_t) colourParam(M_POS)]);
+    addAndMakeVisible(posBox);
+    posAtt = std::make_unique<ComboAtt>(proc.apvts, "col_pos", posBox);
+    posBox.setTooltip("Pre: the unit colours the input before the bands. Post: it colours the sum of the bands");
+
+    const auto acc = colours::text.withAlpha(0.85f);
+    drive = std::make_unique<Knob>(proc, colourParam(M_DRIVE), "DRIVE", colours::accent);
+    mix = std::make_unique<Knob>(proc, colourParam(M_MIX), "MIX", acc);
+    trim = std::make_unique<Knob>(proc, colourParam(M_TRIM), "TRIM", acc);
+    for (auto* k : { drive.get(), mix.get(), trim.get() }) addAndMakeVisible(*k);
+    drive->slider.setTooltip("How hard the signal hits the unit");
+    trim->slider.setTooltip("Output level of the unit");
+
+    // tape
+    perType[CT_Tape] = {
+        { &makeCombo(tapeMachine, tapeMachineLabel, tapeMachineAtt, colourParam(M_TAPE_MACHINE), "MACHINE"), 138 },
+        { &makeCombo(tapeSpeed, tapeSpeedLabel, tapeSpeedAtt, colourParam(M_TAPE_SPEED), "SPEED"), 0 } };
+    tapeBias = makeKnob(colourParam(M_TAPE_BIAS), "BIAS", CT_Tape);
+    tapeWow = makeKnob(colourParam(M_TAPE_WOW), "WOW", CT_Tape);
+    tapeFlutter = makeKnob(colourParam(M_TAPE_FLUTTER), "FLUTTER", CT_Tape);
+    tapeNoise = makeKnob(colourParam(M_TAPE_NOISE), "HISS", CT_Tape);
+    tapeBias->slider.setTooltip("Negative under-biases the tape (grittier, brighter), positive over-biases it (cleaner, darker)");
+    for (auto* k : { tapeBias.get(), tapeWow.get(), tapeFlutter.get(), tapeNoise.get() }) perType[CT_Tape].push_back({ k, 72 });
+    // tube
+    perType[CT_Tube] = { { &makeCombo(tubeModel, tubeModelLabel, tubeModelAtt, colourParam(M_TUBE_MODEL), "TUBE"), 140 } };
+    tubeBias = makeKnob(colourParam(M_TUBE_BIAS), "BIAS", CT_Tube);
+    tubeSag = makeKnob(colourParam(M_TUBE_SAG), "SAG", CT_Tube);
+    tubeBias->slider.setTooltip("Negative runs the tube cold (cut-off clipping, sputter), positive runs it hot (grid conduction, more even harmonics)");
+    tubeSag->slider.setTooltip("Power-supply sag and bias shift on loud passages");
+    for (auto* k : { tubeBias.get(), tubeSag.get() }) perType[CT_Tube].push_back({ k, 80 });
+    // console
+    perType[CT_Console] = { { &makeCombo(conModel, conModelLabel, conModelAtt, colourParam(M_CON_MODEL), "DESK"), 132 } };
+    conCrosstalk = makeKnob(colourParam(M_CON_CROSSTALK), "CROSSTALK", CT_Console);
+    conVariance = makeKnob(colourParam(M_CON_VARIANCE), "VARIANCE", CT_Console);
+    conNoise = makeKnob(colourParam(M_CON_NOISE), "NOISE", CT_Console);
+    conVariance->slider.setTooltip("Component tolerances: left and right channels drift apart slightly");
+    for (auto* k : { conCrosstalk.get(), conVariance.get(), conNoise.get() }) perType[CT_Console].push_back({ k, 80 });
+    // inflator
+    infEffect = makeKnob(colourParam(M_INF_EFFECT), "EFFECT", CT_Inflator);
+    infCurve = makeKnob(colourParam(M_INF_CURVE), "CURVE", CT_Inflator);
+    for (auto* b : { &infClip, &infSplit })
+    {
+        b->setClickingTogglesState(true);
+        b->setColour(juce::TextButton::buttonOnColourId, typeColour(CT_Inflator).withAlpha(0.8f));
+        addChildComponent(*b);
+    }
+    infClipAtt = std::make_unique<ButtonAtt>(proc.apvts, "inf_clip", infClip);
+    infSplitAtt = std::make_unique<ButtonAtt>(proc.apvts, "inf_split", infSplit);
+    infSplit.setTooltip("Inflates low, mid and high bands separately");
+    perType[CT_Inflator] = { { infEffect.get(), 80 }, { infCurve.get(), 80 }, { &infClip, 116 }, { &infSplit, 0 } };
+    // destroy
+    dstCrush = makeKnob(colourParam(M_DST_CRUSH), "CRUSH", CT_Destroy);
+    dstBits = makeKnob(colourParam(M_DST_BITS), "BITS", CT_Destroy);
+    dstRate = makeKnob(colourParam(M_DST_RATE), "RATE", CT_Destroy);
+    dstDark = makeKnob(colourParam(M_DST_DARK), "DARK", CT_Destroy);
+    dstStarve = makeKnob(colourParam(M_DST_STARVE), "STARVE", CT_Destroy);
+    dstStarve->slider.setTooltip("Starves the circuit so quiet signal sputters and gates");
+    for (auto* k : { dstCrush.get(), dstBits.get(), dstRate.get(), dstDark.get(), dstStarve.get() }) perType[CT_Destroy].push_back({ k, 74 });
+
+    for (int t = 0; t < kNumColourTypes; ++t)
+        for (auto& it : perType[t]) allTypeComps.push_back(it.comp);
+    refresh();
+}
+
+// Items lay out left to right. An item with width 0 shares the previous item's column, stacked below it.
+void ColourPanel::layoutItems(juce::Rectangle<int> area, const std::vector<Item>& items)
+{
+    juce::Rectangle<int> cell;
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        const auto& it = items[i];
+        const bool stackedNext = i + 1 < items.size() && items[i + 1].width == 0;
+        if (it.width > 0) { cell = area.removeFromLeft(it.width); area.removeFromLeft(6); }
+        const int w = cell.getWidth() - 8;
+        const int cy = cell.getCentreY();
+        if (dynamic_cast<juce::ComboBox*>(it.comp) != nullptr)
+        {
+            // a combo has its label above it: 16 px label + 24 px box
+            const int y = it.width == 0 ? cy + 6 + 16 : (stackedNext ? cy - 40 + 16 : cy - 20 + 16);
+            it.comp->setBounds(cell.getX() + 4, y - 4, w, 24);
+        }
+        else if (dynamic_cast<juce::TextButton*>(it.comp) != nullptr)
+        {
+            const int y = it.width == 0 ? cy + 4 : (stackedNext ? cy - 30 : cy - 13);
+            it.comp->setBounds(cell.getX() + 4, y, w, 26);
+        }
+        else it.comp->setBounds(cell);
+    }
+}
+
+void ColourPanel::resized()
+{
+    auto r = getLocalBounds().reduced(12, 8);
+    auto left = r.removeFromLeft(172);
+    auto title = left.removeFromTop(24);
+    posBox.setBounds(title.removeFromRight(72).reduced(0, 1));
+    left.removeFromTop(6);
+    const int bw = (left.getWidth() - 4) / 2;
+    for (int t = 0; t < kNumColourTypes; ++t)
+    {
+        const int row = t / 2, col = t % 2;
+        typeButtons[(size_t) t].setBounds(left.getX() + col * (bw + 4), left.getY() + row * 27, bw, 24);
+    }
+    r.removeFromLeft(12);
+    curveArea = r.removeFromLeft(120);
+    r.removeFromLeft(10);
+    trim->setBounds(r.removeFromRight(76));
+    mix->setBounds(r.removeFromRight(76));
+    r.removeFromRight(6);
+    drive->setBounds(r.removeFromLeft(76));
+    r.removeFromLeft(6);
+    typeArea = r;
+    for (int t = 0; t < kNumColourTypes; ++t) layoutItems(typeArea, perType[t]);
+}
+
+void ColourPanel::refresh()
+{
+    const int type = juce::jlimit(0, kNumColourTypes - 1, (int) std::lround(proc.value(colourParam(M_TYPE))));
+    for (int t = 0; t < kNumColourTypes; ++t)
+        typeButtons[(size_t) t].setToggleState(t == type, juce::dontSendNotification);
+    if (type != shownType)
+    {
+        shownType = type;
+        for (auto* c : allTypeComps) c->setVisible(false);
+        for (auto& it : perType[type]) it.comp->setVisible(true);
+        const bool on = type != CT_Off;
+        for (auto* k : { drive.get(), mix.get(), trim.get() }) { k->setEnabled(on); k->setAlpha(on ? 1.0f : 0.4f); }
+        posBox.setEnabled(on);
+    }
+    const float lv = proc.getEngine().colourLevel.exchange(0.0f);
+    activity = std::max(juce::jlimit(0.0f, 1.0f, lv * 4.0f), activity * 0.85f);
+    repaint(curveArea.expanded(4));
+    repaint(0, 0, 120, 36);
+}
+
+void ColourPanel::paint(juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour(colours::panel);
+    g.fillRoundedRectangle(r, 6.0f);
+    const int type = shownType < 0 ? 0 : shownType;
+    const auto col = typeColour(type);
+
+    auto title = getLocalBounds().reduced(12, 8).removeFromTop(24).toFloat();
+    g.setColour(col.withAlpha(type == CT_Off ? 0.4f : 0.35f + 0.6f * activity));
+    g.fillEllipse(title.getX(), title.getCentreY() - 4.0f, 8.0f, 8.0f);
+    g.setColour(colours::text);
+    g.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
+    g.drawText("COLOUR", title.withTrimmedLeft(14), juce::Justification::centredLeft);
+
+    // transfer curve of the unit as set
+    auto c = curveArea.toFloat();
+    g.setColour(colours::panelHi);
+    g.fillRoundedRectangle(c, 4.0f);
+    std::vector<float> values(paramDefs().size());
+    for (size_t i = 0; i < values.size(); ++i) values[i] = proc.value((int) i);
+    const auto ep = EngineParams::fromValues(values.data());
+    juce::String caption;
+    switch (type)
+    {
+        case CT_Tape: caption = juce::String(paramDefs()[(size_t) colourParam(M_TAPE_MACHINE)].choices[(size_t) ep.colour.tape.machine]) + ", "
+                                + paramDefs()[(size_t) colourParam(M_TAPE_SPEED)].choices[(size_t) ep.colour.tape.speed]; break;
+        case CT_Tube: caption = paramDefs()[(size_t) colourParam(M_TUBE_MODEL)].choices[(size_t) ep.colour.tube.model]; break;
+        case CT_Console: caption = paramDefs()[(size_t) colourParam(M_CON_MODEL)].choices[(size_t) ep.colour.console.model]; break;
+        case CT_Inflator: caption = ep.colour.inflator.split ? "3-band inflate" : "inflate"; break;
+        case CT_Destroy: caption = juce::String(ep.colour.destroy.bits, 1) + " bit, " + freqText(ep.colour.destroy.rateHz) + " Hz"; break;
+        default: caption = "bypassed"; break;
+    }
+    g.setColour(colours::dim);
+    g.setFont(juce::Font(juce::FontOptions(10.0f)));
+    g.drawText(caption, c.reduced(6, 3).removeFromBottom(12), juce::Justification::centred);
+    auto plot = c.reduced(8, 6).withTrimmedBottom(12);
+    g.setColour(colours::outline);
+    g.drawLine(plot.getX(), plot.getBottom(), plot.getRight(), plot.getY(), 0.7f);
+    g.drawLine(plot.getCentreX(), plot.getY(), plot.getCentreX(), plot.getBottom(), 0.5f);
+    g.drawLine(plot.getX(), plot.getCentreY(), plot.getRight(), plot.getCentreY(), 0.5f);
+    if (type != CT_Off)
+    {
+        juce::Path p;
+        for (int i = 0; i <= 100; ++i)
+        {
+            const float x = -1.0f + 0.02f * (float) i;
+            const float y = juce::jlimit(-1.3f, 1.3f, ColourStage::preview(ep.colour, x));
+            const float px = plot.getX() + (x + 1.0f) * 0.5f * plot.getWidth();
+            const float py = plot.getCentreY() - y * 0.5f * plot.getHeight() / 1.15f;
+            if (i == 0) p.startNewSubPath(px, py); else p.lineTo(px, py);
+        }
+        g.saveState();
+        g.reduceClipRegion(plot.toNearestInt());
+        g.setColour(col.withAlpha(0.25f));
+        g.strokePath(p, juce::PathStrokeType(4.0f));
+        g.setColour(col);
+        g.strokePath(p, juce::PathStrokeType(1.6f));
+        g.restoreState();
+    }
+}
+
 // ---------------------------------------------------------------- Editor
 CharacterEditor::CharacterEditor(CharacterProcessor& p)
-    : AudioProcessorEditor(p), proc(p), display(p), curve(p)
+    : AudioProcessorEditor(p), proc(p), display(p), curve(p), colourPanel(p)
 {
     setLookAndFeel(&lnf);
 
@@ -421,6 +665,7 @@ CharacterEditor::CharacterEditor(CharacterProcessor& p)
     addAndMakeVisible(display);
     display.onBandSelected = [this](int b) { selectBand(b); };
     addAndMakeVisible(curve);
+    addAndMakeVisible(colourPanel);
 
     for (int b = 0; b < kMaxBands; ++b)
     {
@@ -455,7 +700,7 @@ CharacterEditor::CharacterEditor(CharacterProcessor& p)
     proc.addChangeListener(this);
     refreshPresetBox();
     selectBand(0);
-    setSize(1060, 700);
+    setSize(1060, 838);
     startTimerHz(30);
 }
 
@@ -599,6 +844,8 @@ void CharacterEditor::resized()
     output->setBounds(foot.removeFromRight(kw));
     mix->setBounds(foot.removeFromRight(kw));
 
+    colourPanel.setBounds(r.removeFromBottom(128).reduced(12, 0));
+    r.removeFromBottom(10);
     auto mid = r.reduced(12, 0);
     auto top = mid.removeFromTop(210);
     curve.setBounds(top.removeFromRight(220));
@@ -633,6 +880,7 @@ void CharacterEditor::timerCallback()
         s.repaint(0, 0, 40, 26);
     }
     if (selected >= nb) selectBand(nb - 1);
+    colourPanel.refresh();
 
     // analyser
     const int got = proc.readAnalyser(readBuf.data(), (int) readBuf.size());

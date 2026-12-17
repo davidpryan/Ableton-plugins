@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Character VERSION 1.0.0 LANGUAGES C CXX)
+project(Character VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,7 +48,9 @@ target_sources(Character PRIVATE
     Source/PluginProcessor.cpp
     Source/UI/LookAndFeel.cpp
     Source/UI/PluginEditor.cpp)
-target_include_directories(Character PRIVATE Source)
+# shared analog-modelling library (tape, tube, console, inflator, destroy), also used by Console Strip
+set(ANALOG_SHARED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../shared)
+target_include_directories(Character PRIVATE Source ${ANALOG_SHARED_DIR})
 target_compile_definitions(Character PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
 target_link_libraries(Character
@@ -62,7 +64,7 @@ endif()
 
 if(CHARACTER_BUILD_TESTS)
     add_executable(character_engine_test Tests/engine_test.cpp ${CHARACTER_ENGINE_SOURCES})
-    target_include_directories(character_engine_test PRIVATE Source)
+    target_include_directories(character_engine_test PRIVATE Source ${ANALOG_SHARED_DIR})
     target_compile_features(character_engine_test PRIVATE cxx_std_17)
     if(MSVC)
         target_compile_options(character_engine_test PRIVATE /fp:fast /bigobj)
@@ -77,11 +79,11 @@ if(CHARACTER_BUILD_SCREENSHOT)
     juce_add_console_app(CharacterScreenshot PRODUCT_NAME "CharacterScreenshot")
     target_sources(CharacterScreenshot PRIVATE
         ${CHARACTER_ENGINE_SOURCES} Source/PluginProcessor.cpp Source/UI/LookAndFeel.cpp Source/UI/PluginEditor.cpp Tests/Screenshot.cpp)
-    target_include_directories(CharacterScreenshot PRIVATE Source)
+    target_include_directories(CharacterScreenshot PRIVATE Source ${ANALOG_SHARED_DIR})
     target_compile_definitions(CharacterScreenshot PRIVATE
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
         JucePlugin_Name="Character" JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0
-        JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0 JucePlugin_VersionString="1.0.0")
+        JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0 JucePlugin_VersionString="1.1.0")
     target_link_libraries(CharacterScreenshot PRIVATE juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
     if(NOT MSVC)
         target_compile_options(CharacterScreenshot PRIVATE -ffast-math -Wno-shadow -Wno-float-equal -Wno-switch-enum)
