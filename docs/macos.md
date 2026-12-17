@@ -36,12 +36,54 @@ changed, and must pass before merging like the Windows job.
 Run it for any set of plug-ins from the Actions tab: macOS > Run workflow, and enter
 folder names or `all`.
 
-## Signing
+## All plug-ins in one installer
 
-Builds are unsigned (no Apple Developer ID), so Gatekeeper warns on first install;
-`scripts/macos/INSTALL-macOS.txt` walks through it. If signing and notarization are
-added later, it will be a step in `build-plugin.sh` driven by repository secrets,
-so plug-ins won't need changes.
+`.github/workflows/macos-bundle.yml` builds every plug-in and combines them into
+`OlAudio-Plugins-<version>-macOS.pkg`: one installer where Customize lists each
+plug-in with its VST3 and AU, so people can leave some out. It comes with
+`uninstall.command` (removes them all) and `plugins.txt`.
+
+- **Get it:** Actions > "macOS installer (all plug-ins)" > Run workflow, then download
+  the `OlAudio-Plugins-macOS` artifact. Leave "plugins" as `all`, or list folder names.
+- **Release it:** push a tag such as `v1.0.0`; the installer is attached to a GitHub
+  release of that name and its version is `1.0.0`. Otherwise the version is the date.
+- It also runs on a push to main that changes `scripts/macos/` or the workflow, and on
+  pull requests that do (only three plug-ins there, to test the packaging).
+- A plug-in that fails to build is left out with a warning, and the run summary lists it.
+- New plug-ins are picked up with no changes, as long as they follow the rules above.
+
+Locally: `EXPORT_COMPONENTS=1 scripts/macos/build-plugin.sh <name>` for each plug-in,
+copy each `dist/<name>/components` to `components/<name>`, then
+`scripts/macos/build-bundle.sh components 1.0.0`.
+
+## Signing and notarization
+
+Without an Apple Developer ID the bundles are ad-hoc signed and the installers unsigned,
+so Gatekeeper warns on first install (`scripts/macos/INSTALL-macOS.txt` walks through it).
+To sign and notarize, add these repository secrets (Settings > Secrets and variables >
+Actions). Nothing else changes; both workflows pick them up.
+
+| Secret | What it is |
+|---|---|
+| `MACOS_CERTIFICATES_P12` | base64 of one `.p12` holding both the **Developer ID Application** and **Developer ID Installer** certificates with their private keys |
+| `MACOS_CERTIFICATES_PASSWORD` | the password you gave that `.p12` when exporting it |
+| `APPLE_ID` | the Apple Account email of your developer team |
+| `APPLE_APP_PASSWORD` | an app-specific password for that account (account.apple.com > Sign-In and Security > App-Specific Passwords) |
+| `APPLE_TEAM_ID` | your 10-character Team ID (developer.apple.com > Account > Membership details) |
+
+How to get the `.p12` (needs a paid Apple Developer Program membership):
+
+1. In Xcode > Settings > Accounts > Manage Certificates, click + and add a
+   **Developer ID Application** and a **Developer ID Installer** certificate
+   (or create them at developer.apple.com > Certificates).
+2. In Keychain Access > My Certificates, select both (expand them to check each has
+   a private key), right-click > Export 2 items, save as `.p12` with a password.
+3. `base64 -i certs.p12 | pbcopy` and paste that as `MACOS_CERTIFICATES_P12`.
+
+With the secrets set, `import-certs.sh` puts the certificates in a temporary keychain,
+`build-plugin.sh` signs each VST3 and AU with the hardened runtime and a secure timestamp,
+`build-bundle.sh` signs the installer, and `notarize.sh` sends it to Apple, waits, and
+staples the ticket. The per-plug-in `macos` workflow stays ad-hoc signed.
 
 ## Ableton notes
 

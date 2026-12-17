@@ -11,13 +11,18 @@
 # What it does:
 #   1. Configures the plug-in as a universal binary (arm64 + x86_64, macOS 11+).
 #   2. Builds the <Target>_VST3 and <Target>_AU targets (AU needs "AU" in FORMATS).
-#   3. Checks both architectures are present and ad-hoc signs the bundles
-#      (Apple Silicon refuses to load unsigned code; ad-hoc is enough for that).
+#   3. Checks both architectures are present and signs the bundles: with the Developer ID
+#      in MACOS_SIGN_IDENTITY (hardened runtime + secure timestamp, ready for notarization)
+#      if set, otherwise ad-hoc (Apple Silicon refuses unsigned code; ad-hoc is enough).
 #   4. Runs auval on the AU and pluginval on both formats (skip with SKIP_VALIDATION=1).
-#   5. Builds an unsigned .pkg and a .zip.
+#   5. Builds a .pkg (signed if MACOS_INSTALLER_IDENTITY is set) and a .zip.
 #
 # Env: BUILD_DIR (default build-macos/<plugin>), PLUGINVAL (path to the pluginval binary;
-#      downloaded if unset), PLUGINVAL_STRICTNESS (default 5), SKIP_VALIDATION=1.
+#      downloaded if unset), PLUGINVAL_STRICTNESS (default 5), SKIP_VALIDATION=1,
+#      MACOS_SIGN_IDENTITY ("Developer ID Application: ..."), MACOS_INSTALLER_IDENTITY
+#      ("Developer ID Installer: ..."), EXPORT_COMPONENTS=1 (also write the per-format
+#      component .pkgs and meta.env to dist/<plugin>/components/ for the all-in-one bundle,
+#      see scripts/macos/build-bundle.sh).
 set -euo pipefail
 
 PLUGIN="${1:?usage: build-plugin.sh <plugin-dir-name> [cmake args...]}"
@@ -38,12 +43,7 @@ TARGET="$(grep -oE 'juce_add_plugin\([[:space:]]*[A-Za-z0-9_]+' "$SRC/CMakeLists
 [ -n "$TARGET" ] || { echo "Could not find juce_add_plugin(<Target>) in $SRC/CMakeLists.txt"; exit 1; }
 VERSION="$(grep -oE 'project\([^)]*VERSION[[:space:]]+[0-9.]+' "$SRC/CMakeLists.txt" | head -n1 | grep -oE '[0-9]+(\.[0-9]+)*$' || true)"
 VERSION="${VERSION:-1.0.0}"
-WANT_AU=1
-if ! awk '/juce_add_plugin\(/,/\)/' "$SRC/CMakeLists.txt" | grep -E 'FORMATS' | grep -qw AU; then
-    WANT_AU=0
-    warn "$PLUGIN: FORMATS has no AU, so only the VST3 is built. Add AU to FORMATS in juce_add_plugin (it is ignored on Windows/Linux)."
-fi
-echo "Plug-in: $PLUGIN  target: $TARGET  version: $VERSION  AU: $WANT_AU"
+echo "Plug-in: $PLUGIN  target: $TARGET  version: $VERSION"
 
 # ---------------------------------------------------------------- configure + build
 note "Configure (universal arm64 + x86_64, macOS 11.0+)"
@@ -52,6 +52,16 @@ cmake -S "$SRC" -B "$BUILD_DIR" \
     -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
     "$@"
+
+# Whether there is an AU target is decided after configure, so FORMATS lists built up
+# in CMake (e.g. "if(APPLE) list(APPEND ... AU)") are seen too.
+WANT_AU=0
+if [ -n "$(find "$BUILD_DIR" -maxdepth 4 -type d -name "${TARGET}_AU.dir" -not -path '*/_deps/*' | head -n1)" ]; then
+    WANT_AU=1
+else
+    warn "$PLUGIN: no ${TARGET}_AU target, so only the VST3 is built. Add AU to FORMATS in juce_add_plugin (it is ignored on Windows/Linux)."
+fi
+echo "AU: $WANT_AU"
 
 TARGETS=("${TARGET}_VST3")
 [ "$WANT_AU" = 1 ] && TARGETS+=("${TARGET}_AU")
@@ -71,7 +81,11 @@ echo "VST3: $VST3"
 [ -n "$AU" ] && echo "AU:   $AU"
 
 # ---------------------------------------------------------------- architectures + ad-hoc signature
-note "Check architectures and ad-hoc sign"
+if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+    note "Check architectures and sign with $MACOS_SIGN_IDENTITY"
+else
+    note "Check architectures and ad-hoc sign"
+fi
 for B in "$VST3" ${AU:+"$AU"}; do
     BIN="$B/Contents/MacOS/$(defaults read "$B/Contents/Info.plist" CFBundleExecutable)"
     ARCHS="$(lipo -archs "$BIN")"
@@ -79,8 +93,13 @@ for B in "$VST3" ${AU:+"$AU"}; do
     for A in arm64 x86_64; do
         echo "$ARCHS" | grep -qw "$A" || { echo "$(basename "$B") is missing $A"; exit 1; }
     done
-    codesign --force --deep --sign - "$B"
-    codesign --verify --deep --strict "$B"
+    if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+        # Hardened runtime + secure timestamp are what notarization requires.
+        codesign --force --sign "$MACOS_SIGN_IDENTITY" --options runtime --timestamp "$B"
+    else
+        codesign --force --deep --sign - "$B"
+    fi
+    codesign --verify --deep --strict --verbose=2 "$B"
 done
 
 # ---------------------------------------------------------------- validation
@@ -161,8 +180,29 @@ fi
 productbuild --synthesize "${PKGS[@]}" "$BUILD_DIR/pkg/dist.xml"
 # Title shown in Installer.
 sed -i '' "s#<installer-gui-script minSpecVersion=\"[0-9]*\">#&<title>$PRODUCT $VERSION</title>#" "$BUILD_DIR/pkg/dist.xml"
+PB_SIGN=()
+[ -n "${MACOS_INSTALLER_IDENTITY:-}" ] && PB_SIGN=(--sign "$MACOS_INSTALLER_IDENTITY" --timestamp)
 productbuild --distribution "$BUILD_DIR/pkg/dist.xml" --package-path "$BUILD_DIR/pkg" \
-    "$DIST/$SLUG-$VERSION-macOS.pkg"
+    ${PB_SIGN[@]+"${PB_SIGN[@]}"} "$DIST/$SLUG-$VERSION-macOS.pkg"
+
+if [ "${EXPORT_COMPONENTS:-0}" = 1 ]; then
+    # Unsigned component packages (the bundles inside are signed) for build-bundle.sh,
+    # which combines every plug-in into one installer and signs that.
+    COMP="$DIST/components"
+    mkdir -p "$COMP"
+    cp "$BUILD_DIR/pkg/vst3.pkg" "$COMP/$SLUG-vst3.pkg"
+    [ -n "$AU" ] && cp "$BUILD_DIR/pkg/au.pkg" "$COMP/$SLUG-au.pkg"
+    {
+        printf 'PLUGIN=%q\n' "$PLUGIN"
+        printf 'PRODUCT=%q\n' "$PRODUCT"
+        printf 'VERSION=%q\n' "$VERSION"
+        printf 'SLUG=%q\n' "$SLUG"
+        printf 'ID_BASE=%q\n' "$ID_BASE"
+        printf 'HAS_AU=%q\n' "$([ -n "$AU" ] && echo 1 || echo 0)"
+        printf 'VST3_BUNDLE=%q\n' "$(basename "$VST3")"
+        printf 'AU_BUNDLE=%q\n' "$([ -n "$AU" ] && basename "$AU" || true)"
+    } > "$COMP/meta.env"
+fi
 
 ZIPSTAGE="$BUILD_DIR/pkg/zip/$PRODUCT"
 mkdir -p "$ZIPSTAGE"

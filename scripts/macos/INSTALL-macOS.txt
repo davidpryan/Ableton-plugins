@@ -1,8 +1,9 @@
 Installing on macOS (Apple Silicon or Intel, macOS 11 or later)
 ==================================================================
 
-These builds are not signed with an Apple Developer ID, so macOS Gatekeeper
-will warn you the first time. They are universal binaries (arm64 + x86_64),
+Unless the installer says it was signed and notarized, these builds are not
+signed with an Apple Developer ID, so macOS Gatekeeper will warn you the first
+time. They are universal binaries (arm64 + x86_64),
 ad-hoc signed, and contain both a VST3 and an Audio Unit (AU).
 
 Option A: the .pkg installer (recommended)
@@ -36,4 +37,6 @@ Stack Roll): Live cannot take MIDI out of Audio Units, so use the VST3 of these.
 
 Uninstall
 ---------
-Delete the .vst3 and .component from the folders above.
+Delete the .vst3 and .component from the folders above. For the all-in-one
+installer (OlAudio-Plugins-<version>-macOS.pkg), run the uninstall.command
+that comes with it to remove every plug-in at once.
