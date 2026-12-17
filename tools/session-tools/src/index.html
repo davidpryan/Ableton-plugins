@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live session tools</title>
+<meta name="claude:search" content="A browser tool for Ableton Live projects. Drop Live Sets or whole project folders to see every track, device, plug-in and sample, find missing or uncollected files, and save a tidied copy with tracks coloured and named by role. Also measures the loudness of exported mixdowns and stems against streaming targets, and builds new template sets from recipes. Dark studio look with coloured track lanes, like a DAW arrangement view.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#16181b);--panel:light-dark(#ffffff,#202327);--well:light-dark(#d9dbde,#2a2e33);--ink:light-dark(#121417,#eceef0);--dim:light-dark(#555b63,#9aa1a9);--line:light-dark(#c7cacf,#353a40);--accent:light-dark(#d4430c,#ff8a3d);--ok:light-dark(#1c7a3a,#5fd38a);--warn:light-dark(#9a6200,#ffc14d);--err:light-dark(#c0201a,#ff6b5e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(28px,4vw,40px);font-weight:700}
+h2{font-size:22px;font-weight:600;margin-bottom:12px}
+h3{font-size:17px;font-weight:600;margin-bottom:8px}
+a{color:var(--accent)}
+header,main{padding-inline:max(16px,4vw);max-width:1300px;margin-inline:auto}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;padding-top:28px;padding-bottom:16px}
+header p{margin:6px 0 0;color:var(--dim);max-width:60ch}
+nav{display:flex;gap:4px;background:var(--well);padding:4px;border-radius:10px}
+nav a{padding:10px 16px;border-radius:7px;text-decoration:none;color:var(--ink);font-weight:600;min-height:44px;display:flex;align-items:center}
+nav a[aria-current]{background:var(--accent);color:#fff}
+section[hidden]{display:none}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:18px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px;background:var(--panel)}
+.drop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel))}
+.drop p{margin:0;color:var(--dim)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button,.btn,select,input{font:inherit;font-size:16px}
+button,.btn{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--well);color:var(--ink);cursor:pointer;font-weight:600}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,nav a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input[type=text],input[type=number],select{min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+label.chk{display:flex;gap:10px;align-items:center;min-height:36px;cursor:pointer}
+label.chk input{width:20px;height:20px;accent-color:var(--accent)}
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.facts{display:flex;flex-wrap:wrap;gap:8px 28px;margin:4px 0 16px}
+.facts div{display:flex;flex-direction:column}
+.facts b{font:600 26px/1.1 "Inter Tight",sans-serif}
+.facts span{color:var(--dim);font-size:14px}
+.lanes{display:flex;flex-direction:column;gap:3px}
+.lane{display:grid;grid-template-columns:10px minmax(0,1.3fr) minmax(0,1fr) 70px;gap:10px;align-items:center;background:var(--well);border-radius:6px;padding:7px 10px 7px 0;font-size:14px}
+.lane .sw{height:100%;min-height:30px;border-radius:6px 0 0 6px}
+.lane .nm{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lane .nm small{font-weight:400;color:var(--dim);margin-left:6px}
+.lane .dv{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lane .db{text-align:right;font-variant-numeric:tabular-nums}
+.lane.in{margin-left:18px}
+.lane.ret{opacity:.85}
+.lane.hot .db{color:var(--warn);font-weight:600}
+@media(max-width:600px){.lane{grid-template-columns:8px minmax(0,1fr) 60px}.lane .dv{display:none}}
+.issues{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px}
+.issues li{padding-left:14px;border-left:4px solid var(--dim)}
+.issues li.warn{border-color:var(--warn)}.issues li.error{border-color:var(--err)}.issues li.ok{border-color:var(--ok)}
+.issues details{color:var(--dim);font-size:14px}
+.issues summary{cursor:pointer;min-height:28px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.sel{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+tr[data-i]{cursor:pointer}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:13px;background:var(--well);margin:1px 4px 1px 0}
+.tag.warn{background:color-mix(in srgb,var(--warn) 25%,transparent)}.tag.error{background:color-mix(in srgb,var(--err) 25%,transparent)}.tag.ok{background:color-mix(in srgb,var(--ok) 22%,transparent)}
+.chg{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.chg input{width:20px;height:20px;accent-color:var(--accent)}
+.dot{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin:0 4px;border:1px solid rgba(0,0,0,.25)}
+.note{color:var(--dim);font-size:14px;margin:8px 0 0}
+.status{min-height:24px;color:var(--dim);font-size:14px;margin-top:10px}
+.big{display:flex;flex-wrap:wrap;gap:20px;align-items:center}
+.big b{font:700 clamp(44px,7vw,72px)/1 "Inter Tight",sans-serif}
+.meter{position:relative;height:28px;background:var(--well);border-radius:6px;margin:14px 0 4px;overflow:hidden}
+.meter i{position:absolute;top:0;bottom:0;left:0;background:var(--accent);border-radius:6px}
+.meter u{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--ink)}
+.scale{position:relative;height:20px;color:var(--dim);font-size:13px}.scale span{position:absolute;transform:translateX(-50%)}.scale span:first-child{transform:none}.scale span:last-child{transform:translateX(-100%)}
+.bar{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr) 70px;gap:10px;align-items:center;font-size:14px;padding:3px 0}
+.bar span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar div{height:14px;background:var(--well);border-radius:4px;overflow:hidden}.bar div i{display:block;height:100%;background:var(--accent)}
+.trk{display:grid;grid-template-columns:44px minmax(0,1fr) 92px 150px 44px;gap:6px;align-items:center;margin-bottom:6px}
+.trk input[type=text]{width:100%}
+.trk select{width:100%}
+.trk .sw{height:44px;border-radius:8px}
+@media(max-width:600px){.trk{grid-template-columns:30px minmax(0,1fr) 80px 44px}.trk .role{display:none}}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:12px}
+.row label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--dim)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.chips button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.mk{display:grid;grid-template-columns:minmax(0,1fr) 90px 44px;gap:6px;margin-bottom:6px}
+.sample{font-size:13px;color:var(--dim);margin:0 0 10px}
+footer{padding:20px max(16px,4vw) 40px;color:var(--dim);font-size:14px;max-width:1300px;margin:auto}
+@media(prefers-reduced-motion:no-preference){button,nav a{transition:background .15s}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Live session tools</h1>
+    <p>Check, tidy and start Ableton Live projects. Your files stay on this computer: nothing is uploaded.</p>
+  </div>
+  <nav aria-label="Tools">
+    <a href="#sets" id="tab-sets">Sets</a>
+    <a href="#loudness" id="tab-loudness">Loudness</a>
+    <a href="#templates" id="tab-templates">Templates</a>
+  </nav>
+</header>
+<main>
+  <section id="sets">
+    <div class="drop" id="setDrop">
+      <p>Drop Live Sets (.als), a project folder or a folder of projects. With the folder, missing samples are found too.</p>
+      <div class="btns">
+        <label class="btn" for="setFiles">Choose sets</label><input type="file" id="setFiles" accept=".als" multiple hidden>
+        <label class="btn" for="setFolder">Choose a folder</label><input type="file" id="setFolder" webkitdirectory multiple hidden>
+      </div>
+    </div>
+    <div id="library"></div>
+    <div id="setView"></div>
+  </section>
+
+  <section id="loudness" hidden>
+    <div class="drop" id="audDrop">
+      <p>Drop your exported mixdown and stems (WAV or AIFF, and MP3 or FLAC where your browser can read them), or the folder Live exported them to.</p>
+      <div class="btns">
+        <label class="btn" for="audFiles">Choose audio</label><input type="file" id="audFiles" accept=".wav,.aif,.aiff,.aifc,.mp3,.flac,.m4a,.ogg" multiple hidden>
+        <label class="btn" for="audFolder">Choose a folder</label><input type="file" id="audFolder" webkitdirectory multiple hidden>
+      </div>
+    </div>
+    <div class="row">
+      <label>Target<select id="target"></select></label>
+      <label>Mixdown<select id="mixPick"></select></label>
+    </div>
+    <div id="loudView"></div>
+  </section>
+
+  <section id="templates" hidden>
+    <div class="drop" id="tplDrop">
+      <p id="tplBaseText">Drop the set to start from. Live's own default set works: in Live choose File, New Live Set, then save it. Your own default template works too.</p>
+      <div class="btns"><label class="btn" for="tplFile">Choose a set</label><input type="file" id="tplFile" accept=".als" hidden></div>
+    </div>
+    <div class="grid">
+      <div class="panel">
+        <h2>Recipe</h2>
+        <div class="chips" id="recipes"></div>
+        <div class="row">
+          <label>Tempo<input type="number" id="tplTempo" min="20" max="999" step="1" style="width:100px"></label>
+          <label>Beats<input type="number" id="tplNum" min="1" max="99" style="width:80px"></label>
+          <label>Note value<select id="tplDen"><option>2</option><option>4</option><option>8</option><option>16</option></select></label>
+        </div>
+        <h3>Tracks</h3>
+        <div id="tplTracks"></div>
+        <div class="btns"><button id="addMidi">Add MIDI track</button><button id="addAudio">Add audio track</button></div>
+      </div>
+      <div>
+        <div class="panel">
+          <h3>Return names</h3>
+          <div id="tplReturns"></div>
+          <p class="note" id="tplReturnNote"></p>
+        </div>
+        <div class="panel">
+          <h3>Arrangement markers</h3>
+          <div id="tplMarkers"></div>
+          <button id="addMarker">Add marker</button>
+        </div>
+        <div class="panel">
+          <label class="chk"><input type="checkbox" id="tplKeep"> Keep the devices on the tracks of the starting set</label>
+          <button class="primary" id="tplBuild" style="width:100%;margin-top:10px">Save template set</button>
+          <div class="status" id="tplStatus"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  Reads sets from Live 9 to 12. The organiser and template builder write Live 10, 11 and 12 sets and always save a new file; your original is never changed. Loudness follows ITU-R BS.1770-4 and EBU R128.
+</footer>
+<!--INLINE-->
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "session-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Live Set report, organiser, loudness check and template builder for Ableton Live",
+  "license": "MIT",
+  "bin": { "session-tools": "cli.js" },
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.8"
+  },
+  "engines": { "node": ">=18" }
+}
