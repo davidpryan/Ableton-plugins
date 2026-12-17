@@ -21,6 +21,7 @@ static juce::String dbText (float v, int) { return (v > 0.005f ? "+" : "") + juc
 static juce::String msText (float v, int) { return v >= 1000.f ? juce::String (v / 1000.f, 2) + " s" : juce::String (v, v < 10.f ? 1 : 0) + " ms"; }
 static juce::String pctText (float v, int) { return juce::String (juce::roundToInt (v)) + " %"; }
 static juce::String qText (float v, int) { return juce::String (v, 2); }
+static juce::String xText (float v, int) { return juce::String (v, 2) + "x"; }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
@@ -101,6 +102,31 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     choice ("sp_target", "Spacer Target", { "Stereo", "Mid", "Side" }, 0);
     choice ("sp_scmode", "Spacer Sidechain Mode", { "Stereo", "Mid", "Side" }, 0);
     for (int i = 0; i < kSpacerBands; ++i) fl (sid (i), "Spacer Band " + juce::String (i + 1), NR (0.f, 100.f, 0.1f), 100.f, pctText);
+
+    // wave 2 (appended, so projects saved before it load unchanged)
+    for (int i = 0; i < W2Count; ++i)
+    {
+        const auto& d = w2Def (i);
+        const juce::String pid (d.id), nm (d.name);
+        switch (d.kind)
+        {
+            case W2Bool: boolean (pid, nm, d.def > 0.5f); break;
+            case W2Choice:
+            {
+                juce::StringArray c;
+                if (i == ChStyle) for (int k = 0; k < kCharStyles; ++k) c.add (charStyleName (k));
+                else c = { "Same group", "All instances" };
+                choice (pid, nm, c, (int) d.def); break;
+            }
+            case W2Int: l.add (std::make_unique<API> (id (pid), nm, (int) d.lo, (int) d.hi, (int) d.def)); break;
+            default:
+            {
+                juce::String (*f) (float, int) = d.unit == UnitDb ? dbText : d.unit == UnitHz ? hzText : d.unit == UnitMs ? msText : d.unit == UnitPct ? pctText
+                    : d.unit == UnitX ? xText : qText;
+                fl (pid, nm, d.log ? logRange (d.lo, d.hi) : NR (d.lo, d.hi, 0.01f), d.def, f);
+            }
+        }
+    }
     return l;
 }
 
@@ -121,6 +147,7 @@ void Cache::bind (juce::AudioProcessorValueTreeState& s)
     spOn = g ("sp_on"); spAmount = g ("sp_amount"); spDepth = g ("sp_depth"); spThr = g ("sp_thr"); spRange = g ("sp_range"); spAtk = g ("sp_atk"); spRel = g ("sp_rel");
     spHp = g ("sp_hp"); spLp = g ("sp_lp"); spTarget = g ("sp_target"); spScMode = g ("sp_scmode");
     for (int i = 0; i < kSpacerBands; ++i) spBand[i] = g (sid (i));
+    for (int i = 0; i < W2Count; ++i) w2[i] = g (wid (i));
 }
 
 void fillEngineParams (const Cache& c, EngineParams& p)
@@ -149,5 +176,8 @@ void fillEngineParams (const Cache& c, EngineParams& p)
     sp.atk = c.spAtk->load(); sp.rel = c.spRel->load(); sp.scHp = c.spHp->load(); sp.scLp = c.spLp->load();
     sp.target = (int) c.spTarget->load(); sp.scMode = (int) c.spScMode->load();
     for (int i = 0; i < kSpacerBands; ++i) sp.band[i] = c.spBand[i]->load() * 0.01f;
+    float w[W2Count];
+    for (int i = 0; i < W2Count; ++i) w[i] = c.w2[i]->load();
+    fillWave2 (w, p.w2);
 }
 } // namespace params

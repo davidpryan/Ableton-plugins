@@ -128,6 +128,26 @@ std::vector<Factory> build()
     add (Builder ("Spacer: Kick Pocket", "Spacer").spacer (70.f, 12.f, -50.f, 24.f, 0, 20.f, 400.f, 4.f, 90.f).spacerShape ({ {20, 30.f}, {21, 0.f}, {22, 0.f}, {23, 0.f}, {24, 0.f}, {25, 0.f}, {26, 0.f}, {27, 0.f}, {28, 0.f}, {29, 0.f}, {30, 0.f}, {31, 0.f}, {32, 0.f} }));
     add (Builder ("Spacer: Pad Under Lead (Mid)", "Spacer").spacer (60.f, 10.f, -55.f, 28.f, 1, 150.f, 12000.f));
     add (Builder ("Spacer: Wide Sides Open Up", "Spacer").spacer (55.f, 9.f, -55.f, 28.f, 2, 100.f, 14000.f));
+    // ---- Wave 2: air, character, split EQ, pitch tracking, masking
+    auto W = [] (int id) { return params::wid (id); };
+    add (Builder ("Air Band: Silk", "Air").set (W (AirOn), 1.f).set (W (AirFreq), 12000.f).set (W (AirGain), 4.f).set (W (AirColour), 25.f));
+    add (Builder ("Air Band: Open Top", "Air").set (W (AirOn), 1.f).set (W (AirFreq), 16000.f).set (W (AirGain), 6.f).set (W (AirColour), 0.f));
+    add (Builder ("Air Band: Excited Vocal", "Air").set (W (AirOn), 1.f).set (W (AirFreq), 9000.f).set (W (AirGain), 2.5f).set (W (AirColour), 60.f).lowCut (80.f));
+    add (Builder ("Character: Pultec Lo/Hi", "Character").set (W (ChStyle), 1.f));
+    add (Builder ("Character: Neve 1073", "Character").set (W (ChStyle), 2.f));
+    add (Builder ("Character: API 550 Punch", "Character").set (W (ChStyle), 3.f));
+    add (Builder ("Character: SSL Brit", "Character").set (W (ChStyle), 4.f));
+    add (Builder ("Character: Baxandall Smile", "Character").set (W (ChStyle), 5.f).set (W (ChAmount), 80.f));
+    add (Builder ("Character: Tube Warmth", "Character").set (W (ChStyle), 6.f));
+    add (Builder ("Character: Tape Head Bump", "Character").set (W (ChStyle), 7.f));
+    add (Builder ("Split: Snappier Drums", "Split EQ").set (W (TsOn), 1.f).set (W (TsTMid), 4.f).set (W (TsTHi), 3.f).set (W (TsNLo), 1.5f).set (W (TsNHi), -2.f));
+    add (Builder ("Split: Softer Attack", "Split EQ").set (W (TsOn), 1.f).set (W (TsTMid), -4.f).set (W (TsTHi), -5.f).set (W (TsNHi), 1.5f));
+    add (Builder ("Split: Bright Hits, Dark Body", "Split EQ").set (W (TsOn), 1.f).set (W (TsMidF), 3500.f).set (W (TsTHi), 5.f).set (W (TsNHi), -4.f).set (W (TsNLo), 2.f));
+    add (Builder ("Split: Pluck Clarity", "Split EQ").set (W (TsOn), 1.f).set (W (TsSens), 70.f).set (W (TsTMid), 3.f).set (W (TsNMid), -2.f).set (W (TsNLo), -1.5f));
+    add (Builder ("Pitch: Vocal Presence Follow", "Pitch").set (W (PtOn), 1.f).set (W (Pt1Gain), 1.5f).set (W (Pt2Gain), 2.5f).set (W (Pt3Gain), 2.f).set (W (Pt4Gain), 1.5f));
+    add (Builder ("Pitch: Tame Nasal Harmonics", "Pitch").set (W (PtOn), 1.f).set (W (Pt2Mult), 3.f).set (W (Pt2Gain), -4.f).set (W (Pt2Q), 4.f).set (W (Pt3Mult), 5.f).set (W (Pt3Gain), -3.f));
+    add (Builder ("Pitch: Bass Fundamental Lock", "Pitch").set (W (PtOn), 1.f).set (W (PtMin), 40.f).set (W (PtMax), 300.f).set (W (Pt1Gain), 3.f).set (W (Pt1Q), 3.f).set (W (Pt2Gain), 1.5f).set (W (Pt3Gain), 0.f));
+    add (Builder ("Masking: Clear the Mix", "Masking").set (W (MkScope), 1.f).set (W (MkDepth), 6.f).set (W (MkBands), 4.f));
     std::vector<Factory> out;
     for (auto& b : v) out.push_back (b.f);
     return out;

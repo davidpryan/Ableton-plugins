@@ -2,6 +2,8 @@
 #include "DSP/EqEngine.h"
 #include "DSP/SmartEq.h"
 #include "DSP/Registry.h"
+#include "DSP/Wave2.h"
+#include "DSP/MaskingMap.h"
 #include <cstdio>
 #include <random>
 #include <functional>
@@ -479,8 +481,252 @@ static void testAnalyzerLearn()
     Registry& r = Registry::get(); auto p = r.add ("Test"); CHECK (r.snapshot().size() == 1, "registry add"); r.remove (p); CHECK (r.snapshot().empty(), "registry remove");
 }
 
+
+// ---------------------------------------------------------------- wave 2
+static double goertzelDb (const std::vector<float>& x, double fs, double f)
+{
+    double re = 0, im = 0; const size_t n = x.size();
+    for (size_t i = 0; i < n; ++i) { const double w = 2 * kPi * f * (double) i / fs, v = x[i] * (0.5 - 0.5 * std::cos (2 * kPi * (double) i / (double) n)); re += v * std::cos (w); im -= v * std::sin (w); }
+    return 20.0 * std::log10 (std::max (1e-12, 4.0 * std::sqrt (re * re + im * im) / (double) n));
+}
+static std::vector<float> runEngine (EqEngine& e, std::vector<float> x, int bs = 256)
+{
+    std::vector<float> r (x.size());
+    for (size_t i = 0; i < x.size(); i += (size_t) bs)
+    {
+        const int n = (int) std::min<size_t> ((size_t) bs, x.size() - i);
+        std::vector<float> l (x.begin() + (long) i, x.begin() + (long) i + n), rr = l;
+        e.process (l.data(), rr.data(), n, nullptr, nullptr);
+        std::copy (l.begin(), l.end(), r.begin() + (long) i);
+    }
+    return r;
+}
+static std::vector<float> sine (double fs, double f, double amp, int n)
+{
+    std::vector<float> v ((size_t) n);
+    for (int i = 0; i < n; ++i) v[(size_t) i] = (float) (amp * std::sin (2 * kPi * f * i / fs));
+    return v;
+}
+static double rmsDb (const std::vector<float>& x, size_t a, size_t b)
+{
+    double e = 0; for (size_t i = a; i < b; ++i) e += (double) x[i] * x[i];
+    return 10.0 * std::log10 (std::max (1e-20, e / (double) (b - a)));
+}
+
+static void testWave2Params()
+{
+    float v[W2Count];
+    for (int i = 0; i < W2Count; ++i) v[i] = w2Def (i).def;
+    Wave2Params p; fillWave2 (v, p);
+    Wave2Params d;
+    CHECK (! p.airOn && ! p.tsOn && ! p.ptOn && p.chStyle == 0, "wave 2 defaults are all off");
+    NEAR (p.airFreq, d.airFreq, 1e-3, "default air frequency matches"); NEAR (p.pb[2].mult, 3.0, 1e-4, "pitch band 3 defaults to the 3rd harmonic");
+    // an engine with default wave 2 params is bit-transparent
+    EqEngine e; e.prepare (48000.0, 256);
+    auto in = sine (48000.0, 1234.0, 0.5, 4096);
+    auto out = runEngine (e, in);
+    double md = 0; for (size_t i = 512; i < in.size(); ++i) md = std::max (md, (double) std::fabs (in[i] - out[i]));
+    CHECK (md < 1e-6, "wave 2 off leaves the signal untouched");
+}
+
+static void testAirBand()
+{
+    for (double fs : { 44100.0, 48000.0, 96000.0 })
+    {
+        EqEngine e; e.prepare (fs, 256);
+        auto p = base(); p.w2.airOn = true; p.w2.airFreq = 12000.f; p.w2.airGain = 6.f;
+        e.setParams (p);
+        auto a = runEngine (e, sine (fs, 16000.0, 0.3, 16384)), lo = runEngine (e, sine (fs, 200.0, 0.3, 16384));
+        const double exp16 = airResponseDb (fs, 12000.0, 6.0, 16000.0);
+        NEAR (goertzelDb (a, fs, 16000.0) - goertzelDb (sine (fs, 16000.0, 0.3, 16384), fs, 16000.0), exp16, 0.4, "air shelf matches its designed response at 16 kHz");
+        CHECK (exp16 > 3.0, "air shelf lifts the top");
+        NEAR (goertzelDb (lo, fs, 200.0) - goertzelDb (sine (fs, 200.0, 0.3, 16384), fs, 200.0), 0.0, 0.1, "air band leaves the lows alone");
+    }
+    // colour adds harmonics: a 15 kHz tone at 96 kHz gets a 45 kHz harmonic
+    const double fs = 96000.0;
+    auto mk = [&] (float colour)
+    {
+        EqEngine e; e.prepare (fs, 256);
+        auto p = base(); p.w2.airOn = true; p.w2.airFreq = 8000.f; p.w2.airGain = 0.f; p.w2.airColour = colour;
+        e.setParams (p);
+        return goertzelDb (runEngine (e, sine (fs, 15000.0, 0.8, 32768)), fs, 45000.0);
+    };
+    CHECK (mk (1.f) > mk (0.f) + 20.0, "air colour generates harmonics");
+}
+
+static void testCharacterCurves()
+{
+    const double fs = 48000.0;
+    for (int st = 1; st < kCharStyles; ++st)
+    {
+        EqEngine e; e.prepare (fs, 256);
+        auto p = base(); p.w2.chStyle = st; p.w2.chAmount = 1.f; e.setParams (p);
+        for (double f : { 60.0, 400.0, 3000.0, 12000.0 })
+        {
+            auto in = sine (fs, f, 0.3, 16384);
+            const double got = goertzelDb (runEngine (e, in), fs, f) - goertzelDb (in, fs, f);
+            NEAR (got, characterResponseDb (st, 1.0, f, fs), 0.25, "character curve matches its designed response");
+        }
+    }
+    // amount scales the curve; zero amount is flat
+    NEAR (characterResponseDb (2, 0.0, 3200.0, fs), 0.0, 1e-6, "amount 0 is flat");
+    CHECK (characterResponseDb (2, 1.5, 12000.0, fs) > characterResponseDb (2, 0.5, 12000.0, fs) + 1.0, "amount scales the curve");
+    // Pultec trick: boost at 60 Hz, dip above it, lift in the highs
+    CHECK (characterResponseDb (1, 1.0, 60.0, fs) > 1.0 && characterResponseDb (1, 1.0, 250.0, fs) < characterResponseDb (1, 1.0, 60.0, fs) - 3.0
+           && characterResponseDb (1, 1.0, 8000.0, fs) > 2.0, "Pultec curve has the low boost/cut trick and an HF lift");
+    CHECK (std::string (charStyleName (3)) == "API 550", "style names");
+}
+
+static void testSplitEq()
+{
+    const double fs = 48000.0;
+    // everything at 0 dB: perfect reconstruction
+    {
+        EqEngine e; e.prepare (fs, 256);
+        auto p = base(); p.w2.tsOn = true; e.setParams (p);
+        std::mt19937 rng (3); std::uniform_real_distribution<float> u (-0.5f, 0.5f);
+        std::vector<float> in (20000); for (auto& v : in) v = u (rng);
+        auto out = runEngine (e, in);
+        double md = 0; for (size_t i = 512; i < in.size(); ++i) md = std::max (md, (double) std::fabs (in[i] - out[i]));
+        CHECK (md < 1e-5, "split EQ at 0 dB reconstructs the input");
+    }
+    // tonal EQ moves the steady tone, transient EQ does not
+    auto steady = [&] (bool transient, float db)
+    {
+        EqEngine e; e.prepare (fs, 256);
+        auto p = base(); p.w2.tsOn = true; p.w2.tsMidF = 1000.f;
+        (transient ? p.w2.tsT : p.w2.tsN)[1] = db; e.setParams (p);
+        auto in = sine (fs, 1000.0, 0.3, 48000);
+        auto out = runEngine (e, in);
+        return rmsDb (out, 24000, 48000) - rmsDb (in, 24000, 48000);
+    };
+    NEAR (steady (false, -6.f), -6.0, 1.0, "tonal EQ acts on a steady tone");
+    CHECK (std::fabs (steady (true, 9.f)) < 0.8, "transient EQ leaves a steady tone alone");
+    // transient EQ lifts the onset of a note, not its sustain
+    auto burst = [&] (float db, double& onset, double& sustain)
+    {
+        EqEngine e; e.prepare (fs, 256);
+        auto p = base(); p.w2.tsOn = true; p.w2.tsMidF = 1000.f; p.w2.tsT[1] = db; e.setParams (p);
+        std::vector<float> in (48000, 0.f);
+        for (size_t i = 12000; i < in.size(); ++i) in[i] = (float) (0.4 * std::sin (2 * kPi * 1000.0 * (double) i / fs));
+        auto out = runEngine (e, in);
+        onset = rmsDb (out, 12000, 12000 + 240) - rmsDb (in, 12000, 12000 + 240);
+        sustain = rmsDb (out, 40000, 48000) - rmsDb (in, 40000, 48000);
+    };
+    double on0, su0, on9, su9; burst (0.f, on0, su0); burst (9.f, on9, su9);
+    CHECK (on9 > on0 + 2.5, "transient EQ lifts the note onset");
+    CHECK (std::fabs (su9 - su0) < 0.7, "transient EQ leaves the sustain alone");
+}
+
+static void testPitchTracking()
+{
+    const double fs = 48000.0;
+    Wave2Stage t; t.prepare (fs);
+    for (double f0 : { 82.0, 110.0, 220.0, 330.0, 440.0, 660.0 })
+    {
+        std::vector<float> x (24000);
+        for (size_t i = 0; i < x.size(); ++i) { double v = 0; for (int h = 1; h <= 4; ++h) v += std::sin (2 * kPi * f0 * h * (double) i / fs) / h; x[i] = (float) (0.3 * v); }
+        const double got = t.detectPitch (x.data(), (int) x.size(), 60.0, 1000.0);
+        CHECK (std::fabs (got / f0 - 1.0) < 0.012, "YIN tracks the fundamental");
+    }
+    std::mt19937 rng (5); std::uniform_real_distribution<float> u (-0.3f, 0.3f);
+    std::vector<float> noise (24000); for (auto& v : noise) v = u (rng);
+    CHECK (t.detectPitch (noise.data(), (int) noise.size(), 60.0, 1000.0) == 0.0, "noise has no pitch");
+    // a pitch band follows the note: +9 dB at 1x lifts the fundamental, +9 dB at 2x lifts the octave
+    auto lift = [&] (double f0, int band, double mult, double& fund, double& oct)
+    {
+        EqEngine e; e.prepare (fs, 256);
+        auto p = base(); p.w2.ptOn = true; p.w2.ptSpeed = 20.f;
+        p.w2.pb[band].mult = (float) mult; p.w2.pb[band].gain = 9.f; p.w2.pb[band].q = 5.f; e.setParams (p);
+        std::vector<float> in (96000);
+        for (size_t i = 0; i < in.size(); ++i) { double v = 0; for (int h = 1; h <= 3; ++h) v += std::sin (2 * kPi * f0 * h * (double) i / fs) / h; in[i] = (float) (0.25 * v); }
+        auto out = runEngine (e, in);
+        std::vector<float> a (in.begin() + 48000, in.end()), b (out.begin() + 48000, out.end());
+        fund = goertzelDb (b, fs, f0) - goertzelDb (a, fs, f0); oct = goertzelDb (b, fs, 2 * f0) - goertzelDb (a, fs, 2 * f0);
+    };
+    double fu, oc;
+    lift (220.0, 0, 1.0, fu, oc); CHECK (fu > 6.0 && oc < 3.0, "pitch band at 1x lifts the fundamental only");
+    lift (220.0, 1, 2.0, fu, oc); CHECK (oc > 6.0 && fu < 3.0, "pitch band at 2x lifts the octave only");
+    lift (330.0, 0, 1.0, fu, oc); CHECK (fu > 6.0, "pitch band follows a different note");
+    // pitch bands off when there is no signal: silence stays silent
+    EqEngine e; e.prepare (fs, 256);
+    auto p = base(); p.w2.ptOn = true; p.w2.pb[0].gain = 12.f; e.setParams (p);
+    auto z = runEngine (e, std::vector<float> (8192, 0.f));
+    double mx = 0; for (float v : z) mx = std::max (mx, (double) std::fabs (v));
+    CHECK (mx == 0.0, "silence in, silence out");
+    CHECK (e.getPitchHz() == 0.f, "no pitch reported for silence");
+}
+
+static void testMaskingMap()
+{
+    float own[kLearnBands], mask[kLearnBands];
+    for (int b = 0; b < kLearnBands; ++b) own[b] = -50.f;
+    std::vector<MaskOther> none; computeMaskingMap (own, 2, none, mask);
+    float mx = 0; for (float v : mask) mx = std::max (mx, v);
+    CHECK (mx == 0.f, "no other instances means no masking");
+    MaskOther o; for (int b = 0; b < kLearnBands; ++b) o.level[(size_t) b] = -90.f;
+    int b2k = 0; for (int b = 0; b < kLearnBands; ++b) if (std::fabs (std::log2 (learnCenter (b) / 2000.0)) < std::fabs (std::log2 (learnCenter (b2k) / 2000.0))) b2k = b;
+    o.level[(size_t) b2k] = -20.f; o.priority = 2;
+    std::vector<MaskOther> v { o };
+    computeMaskingMap (own, 2, v, mask);
+    CHECK (mask[b2k] > 0.95f, "a much louder masker fully covers its band");
+    CHECK (mask[b2k + 2] > mask[b2k - 2], "masking spreads further upward than downward");
+    CHECK (mask[b2k + 17] == 0.f && mask[b2k - 17] == 0.f, "masking does not reach far away bands");
+    // a quiet masker does not mask; priority shifts the balance
+    v[0].level[(size_t) b2k] = -60.f; computeMaskingMap (own, 2, v, mask);
+    CHECK (mask[b2k] < 0.5f, "a quieter masker leaves the band mostly clear");
+    float low[kLearnBands]; v[0].priority = 5; computeMaskingMap (own, 2, v, mask); std::copy (mask, mask + kLearnBands, low);
+    v[0].priority = 1; computeMaskingMap (own, 2, v, mask);
+    CHECK (low[b2k] > mask[b2k], "a higher-priority masker masks more");
+    // silent own band is never masked
+    float quiet[kLearnBands]; for (auto& q : quiet) q = -120.f;
+    v[0].level[(size_t) b2k] = -20.f; computeMaskingMap (quiet, 2, v, mask);
+    CHECK (mask[b2k] == 0.f, "nothing to mask where this signal is silent");
+    // cuts
+    v[0].priority = 2; computeMaskingMap (own, 2, v, mask);
+    auto cuts = suggestMaskCuts (mask, 3, 8.0);
+    CHECK (! cuts.empty(), "masking map suggests a cut");
+    if (! cuts.empty())
+    {
+        CHECK (cuts[0].gainDb < -4.0 && cuts[0].gainDb >= -8.0, "cut depth follows the masking amount");
+        CHECK (std::fabs (std::log2 (cuts[0].freq / 2000.0)) < 0.7, "cut lands on the masked region");
+    }
+    for (auto& c : cuts) CHECK (c.type == BandType::Bell && c.on, "cuts are bells");
+}
+
+static void testWave2Stress()
+{
+    for (double fs : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        for (int phase : { PhaseZero, PhaseNatural, PhaseLinLow })
+        {
+            EqEngine e; e.prepare (fs, 512);
+            auto p = base(); p.phase = phase;
+            p.w2.airOn = true; p.w2.airGain = 12.f; p.w2.airColour = 1.f; p.w2.chStyle = 1 + (int) fs % 7; p.w2.chAmount = 1.5f;
+            p.w2.tsOn = true; for (int i = 0; i < 3; ++i) { p.w2.tsT[i] = 12.f; p.w2.tsN[i] = -12.f; }
+            p.w2.ptOn = true; for (auto& b : p.w2.pb) { b.gain = 12.f; b.q = 30.f; } p.w2.pb[3].mult = 8.f;
+            e.setParams (p);
+            std::mt19937 rng (11); std::uniform_real_distribution<float> u (-0.9f, 0.9f);
+            bool bad = false;
+            for (int blk = 0; blk < 60; ++blk)
+            {
+                std::vector<float> l (512), r (512);
+                for (int i = 0; i < 512; ++i) { const double ph = 2 * kPi * 180.0 * (blk * 512 + i) / fs; l[(size_t) i] = (blk % 7 < 4 ? (float) (0.7 * std::sin (ph) + 0.2 * std::sin (3 * ph)) : u (rng)); r[(size_t) i] = l[(size_t) i]; }
+                e.process (l.data(), r.data(), 512, nullptr, nullptr);
+                for (int i = 0; i < 512; ++i) if (! std::isfinite (l[(size_t) i]) || ! std::isfinite (r[(size_t) i]) || std::fabs (l[(size_t) i]) > 200.f) bad = true;
+            }
+            CHECK (! bad, "wave 2 stays finite and bounded with everything maxed out");
+        }
+}
+
 int main()
 {
+    testWave2Params();
+    testAirBand();
+    testCharacterCurves();
+    testSplitEq();
+    testPitchTracking();
+    testMaskingMap();
+    testWave2Stress();
     testSmart();
     testAnalyzerLearn();
     testBellZeroLatency();

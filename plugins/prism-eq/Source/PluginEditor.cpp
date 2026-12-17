@@ -4,10 +4,10 @@
 using namespace ui;
 
 PrismEqEditor::PrismEqEditor (PrismEqProcessor& p)
-    : AudioProcessorEditor (&p), proc (p), graph (p), bandPanel (p), smartPanel (p), matchPanel (p), spacerPanel (p), instancePanel (p, graph)
+    : AudioProcessorEditor (&p), proc (p), graph (p), bandPanel (p), smartPanel (p), matchPanel (p), spacerPanel (p), instancePanel (p, graph), colourPanel (p), splitPanel (p), pitchPanel (p), maskPanel (p)
 {
     setLookAndFeel (&laf);
-    for (auto* c : std::initializer_list<juce::Component*> { &graph, &bandPanel, &smartPanel, &matchPanel, &spacerPanel, &instancePanel,
+    for (auto* c : std::initializer_list<juce::Component*> { &graph, &bandPanel, &smartPanel, &matchPanel, &spacerPanel, &instancePanel, &colourPanel, &splitPanel, &pitchPanel, &maskPanel,
             &presetBtn, &prevBtn, &nextBtn, &saveBtn, &abA, &abB, &abCopy, &undoBtn, &redoBtn, &anaBtn, &phase, &outSlider, &scaleSlider, &outLbl, &scaleLbl, &titleLbl,
             &autoGain, &bypass })
         addAndMakeVisible (c);
@@ -54,7 +54,7 @@ PrismEqEditor::PrismEqEditor (PrismEqProcessor& p)
     undoBtn.onClick = [this] { proc.undo.undo(); };
     redoBtn.onClick = [this] { proc.undo.redo(); };
     anaBtn.onClick = [this] { showAnalyzerMenu(); };
-    for (int i = 0; i < 5; ++i) { tabs[i].setClickingTogglesState (false); tabs[i].onClick = [this, i] { selectTab (i); }; }
+    for (int i = 0; i < kTabs; ++i) { tabs[i].setClickingTogglesState (false); tabs[i].onClick = [this, i] { selectTab (i); }; }
 
     currentPreset = proc.apvts.state.getProperty ("presetName", "Init").toString();
     currentFactory = juce::jlimit (-1, (int) presets::factory().size() - 1, (int) proc.apvts.state.getProperty ("presetFactory", -1));
@@ -77,8 +77,9 @@ void PrismEqEditor::selectTab (int t)
 {
     tab = t;
     bandPanel.setVisible (t == 0); smartPanel.setVisible (t == 1); matchPanel.setVisible (t == 2); spacerPanel.setVisible (t == 3); instancePanel.setVisible (t == 4);
+    colourPanel.setVisible (t == 5); splitPanel.setVisible (t == 6); pitchPanel.setVisible (t == 7); maskPanel.setVisible (t == 8);
     graph.showSmartCurve = (t == 1); graph.showMatchCurve = (t == 2);
-    for (int i = 0; i < 5; ++i) tabs[i].setToggleState (i == t, juce::dontSendNotification);
+    for (int i = 0; i < kTabs; ++i) tabs[i].setToggleState (i == t, juce::dontSendNotification);
 }
 
 void PrismEqEditor::timerCallback()
@@ -130,9 +131,9 @@ void PrismEqEditor::resized()
 
     auto bottom = r.removeFromBottom (186);
     auto tabRow = bottom.removeFromTop (26).reduced (6, 2);
-    for (auto& t : tabs) { t.setBounds (tabRow.removeFromLeft (96)); tabRow.removeFromLeft (3); }
+    for (auto& t : tabs) { t.setBounds (tabRow.removeFromLeft (92)); tabRow.removeFromLeft (3); }
     bottom.reduce (6, 2);
-    for (auto* c : std::initializer_list<juce::Component*> { &bandPanel, &smartPanel, &matchPanel, &spacerPanel, &instancePanel }) c->setBounds (bottom);
+    for (auto* c : std::initializer_list<juce::Component*> { &bandPanel, &smartPanel, &matchPanel, &spacerPanel, &instancePanel, &colourPanel, &splitPanel, &pitchPanel, &maskPanel }) c->setBounds (bottom);
     graph.setBounds (r.reduced (6, 6));
     // meters: two slim bars (in on top, out below)
 }
