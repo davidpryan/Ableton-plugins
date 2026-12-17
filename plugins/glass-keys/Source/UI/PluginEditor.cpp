@@ -7,7 +7,7 @@ namespace
 {
 const Colour kBg { 0xff0a131c }, kPanel { 0xff112130 }, kPanelEdge { 0xff1f3b50 }, kText { 0xffd3e8f3 }, kDim { 0xff7f9bac },
              kCyan { 0xff6fe3ff }, kViolet { 0xffa497ff }, kPink { 0xffff8fbd }, kAmber { 0xffffc86e };
-const Colour kOpColour[4] = { kCyan, kViolet, kPink, kAmber };
+const Colour kOpColour[kNumOps] = { kCyan, kViolet, kPink, kAmber, Colour (0xff8cf0b4), Colour (0xffff9a7a) };
 
 const ParamSpec* findSpec (const juce::String& id)
 {
@@ -179,22 +179,22 @@ void AlgoView::paint (juce::Graphics& g)
     auto area = getLocalBounds().toFloat().reduced (4.f);
     g.setColour (Colour (0xff0b1620)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.f);
 
-    int rank[4] = {};
-    for (int i = 0; i < 4; ++i)
+    int rank[kNumOps] = {};
+    for (int i = 0; i < kNumOps; ++i)
     {
         int best = -1;
         for (int k = 0; k < i; ++k) if (al.mod[k] >> i & 1) best = std::max (best, rank[k]);
         rank[i] = best + 1;
     }
-    int maxRank = 0; for (int i = 0; i < 4; ++i) maxRank = std::max (maxRank, rank[i]);
-    const float bw = 26.f, bh = 20.f;
+    int maxRank = 0; for (int i = 0; i < kNumOps; ++i) if (al.used >> i & 1) maxRank = std::max (maxRank, rank[i]);
+    const float bw = 24.f, bh = 16.f;
     const float rowH = (area.getHeight() - bh - 8.f) / (float) std::max (1, maxRank);
-    juce::Point<float> pos[4];
+    juce::Point<float> pos[kNumOps];
     for (int r = 0; r <= maxRank; ++r)
     {
-        int cnt = 0; for (int i = 0; i < 4; ++i) if (rank[i] == r) ++cnt;
+        int cnt = 0; for (int i = 0; i < kNumOps; ++i) if ((al.used >> i & 1) && rank[i] == r) ++cnt;
         int k = 0;
-        for (int i = 0; i < 4; ++i) if (rank[i] == r)
+        for (int i = 0; i < kNumOps; ++i) if ((al.used >> i & 1) && rank[i] == r)
         {
             const float cx = area.getX() + area.getWidth() * ((float) k + 1.f) / ((float) cnt + 1.f);
             pos[i] = { cx, area.getY() + (float) (maxRank - r) * rowH + bh * 0.5f };
@@ -202,26 +202,27 @@ void AlgoView::paint (juce::Graphics& g)
         }
     }
     g.setColour (kDim.withAlpha (0.8f));
-    for (int k = 0; k < 4; ++k)
-        for (int i = k + 1; i < 4; ++i)
+    for (int k = 0; k < kNumOps; ++k)
+        for (int i = k + 1; i < kNumOps; ++i)
             if (al.mod[k] >> i & 1)
                 g.drawLine (pos[i].x, pos[i].y + bh * 0.5f, pos[k].x, pos[k].y - bh * 0.5f, 1.4f);
     const float outY = area.getBottom() - 1.f;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < kNumOps; ++i)
         if (al.carrier >> i & 1)
         { g.setColour (kCyan.withAlpha (0.8f)); g.drawLine (pos[i].x, pos[i].y + bh * 0.5f, pos[i].x, outY, 1.4f); }
     g.setColour (kCyan.withAlpha (0.35f)); g.drawLine (area.getX(), outY, area.getRight(), outY, 1.f);
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < kNumOps; ++i)
     {
+        if (! (al.used >> i & 1)) continue;
         const auto box = juce::Rectangle<float> (bw, bh).withCentre (pos[i]);
         const bool car = al.carrier >> i & 1;
         g.setColour (kOpColour[i].withAlpha (car ? 0.28f : 0.14f)); g.fillRoundedRectangle (box, 4.f);
         g.setColour (kOpColour[i]); g.drawRoundedRectangle (box, 4.f, car ? 1.8f : 1.f);
-        g.setColour (kText); g.setFont (juce::Font (juce::FontOptions (12.f, juce::Font::bold)));
+        g.setColour (kText); g.setFont (juce::Font (juce::FontOptions (11.f, juce::Font::bold)));
         g.drawText (juce::String::charToString ((juce::juce_wchar) ('A' + i)), box.toNearestInt(), juce::Justification::centred);
     }
-    // feedback loop on D
-    juce::Path fb; const auto d = pos[3];
+    // feedback loop on the algorithm's feedback operator
+    juce::Path fb; const auto d = pos[al.fbOp];
     fb.addCentredArc (d.x + bw * 0.5f + 3.f, d.y, 5.f, 5.f, 0.f, -2.4f, 2.4f, true);
     g.setColour (kAmber.withAlpha (0.9f)); g.strokePath (fb, juce::PathStrokeType (1.2f));
 }
@@ -287,7 +288,7 @@ void Meter::paint (juce::Graphics& g)
 // ====================================================================== editor content
 struct GlassKeysEditor::Content : public juce::Component
 {
-    static constexpr int W = 1040, H = 790;
+    static constexpr int W = 1040, H = 970;
     static constexpr int KW = 56, KH = 76;
 
     struct PanelRect { juce::Rectangle<int> r; juce::String title; };
@@ -301,7 +302,7 @@ struct GlassKeysEditor::Content : public juce::Component
     std::unique_ptr<gkui::AlgoView> algo;
     std::unique_ptr<gkui::Meter> meter;
     juce::ComboBox presetBox;
-    juce::TextButton prev { "<" }, next { ">" }, save { "Save" }, load { "Load" };
+    juce::TextButton prev { "<" }, next { ">" }, save { "Save" }, load { "Load" }, importDx { "DX7 .syx" };
     juce::MidiKeyboardComponent keyboard;
     juce::Label hint;
 
@@ -330,8 +331,9 @@ struct GlassKeysEditor::Content : public juce::Component
         // ---- preset bar
         prev.setBounds (300, 12, 28, 26); next.setBounds (640, 12, 28, 26);
         presetBox.setBounds (332, 12, 304, 26);
-        save.setBounds (680, 12, 56, 26); load.setBounds (740, 12, 56, 26);
-        for (auto* c : std::initializer_list<juce::Component*> { &prev, &next, &save, &load, &presetBox }) addAndMakeVisible (*c);
+        save.setBounds (676, 12, 52, 26); load.setBounds (732, 12, 52, 26); importDx.setBounds (788, 12, 78, 26);
+        importDx.setTooltip ("Import DX7 voices (.syx single voice or 32-voice bank) as 6-operator patches");
+        for (auto* c : std::initializer_list<juce::Component*> { &prev, &next, &save, &load, &importDx, &presetBox }) addAndMakeVisible (*c);
         meter = std::make_unique<gkui::Meter> (p); meter->setBounds (880, 14, 150, 22); addAndMakeVisible (*meter);
 
         // ---- macros
@@ -342,8 +344,8 @@ struct GlassKeysEditor::Content : public juce::Component
 
         // ---- algorithm
         panels.push_back ({ { 334, 56, 236, 134 }, "ALGORITHM  (click to cycle)" });
-        algo = std::make_unique<gkui::AlgoView> (v); algo->setBounds (342, 76, 220, 80); addAndMakeVisible (*algo);
-        C (v, "algo", { 342, 160, 220, 22 });
+        algo = std::make_unique<gkui::AlgoView> (v); algo->setBounds (342, 74, 220, 86); addAndMakeVisible (*algo);
+        C (v, "algo", { 342, 164, 220, 22 });
 
         // ---- voice
         panels.push_back ({ { 578, 56, 452, 134 }, "VOICE" });
@@ -354,38 +356,39 @@ struct GlassKeysEditor::Content : public juce::Component
         K (v, "glide", "Glide", vx + 180, vy);
         K (v, "bend", "Bend", vx + 240, vy);
         K (v, "master", "Master", vx + 300, vy, kText);
-        toggles.push_back (std::make_unique<gkui::Toggle> (v, "mono", "MONO")); toggles.back()->setBounds (vx + 368, vy + 30, 66, 24); addAndMakeVisible (*toggles.back());
+        K (v, "transpose", "Transpose", vx + 360, vy, kText);
+        toggles.push_back (std::make_unique<gkui::Toggle> (v, "mono", "MONO")); toggles.back()->setBounds (vx + 366, vy + 84, 66, 24); addAndMakeVisible (*toggles.back());
         hint.setText ("Mod wheel: brightness + vibrato.  Sustain pedal supported.", juce::dontSendNotification);
         hint.setFont (juce::Font (juce::FontOptions (11.f))); hint.setColour (juce::Label::textColourId, kDim);
-        hint.setBounds (vx, vy + 84, 430, 16); addAndMakeVisible (hint);
+        hint.setBounds (vx, vy + 84, 350, 16); addAndMakeVisible (hint);
 
-        // ---- operators
-        const juce::String names[4] = { "A", "B", "C", "D" };
-        for (int o = 0; o < 4; ++o)
+        // ---- operators (3 across, 2 rows)
+        const juce::String names[kNumOps] = { "A", "B", "C", "D", "E", "F" };
+        for (int o = 0; o < kNumOps; ++o)
         {
-            const int px = 10 + o * 255, py = 198, pw = 247, ph = 292;
+            const int px = 10 + (o % 3) * 342, py = 198 + (o / 3) * 236, pw = 336, ph = 228;
             panels.push_back ({ { px, py, pw, ph }, "OPERATOR " + names[o] });
             const juce::String pre = "op" + juce::String (o + 1) + "_";
             const Colour col = kOpColour[o];
-            C (v, pre + "wave", { px + 108, py + 4, 66, 20 });
-            toggles.push_back (std::make_unique<gkui::Toggle> (v, pre + "fixed", "FIXED")); toggles.back()->setBounds (px + 180, py + 4, 58, 20); addAndMakeVisible (*toggles.back());
+            C (v, pre + "wave", { px + 150, py + 4, 72, 20 });
+            toggles.push_back (std::make_unique<gkui::Toggle> (v, pre + "fixed", "FIXED")); toggles.back()->setBounds (px + 228, py + 4, 58, 20); addAndMakeVisible (*toggles.back());
             auto env = std::make_unique<gkui::EnvView> (v, o, col); env->setBounds (px + 8, py + 28, pw - 16, 40); addAndMakeVisible (*env); envs.push_back (std::move (env));
-            const int y1 = py + 72, y2 = y1 + KH, y3 = y2 + KH, x0 = px + 4;
+            const int y1 = py + 72, y2 = y1 + KH, x0 = px + 4, dx = 55;
             K (v, pre + "level", "Level", x0, y1, col);
-            K (v, pre + "coarse", "Ratio", x0 + 60, y1, col);
-            K (v, pre + "fine", "Fine", x0 + 120, y1, col);
-            K (v, pre + "fixed_hz", "Fixed Hz", x0 + 180, y1, col);
+            K (v, pre + "coarse", "Ratio", x0 + dx, y1, col);
+            K (v, pre + "fine", "Fine", x0 + 2 * dx, y1, col);
+            K (v, pre + "fixed_hz", "Fixed Hz", x0 + 3 * dx, y1, col);
+            K (v, pre + "vel", "Velocity", x0 + 4 * dx, y1, col);
+            K (v, pre + "key", "Key Scale", x0 + 5 * dx, y1, col);
             K (v, pre + "a", "Attack", x0, y2, col);
-            K (v, pre + "d", "Decay", x0 + 60, y2, col);
-            K (v, pre + "s", "Sustain", x0 + 120, y2, col);
-            K (v, pre + "r", "Release", x0 + 180, y2, col);
-            K (v, pre + "vel", "Velocity", x0, y3, col);
-            K (v, pre + "key", "Key Scale", x0 + 60, y3, col);
-            K (v, pre + "am", "LFO AM", x0 + 120, y3, col);
+            K (v, pre + "d", "Decay", x0 + dx, y2, col);
+            K (v, pre + "s", "Sustain", x0 + 2 * dx, y2, col);
+            K (v, pre + "r", "Release", x0 + 3 * dx, y2, col);
+            K (v, pre + "am", "LFO AM", x0 + 4 * dx, y2, col);
         }
 
         // ---- filter
-        const int fy = 498;
+        const int fy = 678;
         panels.push_back ({ { 10, fy, 590, 104 }, "FILTER" });
         C (v, "flt_type", { 18, fy + 40, 66, 22 });
         const char* fid[9] = { "flt_cut", "flt_res", "flt_env", "flt_key", "flt_vel", "flt_a", "flt_d", "flt_s", "flt_r" };
@@ -400,7 +403,7 @@ struct GlassKeysEditor::Content : public juce::Component
         for (int i = 0; i < 6; ++i) K (v, lid[i], lnm[i], 692 + i * 56, fy + 22, kViolet);
 
         // ---- effects
-        const int ey = 610;
+        const int ey = 790;
         panels.push_back ({ { 10, ey, 560, 104 }, "EFFECTS" });
         const char* eid[9] = { "chorus_mix", "chorus_rate", "chorus_depth", "delay_mix", "delay_time", "delay_fb", "rev_mix", "rev_size", "rev_damp" };
         const char* enm[9] = { "Mix", "Rate", "Depth", "Mix", "Time", "Feedback", "Mix", "Size", "Damp" };
@@ -426,7 +429,7 @@ struct GlassKeysEditor::Content : public juce::Component
         keyboard.setLowestVisibleKey (36);
         keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, kCyan.withAlpha (0.7f));
         keyboard.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, kCyan.withAlpha (0.25f));
-        keyboard.setBounds (10, 722, W - 20, 60);
+        keyboard.setBounds (10, 902, W - 20, 60);
         addAndMakeVisible (keyboard);
     }
 
@@ -439,7 +442,7 @@ struct GlassKeysEditor::Content : public juce::Component
         g.setFont (juce::Font (juce::FontOptions (26.f, juce::Font::bold)));
         g.drawText ("GLASS KEYS", 16, 6, 200, 30, juce::Justification::centredLeft);
         g.setColour (kDim); g.setFont (juce::Font (juce::FontOptions (11.f)));
-        g.drawText ("FM bells & plucks", 18, 32, 200, 14, juce::Justification::centredLeft);
+        g.drawText ("6-operator FM", 18, 32, 200, 14, juce::Justification::centredLeft);
         for (const auto& p : panels)
         {
             g.setColour (kPanel); g.fillRoundedRectangle (p.r.toFloat(), 8.f);
@@ -460,7 +463,7 @@ GlassKeysEditor::GlassKeysEditor (GlassKeysProcessor& p) : AudioProcessorEditor 
     content = std::make_unique<Content> (p);
     addAndMakeVisible (*content);
     setResizable (true, true);
-    setResizeLimits (780, 593, 2080, 1580);
+    setResizeLimits (780, 728, 2080, 1940);
     getConstrainer()->setFixedAspectRatio ((double) Content::W / (double) Content::H);
     setSize (Content::W, Content::H);
 
@@ -470,7 +473,8 @@ GlassKeysEditor::GlassKeysEditor (GlassKeysProcessor& p) : AudioProcessorEditor 
     {
         const int id = content->presetBox.getSelectedId();
         if (id <= 0) return;
-        if (id < 1000) proc.loadFactoryPreset (id - 1);
+        if (id >= 2000) proc.loadImportedVoice (id - 2000);
+        else if (id < 1000) proc.loadFactoryPreset (id - 1);
         else if (userFiles.size() > id - 1000) proc.loadUserPreset (userFiles[id - 1000]);
     };
     c.prev.onClick = [this] { stepPreset (-1); };
@@ -496,6 +500,21 @@ GlassKeysEditor::GlassKeysEditor (GlassKeysProcessor& p) : AudioProcessorEditor 
                               [this] (const juce::FileChooser& fc)
                               { const auto f = fc.getResult(); if (f.existsAsFile()) { proc.loadUserPreset (f); refreshPresetMenu(); } });
     };
+    c.importDx.onClick = [this]
+    {
+        chooser = std::make_shared<juce::FileChooser> ("Import DX7 voices", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.syx;*.SYX;*.bin");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+                              {
+                                  const auto f = fc.getResult();
+                                  if (! f.existsAsFile()) return;
+                                  juce::String msg;
+                                  const bool ok = proc.importDxFile (f, msg);
+                                  refreshPresetMenu();
+                                  if (! ok)
+                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "DX7 import", msg);
+                              });
+    };
     startTimerHz (30);
 }
 
@@ -518,6 +537,12 @@ void GlassKeysEditor::refreshPresetMenu()
     {
         box.addSectionHeading ("User");
         for (int i = 0; i < userFiles.size(); ++i) box.addItem (userFiles[i].getFileNameWithoutExtension(), 1000 + i);
+    }
+    const auto& imported = proc.getImportedVoices();
+    if (! imported.empty())
+    {
+        box.addSectionHeading ("Imported DX7");
+        for (size_t i = 0; i < imported.size(); ++i) box.addItem (imported[i].name, 2000 + (int) i);
     }
     lastShownName = {};
 }

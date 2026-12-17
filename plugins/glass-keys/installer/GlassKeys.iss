@@ -2,7 +2,7 @@
 #ifndef Vst3Dir
   #define Vst3Dir "..\build\GlassKeys_artefacts\Release\VST3\Glass Keys.vst3"
 #endif
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 
 [Setup]
 AppId={{B7D2E4A1-3C5F-4E8B-9A6D-1F2E3D4C5B6A}
