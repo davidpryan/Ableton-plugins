@@ -39,6 +39,10 @@ public:
     bool saveUserPreset (const juce::File& file);
     bool loadUserPreset (const juce::File& file);
     static juce::File userPresetDir();
+    // DX7 import (message thread only): reads a .syx / raw dump, keeps its voices for the preset menu and loads the first one.
+    bool importDxFile (const juce::File& file, juce::String& message);
+    const std::vector<gk::Preset>& getImportedVoices() const { return imported; }
+    void loadImportedVoice (int index);
     juce::String getPresetName() const { const juce::ScopedLock sl (nameLock); return presetName; }
     int getCurrentPresetIndex() const { return currentPreset.load(); }
 
@@ -53,6 +57,7 @@ private:
     void setPatchValues (const gk::Patch& p);
     void readPatch();
 
+    std::vector<gk::Preset> imported;
     gk::Engine engine;
     gk::Patch patch;
     gk::Chorus chorus;

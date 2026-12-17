@@ -20,6 +20,10 @@ jobs:
           cmake -S . -B build-tests -DCMAKE_BUILD_TYPE=Release -DGK_BUILD_TESTS=ON -DGK_TESTS_ONLY=ON
           cmake --build build-tests --parallel
           ctest --test-dir build-tests --output-on-failure
+      - name: Engine tests under ASan + UBSan
+        run: |
+          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined Tests/engine_test.cpp Source/Presets.cpp -o gk_engine_test_asan
+          ./gk_engine_test_asan
 
   windows:
     runs-on: windows-latest

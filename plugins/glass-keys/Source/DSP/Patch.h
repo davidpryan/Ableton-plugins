@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdio>
 #include <cmath>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -17,22 +18,25 @@ enum Gp
     Click, Mono, Glide, BendRange, Spread,
     LfoRate, LfoShape, LfoFade, LfoPitch, LfoFm, LfoFilt, LfoAmp,
     FltType, FltRes, FltEnv, FltKey, FltVel, FltA, FltD, FltS, FltR,
-    ChorusMix, ChorusRate, ChorusDepth, DelayMix, DelayTime, DelayFb, RevSize, RevDamp, PEnvAmt, PEnvTime,
+    ChorusMix, ChorusRate, ChorusDepth, DelayMix, DelayTime, DelayFb, RevSize, RevDamp, PEnvAmt, PEnvTime, Transpose,
     NumGlobal
 };
 
-// ---- Per-operator parameters (4 operators A..D) ----
+// ---- Per-operator parameters (6 operators A..F; A is the main carrier, higher operators modulate lower ones) ----
 enum OpP { OLevel = 0, OCoarse, OFine, OFixed, OFixedHz, OWave, OVel, OKey, OAm, OA, OD, OS, OR_, NumOpParams };
 
-constexpr int kNumOps = 4;
+constexpr int kNumOps = 6;
+constexpr int kNumClassicAlgos = 11; // the original 4-operator algorithms, indices 0-10 (kept so old patches load unchanged)
+constexpr int kNumDxAlgos = 32;      // the DX-style 6-operator algorithms, indices 11-42
 constexpr int kNumParams = NumGlobal + kNumOps * NumOpParams;
 constexpr int opIdx (int op, int p) { return NumGlobal + op * NumOpParams + p; }
 
-constexpr int kNumRatios = 20;
+constexpr int kNumRatios = 28; // entries 0-19 are the original table; 20-27 were appended for DX ratios up to 32
 inline const float* ratioTable()
 {
     static const float t[kNumRatios] = { 0.25f, 0.5f, 0.75f, 1.f, 1.5f, 2.f, 2.5f, 3.f, 3.5f, 4.f,
-                                         5.f, 6.f, 7.f, 8.f, 9.f, 10.f, 11.f, 12.f, 14.f, 16.f };
+                                         5.f, 6.f, 7.f, 8.f, 9.f, 10.f, 11.f, 12.f, 14.f, 16.f,
+                                         18.f, 20.f, 22.f, 24.f, 26.f, 28.f, 30.f, 32.f };
     return t;
 }
 
@@ -52,25 +56,93 @@ inline const std::vector<std::string>& waveNames()
     return n;
 }
 
-struct AlgoDef { unsigned char mod[4]; unsigned char carrier; const char* name; };
-// mod[i] bit j: operator j modulates operator i. Modulators always have a higher index (A is the main carrier).
-inline const AlgoDef* algos()
+struct AlgoDef
 {
-    static const AlgoDef a[11] = {
-        { { 0x2, 0x4, 0x8, 0x0 }, 0x1, "Stack" },
-        { { 0x2, 0xC, 0x0, 0x0 }, 0x1, "Twin Mod" },
-        { { 0xA, 0x4, 0x8, 0x0 }, 0x1, "Bypass" },
-        { { 0x6, 0x8, 0x8, 0x0 }, 0x1, "Fork" },
-        { { 0xE, 0x0, 0x0, 0x0 }, 0x1, "Triple" },
-        { { 0x2, 0x0, 0x8, 0x0 }, 0x5, "Duo" },
-        { { 0x2, 0x0, 0x0, 0x0 }, 0xD, "Pair+2" },
-        { { 0x2, 0x4, 0x0, 0x0 }, 0x9, "Chain+1" },
-        { { 0x8, 0x8, 0x8, 0x0 }, 0x7, "Fan" },
-        { { 0x0, 0x0, 0x0, 0x0 }, 0xF, "Organ" },
-        { { 0x2, 0x4, 0x8, 0x0 }, 0xF, "Cascade" } };
+    unsigned char mod[kNumOps]; // mod[i] bit j: operator j modulates operator i (j > i always)
+    unsigned char carrier;      // bit i: operator i is mixed to the output
+    unsigned char fbOp;         // operator that carries the feedback loop
+    unsigned char used;         // operators that matter (carriers plus everything that reaches them)
+    char name[16];
+};
+
+namespace detail
+{
+// Operators are written the way the DX chart numbers them (1 = A ... 6 = F); modulation flows from the higher number down.
+struct Link { int from, to; };
+inline AlgoDef make (std::initializer_list<int> carriers, std::initializer_list<Link> links, int fb, const char* name)
+{
+    AlgoDef a {}; std::snprintf (a.name, sizeof a.name, "%s", name); a.fbOp = (unsigned char) (fb - 1);
+    for (int c : carriers) a.carrier |= (unsigned char) (1 << (c - 1));
+    for (const auto& l : links) a.mod[l.to - 1] |= (unsigned char) (1 << (l.from - 1));
+    unsigned char used = a.carrier;
+    for (int pass = 0; pass < kNumOps; ++pass)
+        for (int i = 0; i < kNumOps; ++i) if (used >> i & 1) used |= a.mod[i];
+    a.used = used;
     return a;
 }
-constexpr int kNumAlgos = 11;
+} // namespace detail
+
+inline const AlgoDef* algos()
+{
+    static const std::array<AlgoDef, kNumClassicAlgos + kNumDxAlgos> a = []
+    {
+        using detail::make;
+        std::array<AlgoDef, kNumClassicAlgos + kNumDxAlgos> t {};
+        // ---- classic 4-operator set (A..D). Ops E and F are unused here. Feedback is on D. ----
+        t[0]  = make ({ 1 }, { { 2, 1 }, { 3, 2 }, { 4, 3 } }, 4, "Stack");
+        t[1]  = make ({ 1 }, { { 2, 1 }, { 3, 2 }, { 4, 2 } }, 4, "Twin Mod");
+        t[2]  = make ({ 1 }, { { 2, 1 }, { 4, 1 }, { 3, 2 }, { 4, 3 } }, 4, "Bypass");
+        t[3]  = make ({ 1 }, { { 2, 1 }, { 3, 1 }, { 4, 2 }, { 4, 3 } }, 4, "Fork");
+        t[4]  = make ({ 1 }, { { 2, 1 }, { 3, 1 }, { 4, 1 } }, 4, "Triple");
+        t[5]  = make ({ 1, 3 }, { { 2, 1 }, { 4, 3 } }, 4, "Duo");
+        t[6]  = make ({ 1, 3, 4 }, { { 2, 1 } }, 4, "Pair+2");
+        t[7]  = make ({ 1, 4 }, { { 2, 1 }, { 3, 2 } }, 4, "Chain+1");
+        t[8]  = make ({ 1, 2, 3 }, { { 4, 1 }, { 4, 2 }, { 4, 3 } }, 4, "Fan");
+        t[9]  = make ({ 1, 2, 3, 4 }, {}, 4, "Organ");
+        t[10] = make ({ 1, 2, 3, 4 }, { { 2, 1 }, { 3, 2 }, { 4, 3 } }, 4, "Cascade");
+
+        // ---- DX-style 6-operator set (DX 1..32). Feedback operator is the one each chart marks. ----
+        // Algorithms 4 and 6 use a feedback loop across several operators on the original; here they use self-feedback on op 6.
+        int k = kNumClassicAlgos;
+        auto dx = [&] (std::initializer_list<int> c, std::initializer_list<detail::Link> l, int fb)
+        { char n[16]; std::snprintf (n, sizeof n, "DX %d", (k - kNumClassicAlgos + 1) & 63); t[(size_t) k++] = make (c, l, fb, n); };
+        dx ({ 1, 3 },       { { 2, 1 }, { 6, 5 }, { 5, 4 }, { 4, 3 } }, 6);            // 1
+        dx ({ 1, 3 },       { { 2, 1 }, { 6, 5 }, { 5, 4 }, { 4, 3 } }, 2);            // 2
+        dx ({ 1, 4 },       { { 3, 2 }, { 2, 1 }, { 6, 5 }, { 5, 4 } }, 6);            // 3
+        dx ({ 1, 4 },       { { 3, 2 }, { 2, 1 }, { 6, 5 }, { 5, 4 } }, 6);            // 4
+        dx ({ 1, 3, 5 },    { { 2, 1 }, { 4, 3 }, { 6, 5 } }, 6);                      // 5
+        dx ({ 1, 3, 5 },    { { 2, 1 }, { 4, 3 }, { 6, 5 } }, 6);                      // 6
+        dx ({ 1, 3 },       { { 2, 1 }, { 4, 3 }, { 5, 4 }, { 6, 4 } }, 6);            // 7
+        dx ({ 1, 3 },       { { 2, 1 }, { 4, 3 }, { 5, 4 }, { 6, 4 } }, 4);            // 8
+        dx ({ 1, 3 },       { { 2, 1 }, { 4, 3 }, { 5, 4 }, { 6, 4 } }, 2);            // 9
+        dx ({ 1, 4 },       { { 3, 2 }, { 2, 1 }, { 5, 4 }, { 6, 4 } }, 3);            // 10
+        dx ({ 1, 4 },       { { 3, 2 }, { 2, 1 }, { 5, 4 }, { 6, 4 } }, 6);            // 11
+        dx ({ 1, 3 },       { { 2, 1 }, { 4, 3 }, { 5, 3 }, { 6, 3 } }, 2);            // 12
+        dx ({ 1, 3 },       { { 2, 1 }, { 4, 3 }, { 5, 3 }, { 6, 3 } }, 6);            // 13
+        dx ({ 1, 3 },       { { 2, 1 }, { 4, 3 }, { 5, 3 }, { 6, 5 } }, 6);            // 14
+        dx ({ 1, 3 },       { { 2, 1 }, { 4, 3 }, { 5, 3 }, { 6, 5 } }, 2);            // 15
+        dx ({ 1 },          { { 2, 1 }, { 3, 1 }, { 5, 1 }, { 4, 3 }, { 6, 5 } }, 6);  // 16
+        dx ({ 1 },          { { 2, 1 }, { 3, 1 }, { 5, 1 }, { 4, 3 }, { 6, 5 } }, 2);  // 17
+        dx ({ 1 },          { { 2, 1 }, { 3, 1 }, { 4, 1 }, { 5, 4 }, { 6, 5 } }, 3);  // 18
+        dx ({ 1, 4, 5 },    { { 3, 2 }, { 2, 1 }, { 6, 4 }, { 6, 5 } }, 6);            // 19
+        dx ({ 1, 2, 4 },    { { 3, 1 }, { 3, 2 }, { 5, 4 }, { 6, 4 } }, 3);            // 20
+        dx ({ 1, 2, 4, 5 },{ { 3, 1 }, { 3, 2 }, { 6, 4 }, { 6, 5 } }, 3);            // 21
+        dx ({ 1, 3, 4, 5 },{ { 2, 1 }, { 6, 3 }, { 6, 4 }, { 6, 5 } }, 6);            // 22
+        dx ({ 1, 2, 4, 5 },{ { 3, 2 }, { 6, 4 }, { 6, 5 } }, 6);                      // 23
+        dx ({ 1, 2, 3, 4, 5 }, { { 6, 3 }, { 6, 4 }, { 6, 5 } }, 6);                  // 24
+        dx ({ 1, 2, 3, 4, 5 }, { { 6, 4 }, { 6, 5 } }, 6);                            // 25
+        dx ({ 1, 2, 4 },    { { 3, 2 }, { 5, 4 }, { 6, 4 } }, 6);                      // 26
+        dx ({ 1, 2, 4 },    { { 3, 2 }, { 5, 4 }, { 6, 4 } }, 3);                      // 27
+        dx ({ 1, 3, 6 },    { { 2, 1 }, { 5, 4 }, { 4, 3 } }, 5);                      // 28
+        dx ({ 1, 2, 3, 5 }, { { 4, 3 }, { 6, 5 } }, 6);                                // 29
+        dx ({ 1, 2, 3, 6 }, { { 5, 4 }, { 4, 3 } }, 5);                                // 30
+        dx ({ 1, 2, 3, 4, 5 }, { { 6, 5 } }, 6);                                       // 31
+        dx ({ 1, 2, 3, 4, 5, 6 }, {}, 6);                                              // 32
+        return t;
+    }();
+    return a.data();
+}
+constexpr int kNumAlgos = kNumClassicAlgos + kNumDxAlgos;
 
 inline const std::vector<ParamSpec>& specs()
 {
@@ -87,7 +159,7 @@ inline const std::vector<ParamSpec>& specs()
         F (Bright, "bright", "Brightness", 0, 1, 0.5f);
         F (Glass, "glass", "Glass", 0, 1, 0.f);
         F (Decay, "decay", "Decay", 0, 1, 0.5f);
-        { std::vector<std::string> n; for (int i = 0; i < kNumAlgos; ++i) n.push_back (std::to_string (i + 1) + " " + algos()[i].name); C (Algo, "algo", "Algorithm", n, 5); }
+        { std::vector<std::string> n; for (int i = 0; i < kNumAlgos; ++i) n.push_back (i < kNumClassicAlgos ? std::to_string (i + 1) + " " + algos()[i].name : std::string (algos()[i].name)); C (Algo, "algo", "Algorithm", n, 5); }
         F (Feedback, "feedback", "Feedback", 0, 1, 0.f);
         F (FltCut, "flt_cut", "Cutoff", 20, 20000, 20000, " Hz", 1500.f);
         F (RevMix, "rev_mix", "Reverb Mix", 0, 1, 0.f);
@@ -123,6 +195,7 @@ inline const std::vector<ParamSpec>& specs()
         F (RevDamp, "rev_damp", "Reverb Damp", 0, 1, 0.5f);
         F (PEnvAmt, "penv_amt", "Pitch Env", -24, 24, 0, " st");
         F (PEnvTime, "penv_time", "Pitch Env Time", 0.005f, 4, 0.12f, " s", 0.3f);
+        F (Transpose, "transpose", "Transpose", -24, 24, 0, " st");
 
         for (int o = 0; o < kNumOps; ++o)
         {
@@ -134,8 +207,8 @@ inline const std::vector<ParamSpec>& specs()
             const char* ids[NumOpParams] = { "level", "coarse", "fine", "fixed", "fixed_hz", "wave", "vel", "key", "am", "a", "d", "s", "r" };
             const char* nms[NumOpParams] = { "Level", "Ratio", "Fine", "Fixed", "Fixed Hz", "Wave", "Velocity", "Key Scale", "LFO AM", "Attack", "Decay", "Sustain", "Release" };
             for (int p = 0; p < NumOpParams; ++p) { sid[p] = id (ids[p]); snm[p] = name (nms[p]); }
-            const float lvl[4] = { 1.f, 0.55f, 0.f, 0.f };
-            const int rat[4] = { 3, 5, 3, 3 };
+            const float lvl[kNumOps] = { 1.f, 0.55f, 0.f, 0.f, 0.f, 0.f };
+            const int rat[kNumOps] = { 3, 5, 3, 3, 3, 3 };
             F (opIdx (o, OLevel), sid[OLevel].c_str(), snm[OLevel].c_str(), 0, 1, lvl[o]);
             { std::vector<std::string> n; for (int i = 0; i < kNumRatios; ++i) { char b[16]; std::snprintf (b, sizeof b, "%g", (double) ratioTable()[i]); n.push_back (b); }
               C (opIdx (o, OCoarse), sid[OCoarse].c_str(), snm[OCoarse].c_str(), n, rat[o]); }

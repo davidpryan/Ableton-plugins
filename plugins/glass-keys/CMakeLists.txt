@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(GlassKeys VERSION 1.0.0 LANGUAGES C CXX)
+project(GlassKeys VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -57,4 +57,18 @@ if (NOT GK_TESTS_ONLY)
     else()
         target_compile_options(GlassKeys PRIVATE -O2)
     endif()
+endif()
+
+# Renders the editor to PNG (run under xvfb-run on Linux): GlassKeysScreenshot <output dir>
+option(GK_BUILD_SCREENSHOT "Build the editor screenshot tool" OFF)
+if(GK_BUILD_SCREENSHOT AND NOT GK_TESTS_ONLY)
+    juce_add_console_app(GlassKeysScreenshot PRODUCT_NAME "GlassKeysScreenshot")
+    target_sources(GlassKeysScreenshot PRIVATE
+        Source/PluginProcessor.cpp Source/UI/PluginEditor.cpp Source/Presets.cpp Tests/Screenshot.cpp)
+    target_include_directories(GlassKeysScreenshot PRIVATE Source)
+    target_compile_definitions(GlassKeysScreenshot PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1
+        JucePlugin_Name="Glass Keys" JucePlugin_IsSynth=1 JucePlugin_WantsMidiInput=1
+        JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0 JucePlugin_VersionString="${PROJECT_VERSION}")
+    target_link_libraries(GlassKeysScreenshot PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
 endif()

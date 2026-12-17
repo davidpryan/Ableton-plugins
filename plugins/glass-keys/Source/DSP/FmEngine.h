@@ -1,4 +1,4 @@
-// Glass Keys - 4-operator FM engine. Header-only, no JUCE.
+// Glass Keys - 6-operator FM engine. Header-only, no JUCE.
 #pragma once
 #include "Patch.h"
 #include <algorithm>
@@ -159,18 +159,18 @@ struct Voice
     float vel = 0.8f;
     uint32_t age = 0;
     float pitch = 60.f, targetPitch = 60.f;
-    float phase[4] = {}, y[4] = {}, fbPrev = 0.f;
-    Env env[4], fenv;
+    float phase[kNumOps] = {}, y[kNumOps] = {}, fbPrev = 0.f;
+    Env env[kNumOps], fenv;
     Svf filt;
     float lfoPhase = 0.f, lfoHold = 0.f, lfoT = 0.f;
     float clickEnv = 0.f;
     uint32_t rng = 12345u;
     float gl = 0.7071f, gr = 0.7071f;
 
-    struct OpCtl { float inc = 0, amp = 0, attInc = 0.01f, decC = 0.99f, sus = 0, relC = 0.99f, am = 0; int wave = 0; } c[4];
+    struct OpCtl { float inc = 0, amp = 0, attInc = 0.01f, decC = 0.99f, sus = 0, relC = 0.99f, am = 0; int wave = 0; } c[kNumOps];
     float fAttInc = 0.01f, fDecC = 0.99f, fSus = 0, fRelC = 0.99f;
     float modScale = 1.f, fltBase = 20000.f, fltEnvAmt = 0.f, fltLfo = 0.f, ampLfo = 0.f, fbAmt = 0.f, clickAmt = 0.f;
-    int fltType = 0, carrierMask = 1, nCarriers = 1;
+    int fltType = 0, carrierMask = 1, nCarriers = 1, usedMask = 1, fbOp = 3;
     const AlgoDef* alg = &algos()[0];
     float lfoNow = 0.f, pitchEnv = 0.f;
 
@@ -183,11 +183,11 @@ struct Voice
         if (fresh)
         {
             pitch = targetPitch;
-            for (int i = 0; i < 4; ++i) { phase[i] = 0.f; y[i] = 0.f; env[i].v = 0.f; }
+            for (int i = 0; i < kNumOps; ++i) { phase[i] = 0.f; y[i] = 0.f; env[i].v = 0.f; }
             fenv.v = 0.f; fbPrev = 0.f; filt.reset();
         }
         else if (pa.g (Glide) <= 0.f) pitch = targetPitch;
-        for (int i = 0; i < 4; ++i) env[i].gateOn();
+        for (int i = 0; i < kNumOps; ++i) env[i].gateOn();
         fenv.gateOn();
         lfoT = 0.f; lfoPhase = 0.f; lfoHold = noise(); pitchEnv = 1.f;
         clickEnv = v;
@@ -196,7 +196,7 @@ struct Voice
     void release()
     {
         gate = false; held = false;
-        for (int i = 0; i < 4; ++i) env[i].gateOff();
+        for (int i = 0; i < kNumOps; ++i) env[i].gateOff();
         fenv.gateOff();
     }
 
@@ -229,7 +229,7 @@ struct Voice
         }
 
         pitchEnv *= std::exp (-dt / std::max (0.001f, P.g (PEnvTime) * 0.22f)); // ~-60 dB over PEnvTime
-        const float semis = pitch + cx.bend + pitchEnv * P.g (PEnvAmt) + lfoNow * (P.g (LfoPitch) + cx.modWheel * 0.5f);
+        const float semis = pitch + P.g (Transpose) + cx.bend + pitchEnv * P.g (PEnvAmt) + lfoNow * (P.g (LfoPitch) + cx.modWheel * 0.5f);
         const float freq = 440.f * std::exp2 ((semis - 69.f) / 12.f);
 
         // macros
@@ -242,12 +242,14 @@ struct Voice
         const int ai = std::max (0, std::min (kNumAlgos - 1, (int) std::lround (P.g (Algo))));
         alg = &algos()[ai];
         carrierMask = alg->carrier;
-        nCarriers = 0; for (int i = 0; i < 4; ++i) if (carrierMask >> i & 1) ++nCarriers;
-        unsigned feedsAnother = 0; for (int i = 0; i < 4; ++i) feedsAnother |= alg->mod[i];
+        usedMask = alg->used; fbOp = alg->fbOp;
+        nCarriers = 0; for (int i = 0; i < kNumOps; ++i) if (carrierMask >> i & 1) ++nCarriers;
+        unsigned feedsAnother = 0; for (int i = 0; i < kNumOps; ++i) feedsAnother |= alg->mod[i];
 
-        const float glassMult[4] = { 1.002f, 1.f + 0.07f * glass, 1.f + 0.19f * glass, 1.f + 0.41f * glass };
-        for (int i = 0; i < 4; ++i)
+        const float glassMult[kNumOps] = { 1.002f, 1.f + 0.07f * glass, 1.f + 0.19f * glass, 1.f + 0.41f * glass, 1.f + 0.29f * glass, 1.f + 0.53f * glass };
+        for (int i = 0; i < kNumOps; ++i)
         {
+            if (!(usedMask >> i & 1)) { c[i].amp = 0.f; continue; } // not part of this algorithm
             const bool isMod = (feedsAnother >> i & 1) != 0, isCar = (carrierMask >> i & 1) != 0;
             float f;
             if (P.op (i, OFixed) > 0.5f) f = P.op (i, OFixedHz);
@@ -315,14 +317,15 @@ struct Voice
             {
                 const float fe = fenv.tick (fAttInc, fDecC, fSus, fRelC); (void) fe;
                 float out = 0.f;
-                for (int i = 3; i >= 0; --i)
+                for (int i = kNumOps - 1; i >= 0; --i)
                 {
+                    if (!(usedMask >> i & 1)) continue;
                     auto& o = c[i];
                     float m = 0.f;
                     const unsigned mask = alg->mod[i];
-                    for (int j = i + 1; j < 4; ++j) if (mask >> j & 1) m += y[j];
+                    for (int j = i + 1; j < kNumOps; ++j) if (mask >> j & 1) m += y[j];
                     float pm = m * kIndex * modScale;
-                    if (i == 3) pm += fbPrev * fbAmt * 0.5f;
+                    if (i == fbOp) pm += fbPrev * fbAmt * 0.5f;
                     float ph = phase[i] + pm;
                     ph -= std::floor (ph);
                     const float e = env[i].tick (o.attInc, o.decC, o.sus, o.relC);
@@ -330,7 +333,7 @@ struct Voice
                     if (o.am > 0.f) a *= 1.f - o.am * 0.5f * (1.f - lfoNow);
                     const float w = oscWave (o.wave, ph, o.inc) * a;
                     // modulators carry their own level; feedback uses a 2-sample average for stability
-                    if (i == 3) fbPrev = 0.5f * (fbPrev + w);
+                    if (i == fbOp) fbPrev = 0.5f * (fbPrev + w);
                     y[i] = w;
                     phase[i] += o.inc; phase[i] -= std::floor (phase[i]);
                     if (carrierMask >> i & 1) out += w;
@@ -346,7 +349,7 @@ struct Voice
         }
         // finished when every carrier envelope is idle and the click has died
         bool alive = false;
-        for (int i = 0; i < 4; ++i) if ((carrierMask >> i & 1) && env[i].st != Env::Idle) alive = true;
+        for (int i = 0; i < kNumOps; ++i) if ((carrierMask >> i & 1) && env[i].st != Env::Idle) alive = true;
         // modulator-only operators that are still sounding don't matter if no carrier is sounding
         if (!alive) { active = false; gate = false; }
         return active;

@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "UI/PluginEditor.h"
+#include "DSP/Dx7Import.h"
 
 using namespace gk;
 
@@ -181,6 +182,28 @@ void GlassKeysProcessor::loadFactoryPreset (int index)
 juce::File GlassKeysProcessor::userPresetDir()
 {
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Glass Keys").getChildFile ("Presets");
+}
+
+bool GlassKeysProcessor::importDxFile (const juce::File& file, juce::String& message)
+{
+    if (file.getSize() > 4 * 1024 * 1024) { message = "That file is too large to be a DX7 dump."; return false; }
+    juce::MemoryBlock mb;
+    if (! file.loadFileAsData (mb)) { message = "Could not read " + file.getFileName() + "."; return false; }
+    const auto res = importDx7 (static_cast<const uint8_t*> (mb.getData()), mb.getSize());
+    if (res.voices.empty()) { message = juce::String (res.error); return false; }
+    imported.clear();
+    for (const auto& v : res.voices) imported.push_back ({ v.name, "Imported DX7", dxToPatch (v) });
+    loadImportedVoice (0);
+    message = juce::String ((int) imported.size()) + (imported.size() == 1 ? " voice" : " voices") + " imported" + (res.checksumOk ? "" : " (the checksum did not match, the file may be damaged)");
+    return true;
+}
+
+void GlassKeysProcessor::loadImportedVoice (int index)
+{
+    if (! juce::isPositiveAndBelow (index, (int) imported.size())) return;
+    setPatchValues (imported[(size_t) index].patch);
+    currentPreset = -1;
+    setPresetName (imported[(size_t) index].name);
 }
 
 bool GlassKeysProcessor::saveUserPreset (const juce::File& file)
