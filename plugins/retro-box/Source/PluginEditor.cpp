@@ -399,6 +399,13 @@ void RetroBoxEditor::mouseEnter(const juce::MouseEvent& e)
     setStatus(defaultStatus);
 }
 
+void RetroBoxEditor::mouseDown(const juce::MouseEvent&)
+{
+    // Every click starts a new undo step. Attachments already do this for knob/combo/button gestures,
+    // but preset loads, Init and A/B went into the previous knob's step, so Undo reverted both together.
+    proc.undo.beginNewTransaction();
+}
+
 void RetroBoxEditor::mouseExit(const juce::MouseEvent&)
 {
     setStatus(defaultStatus);

@@ -62,6 +62,8 @@ private:
     int currentFactory = 0;
     juce::String presetName { "Init" };
     juce::MidiBuffer midiScratch;
+    std::vector<float> monoScratch;
+    std::atomic<bool> pendingAllNotesOff { false };   // set by preset loads (message thread), handled in processBlock   // right-channel scratch for a mono output buffer, sized in prepareToPlay
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(VaLeadProcessor)
 };

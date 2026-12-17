@@ -69,6 +69,10 @@ LimiterMetersProcessor::LimiterMetersProcessor()
     for (auto& v : ui.spec) v = -120.f;
     for (auto& v : ui.specPeak) v = -120.f;
     abState[0] = apvts.copyState(); abState[1] = apvts.copyState();
+    auto raw = [this] (const char* i) { return apvts.getRawParameterValue (i); };
+    rp = { raw ("gain"), raw ("ceiling"), raw ("lookahead"), raw ("attack"), raw ("release"), raw ("autorelease"), raw ("style"), raw ("oversample"),
+           raw ("truepeak"), raw ("linkt"), raw ("linkr"), raw ("midside"), raw ("limiter"), raw ("unity"), raw ("delta"), raw ("dither"),
+           raw ("dithershape"), raw ("bypass"), raw ("source") };
 }
 
 bool LimiterMetersProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -90,25 +94,26 @@ void LimiterMetersProcessor::prepareToPlay (double rate, int)
 
 lm::LimParams LimiterMetersProcessor::readParams() const
 {
-    auto v = [this] (const char* i) { return apvts.getRawParameterValue (i)->load(); };
+    // cached parameter pointers: no string lookups on the audio thread
     lm::LimParams p;
-    p.gainDb = v ("gain"); p.ceilingDb = v ("ceiling"); p.lookaheadMs = v ("lookahead"); p.attack = v ("attack") * 0.01f;
-    p.releaseMs = v ("release"); p.autoRelease = v ("autorelease") > 0.5f;
-    p.style = juce::jlimit (0, 7, (int) v ("style"));
-    p.oversample = kOsFactor[juce::jlimit (0, 5, (int) v ("oversample"))];
-    p.truePeak = v ("truepeak") > 0.5f;
-    p.linkTransient = v ("linkt") * 0.01f; p.linkRelease = v ("linkr") * 0.01f;
-    p.midSide = v ("midside") > 0.5f; p.limiterOn = v ("limiter") > 0.5f;
-    p.unity = v ("unity") > 0.5f; p.delta = v ("delta") > 0.5f;
-    p.ditherBits = kDitherBits[juce::jlimit (0, 5, (int) v ("dither"))];
-    p.ditherShape = juce::jlimit (0, 3, (int) v ("dithershape"));
+    p.gainDb = rp.gain->load(); p.ceilingDb = rp.ceiling->load(); p.lookaheadMs = rp.lookahead->load(); p.attack = rp.attack->load() * 0.01f;
+    p.releaseMs = rp.release->load(); p.autoRelease = rp.autorelease->load() > 0.5f;
+    p.style = juce::jlimit (0, 7, (int) rp.style->load());
+    p.oversample = kOsFactor[juce::jlimit (0, 5, (int) rp.oversample->load())];
+    p.truePeak = rp.truepeak->load() > 0.5f;
+    p.linkTransient = rp.linkt->load() * 0.01f; p.linkRelease = rp.linkr->load() * 0.01f;
+    p.midSide = rp.midside->load() > 0.5f; p.limiterOn = rp.limiter->load() > 0.5f;
+    p.unity = rp.unity->load() > 0.5f; p.delta = rp.delta->load() > 0.5f;
+    p.ditherBits = kDitherBits[juce::jlimit (0, 5, (int) rp.dither->load())];
+    p.ditherShape = juce::jlimit (0, 3, (int) rp.dithershape->load());
     return p;
 }
 
 void LimiterMetersProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals nd;
-    const bool byp = apvts.getRawParameterValue ("bypass")->load() > 0.5f;
+    const bool byp = rp.bypass->load() > 0.5f;
+    if (chainResetRequest.exchange (false)) chain.reset();
     const int n = buf.getNumSamples(), ch = juce::jmin (2, buf.getNumChannels());
     for (int c = ch; c < buf.getNumChannels(); ++c) buf.clear (c, 0, n);
     if (ch == 0 || n == 0) return;
@@ -132,6 +137,7 @@ void LimiterMetersProcessor::processBlockBypassed (juce::AudioBuffer<float>& buf
     const int n = buf.getNumSamples(), ch = juce::jmin (2, buf.getNumChannels());
     for (int c = ch; c < buf.getNumChannels(); ++c) buf.clear (c, 0, n);
     if (ch == 0 || n == 0) return;
+    if (chainResetRequest.exchange (false)) chain.reset();
     const auto p = readParams();
     auto* l = buf.getWritePointer (0);
     auto* r = ch > 1 ? buf.getWritePointer (1) : nullptr;
@@ -155,7 +161,7 @@ void LimiterMetersProcessor::runChunk (float* l, float* r, int n, const lm::LimP
     float outPk[2] = { 0.f, 0.f };
     for (int i = 0; i < n; ++i) { outPk[0] = juce::jmax (outPk[0], std::abs (l[i])); if (r) outPk[1] = juce::jmax (outPk[1], std::abs (r[i])); }
 
-    const bool inputSrc = apvts.getRawParameterValue ("source")->load() > 0.5f;
+    const bool inputSrc = rp.source->load() > 0.5f;
     const float* ml = inputSrc ? dryL : l;
     const float* mr = r ? (inputSrc ? dryR : r) : nullptr;
     loud.process (ml, mr, n);
@@ -227,7 +233,10 @@ float LimiterMetersProcessor::targetMaxLra() const { return lm::targets()[(size_
 
 void LimiterMetersProcessor::applyTarget()
 {
-    auto set = [this] (const char* id, float v) { if (auto* q = apvts.getParameter (id)) q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+    auto set = [this] (const char* id, float v)
+    {
+        if (auto* q = apvts.getParameter (id)) { q->beginChangeGesture(); q->setValueNotifyingHost (q->convertTo0to1 (v)); q->endChangeGesture(); }
+    };
     set ("ceiling", targetTp());
     const float integ = ui.integrated.load();
     if (integ > -69.f)
@@ -251,7 +260,7 @@ void LimiterMetersProcessor::applyFactory (int i)
     for (auto& kv : all[(size_t) i].values)
         if (auto* q = apvts.getParameter (kv.first)) q->setValueNotifyingHost (q->convertTo0to1 (kv.second));
     currentPreset = i; currentPresetName = all[(size_t) i].name;
-    chain.reset();
+    chainResetRequest = true;   // never touch the DSP state from the message thread
 }
 
 juce::File LimiterMetersProcessor::userPresetDir()

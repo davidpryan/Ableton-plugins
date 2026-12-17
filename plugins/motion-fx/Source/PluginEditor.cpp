@@ -421,7 +421,8 @@ MotionFxEditor::MotionFxEditor (MotionFxProcessor& p)
     save.onClick = [this]
     {
         auto* w = new juce::AlertWindow ("Save preset", "Preset name:", juce::MessageBoxIconType::NoIcon);
-        w->addTextEditor ("n", proc.currentPresetName); w->addButton ("Save", 1); w->addButton ("Cancel", 0);
+        w->addTextEditor ("n", proc.currentPresetName);
+        w->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
         w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w] (int r)
         {
             if (r == 1) { proc.saveUserPreset (w->getTextEditorContents ("n")); refreshPresetMenu(); }
@@ -576,7 +577,13 @@ void MotionFxEditor::setupCombo (Combo& c, const juce::String& title, const juce
     addAndMakeVisible (c.box); addAndMakeVisible (c.name);
 }
 
-void MotionFxEditor::bindKnob (Knob& k, const juce::String& id) { k.att.reset(); k.att = std::make_unique<SA> (proc.apvts, id, k.s); }
+void MotionFxEditor::bindKnob (Knob& k, const juce::String& id)
+{
+    k.att.reset();
+    k.att = std::make_unique<SA> (proc.apvts, id, k.s);
+    if (auto* prm = proc.apvts.getParameter (id))   // double-click resets to the default, like every other knob
+        k.s.setDoubleClickReturnValue (true, (double) prm->convertFrom0to1 (prm->getDefaultValue()));
+}
 void MotionFxEditor::bindCombo (Combo& c, const juce::String& id) { c.att.reset(); c.att = std::make_unique<CA> (proc.apvts, id, c.box); }
 
 void MotionFxEditor::selectLane (int k)

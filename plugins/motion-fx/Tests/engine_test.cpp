@@ -290,6 +290,22 @@ static void testAudioTrigger()
     CHECK (rms (L, 40000, 48000) > 0.03, "recovered %f", rms (L, 40000, 48000));
 }
 
+// Output gain and mix changes glide instead of stepping (no zipper noise under automation)
+static void testGainSmoothing()
+{
+    Engine e; e.prepare (SR, 512);
+    auto p = quiet();
+    std::vector<float> L (4096, 0.5f), R (4096, 0.5f);
+    run (e, p, L, R);
+    p.outDb = -24.f;
+    std::vector<float> L2 (4096, 0.5f), R2 (4096, 0.5f);
+    run (e, p, L2, R2);
+    float jump = std::fabs (L2[0] - L.back());
+    for (size_t i = 1; i < L2.size(); ++i) jump = std::max (jump, std::fabs (L2[i] - L2[i - 1]));
+    CHECK (jump < 0.01f, "max step %f", jump);
+    CHECK (std::fabs (L2.back() - 0.5f * dbToGain (-24.f)) < 1e-3f, "settled %f", L2.back());
+}
+
 int main()
 {
     testShapeParse();
@@ -305,6 +321,7 @@ int main()
     testGlitchReverse();
     testAudioTrigger();
     testFuzz();
+    testGainSmoothing();
     if (failures == 0) std::printf ("All Motion FX engine tests passed\n");
     return failures == 0 ? 0 : 1;
 }

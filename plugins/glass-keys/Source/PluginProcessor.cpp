@@ -59,7 +59,9 @@ void GlassKeysProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     const auto n = (size_t) std::max (samplesPerBlock, 512);
     outL.assign (n, 0.f); outR.assign (n, 0.f); wetL.assign (n, 0.f); wetR.assign (n, 0.f);
     masterGain.reset (sr, 0.02);
+    revMix.reset (sr, 0.03);
     readPatch();
+    revMix.setCurrentAndTargetValue (patch.g (RevMix));
     masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (patch.g (Master)));
 }
 
@@ -77,12 +79,9 @@ void GlassKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     readPatch();
     masterGain.setTargetValue (juce::Decibels::decibelsToGain (patch.g (Master)));
 
-    if ((int) outL.size() < total)
-    {
-        outL.resize ((size_t) total); outR.resize ((size_t) total); wetL.resize ((size_t) total); wetR.resize ((size_t) total);
-    }
     float* const L = buffer.getWritePointer (0);
-    float* const R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : outR.data();
+    // stereo-only layout; for a mono buffer render both channels into L (no allocation here)
+    float* const R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : L;
 
     auto handle = [this] (const juce::MidiMessage& m)
     {
@@ -119,10 +118,22 @@ void GlassKeysProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         rp.damping = patch.g (RevDamp);
         rp.wetLevel = 0.33f; rp.dryLevel = 0.f; rp.width = 1.f; rp.freezeMode = 0.f;
         reverb.setParameters (rp);
-        std::copy (L, L + total, wetL.begin()); std::copy (R, R + total, wetR.begin());
-        reverb.processStereo (wetL.data(), wetR.data(), total);
-        const float dry = 1.f - 0.25f * rmix, wet = rmix * 0.9f;
-        for (int i = 0; i < total; ++i) { L[i] = L[i] * dry + wetL[(size_t) i] * wet; R[i] = R[i] * dry + wetR[(size_t) i] * wet; }
+        revMix.setTargetValue (rmix);
+        // scratch buffers were sized in prepareToPlay; process in chunks if the host sends a larger block
+        const int cap = (int) wetL.size();
+        for (int start = 0; start < total; start += cap)
+        {
+            const int len = std::min (cap, total - start);
+            std::copy (L + start, L + start + len, wetL.begin()); std::copy (R + start, R + start + len, wetR.begin());
+            reverb.processStereo (wetL.data(), wetR.data(), len);
+            for (int i = 0; i < len; ++i)
+            {
+                const float m = revMix.getNextValue();   // smoothed: no zipper on Reverb Mix automation
+                const float dry = 1.f - 0.25f * m, wet = m * 0.9f;
+                L[start + i] = L[start + i] * dry + wetL[(size_t) i] * wet;
+                R[start + i] = R[start + i] * dry + wetR[(size_t) i] * wet;
+            }
+        }
     }
 
     // ---- master with gentle soft clip ----

@@ -78,6 +78,13 @@ void PresetManager::load(int index)
     current = index;
 }
 
+void PresetManager::setCurrentByName(const juce::String& name)
+{
+    current = -1;
+    for (size_t i = 0; i < entries.size(); ++i)
+        if (entries[i].name == name) { current = (int) i; break; }
+}
+
 void PresetManager::next() { if (!entries.empty()) load((current + 1) % (int) entries.size()); }
 void PresetManager::prev() { if (!entries.empty()) load((current <= 0 ? (int) entries.size() : current) - 1); }
 

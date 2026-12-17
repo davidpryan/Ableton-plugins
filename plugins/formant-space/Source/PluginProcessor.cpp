@@ -9,13 +9,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout FormantSpaceProcessor::creat
     juce::AudioProcessorValueTreeState::ParameterLayout l;
     auto pct = [] (float v, int) { return juce::String (juce::roundToInt (v * 100.f)) + " %"; };
     auto id = [] (const char* s) { return juce::ParameterID (s, 1); };
+    // Defaults match the README and the "Init" factory preset (shown as the preset name on first load).
     // Order matters: the first 8 appear first in Live's Configure mode / Push.
-    l.add (std::make_unique<APF> (id ("depth"), "Depth", NR (0.f, 1.f), 0.7f, juce::AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
-    l.add (std::make_unique<APF> (id ("formant"), "Formant", NR (-12.f, 12.f, 0.01f), 4.f,
+    l.add (std::make_unique<APF> (id ("depth"), "Depth", NR (0.f, 1.f), 1.0f, juce::AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
+    l.add (std::make_unique<APF> (id ("formant"), "Formant", NR (-12.f, 12.f, 0.01f), 0.f,
         juce::AudioParameterFloatAttributes().withLabel ("st")));
-    l.add (std::make_unique<APF> (id ("mix"), "Reverb Mix", NR (0.f, 1.f), 0.35f, juce::AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
-    l.add (std::make_unique<APF> (id ("size"), "Size", NR (0.f, 1.f), 0.6f, juce::AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
-    l.add (std::make_unique<APF> (id ("decay"), "Decay", NR (0.2f, 20.f, 0.01f, 0.4f), 3.5f, juce::AudioParameterFloatAttributes().withLabel ("s")));
+    l.add (std::make_unique<APF> (id ("mix"), "Reverb Mix", NR (0.f, 1.f), 0.3f, juce::AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
+    l.add (std::make_unique<APF> (id ("size"), "Size", NR (0.f, 1.f), 0.5f, juce::AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
+    l.add (std::make_unique<APF> (id ("decay"), "Decay", NR (0.2f, 20.f, 0.01f, 0.4f), 2.5f, juce::AudioParameterFloatAttributes().withLabel ("s")));
     l.add (std::make_unique<APF> (id ("damping"), "Damping", NR (0.f, 1.f), 0.4f, juce::AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     l.add (std::make_unique<APF> (id ("lowcut"), "Low Cut", NR (20.f, 1000.f, 0.1f, 0.4f), 150.f, juce::AudioParameterFloatAttributes().withLabel ("Hz")));
     l.add (std::make_unique<APF> (id ("output"), "Output", NR (-24.f, 12.f, 0.1f), 0.f, juce::AudioParameterFloatAttributes().withLabel ("dB")));
@@ -48,10 +49,11 @@ void FormantSpaceProcessor::prepareToPlay (double rate, int)
 {
     sr = rate;
     setLatencySamples (FormantShifter::latency());
-    for (auto& s : shifter) s.reset();
+    for (auto& s : shifter) { s.reset(); s.setLifter (juce::roundToInt (40.0 * rate / 44100.0)); }
     reverb.prepare (rate);
     for (auto& h : hp) h.reset();
     sFormant.reset (rate, 0.05); sMix.reset (rate, 0.05); sOut.reset (rate, 0.03); sWidth.reset (rate, 0.05);
+    sLow.reset (rate, 0.05); sLow.setCurrentAndTargetValue (juce::jlimit (20.f, 1000.f, (float) *pLow));
     sFormant.setCurrentAndTargetValue (*pFormant); sMix.setCurrentAndTargetValue (*pMix);
     sOut.setCurrentAndTargetValue (juce::Decibels::decibelsToGain ((float) *pOut)); sWidth.setCurrentAndTargetValue (*pWidth);
     lastSize = lastDecay = lastDamp = lastPre = lastLow = -1;
@@ -76,10 +78,11 @@ void FormantSpaceProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::M
         if (lastSize < 0) reverb.snapLengths();
         lastSize = *pSize; lastDecay = *pDecay; lastDamp = *pDamp; lastPre = *pPre;
     }
-    if (*pLow != lastLow)
+    sLow.setTargetValue (juce::jlimit (20.f, 1000.f, (float) *pLow));
+    if (lastLow < 0)
     {
-        for (auto& h : hp) h.setHighPass (sr, juce::jlimit (20.f, 1000.f, (float) *pLow), 0.707f);
-        lastLow = *pLow;
+        for (auto& h : hp) h.setHighPass (sr, sLow.getCurrentValue(), 0.707f);
+        lastLow = sLow.getCurrentValue();
     }
 
     auto* d0 = buf.getWritePointer (0);
@@ -87,6 +90,11 @@ void FormantSpaceProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::M
     float peak = 0.f, rpeak = 0.f, chk = 0.f;
     for (int i = 0; i < n; ++i)
     {
+        if ((i & 31) == 0 && sLow.isSmoothing())
+        {   // glide the low-cut in 32-sample steps so automating it does not zipper
+            const float fc = sLow.skip (juce::jmin (32, n - i));
+            for (auto& h : hp) h.setHighPass (sr, fc, 0.707f);
+        }
         const float st = sFormant.getNextValue(), mix = sMix.getNextValue(), og = sOut.getNextValue(), w = sWidth.getNextValue();
         shifter[0].setShiftSemitones (st); shifter[1].setShiftSemitones (st);
         const float inL = d0[i], inR = ch > 1 ? d1[i] : d0[i];
@@ -103,7 +111,7 @@ void FormantSpaceProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::M
     {   // safety net: never emit NaN/Inf; rebuild DSP state
         buf.clear();
         for (auto& s : shifter) s.reset();
-        reverb.prepare (sr); lastSize = -1;
+        reverb.reset(); lastSize = -1;
         for (auto& h : hp) h.reset();
         peak = rpeak = 0.f;
     }
@@ -156,6 +164,7 @@ void FormantSpaceProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto s = apvts.copyState();
     s.setProperty ("presetName", currentPresetName, nullptr);
+    s.setProperty ("presetIndex", currentPreset, nullptr);
     if (auto xml = s.createXml()) copyXmlToBinary (*xml, dest);
 }
 void FormantSpaceProcessor::setStateInformation (const void* data, int size)
@@ -165,6 +174,7 @@ void FormantSpaceProcessor::setStateInformation (const void* data, int size)
         {
             auto s = juce::ValueTree::fromXml (*xml);
             currentPresetName = s.getProperty ("presetName", "Init").toString();
+            currentPreset = juce::jlimit (0, getNumPrograms() - 1, (int) s.getProperty ("presetIndex", 0));
             apvts.replaceState (s);
         }
 }

@@ -17,7 +17,7 @@ juce_add_plugin(BloomVerb
     COMPANY_NAME "BloomAudio"
     PLUGIN_MANUFACTURER_CODE Blmx
     PLUGIN_CODE Blvb
-    FORMATS VST3 Standalone
+    FORMATS AU VST3 Standalone
     PRODUCT_NAME "Bloom Verb"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
@@ -28,7 +28,7 @@ juce_add_plugin(BloomVerb
 
 target_sources(BloomVerb PRIVATE
     Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Params.cpp
-    Source/PresetManager.cpp Source/FactoryPresets.cpp Source/DSP/BloomEngine.cpp)
+    Source/PresetManager.cpp Source/FactoryPresets.cpp Source/DSP/BloomEngine.cpp Source/DSP/ClassicModes.cpp)
 
 target_compile_definitions(BloomVerb PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
@@ -46,6 +46,6 @@ endif()
 # Standalone DSP test (no JUCE): cmake -DBLOOM_BUILD_TESTS=ON
 option(BLOOM_BUILD_TESTS "Build DSP unit tests" OFF)
 if (BLOOM_BUILD_TESTS)
-    add_executable(bloom_engine_test Tests/engine_test.cpp Source/DSP/BloomEngine.cpp)
+    add_executable(bloom_engine_test Tests/engine_test.cpp Source/DSP/BloomEngine.cpp Source/DSP/ClassicModes.cpp)
     target_include_directories(bloom_engine_test PRIVATE Source/DSP)
 endif()

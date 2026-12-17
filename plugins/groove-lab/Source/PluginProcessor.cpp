@@ -477,7 +477,8 @@ void GrooveLabProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
         if (synthOn && Lc && end > rpos) synth.render(Lc + rpos, Rc ? Rc + rpos : nullptr, end - rpos);
         rpos = end;
     };
-    for (size_t k = 0; k < laneHit.size(); ++k) laneHit[(size_t) k].store(laneHit[(size_t) k].load() * std::exp(-(float) numSamples / (0.12f * (float) sampleRate)));
+    const float hitDecay = std::exp(-(float) numSamples / (0.12f * (float) sampleRate));
+    for (auto& h : laneHit) h.store(h.load() * hitDecay);
     for (int i = 0; i < nd; ++i) {
         const auto& e = due[(size_t) i];
         const int off = (int) juce::jlimit(0LL, (long long) std::max(0, numSamples - 1), e.time - now);

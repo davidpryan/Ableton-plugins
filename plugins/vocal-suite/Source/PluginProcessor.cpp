@@ -12,16 +12,17 @@ VocalSuiteProcessor::VocalSuiteProcessor()
 {
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
-            raw[rp->getParameterID()] = apvts.getRawParameterValue (rp->getParameterID());
+            raw.emplace_back (rp->getParameterID(), apvts.getRawParameterValue (rp->getParameterID()));
 
     setLatencySamples (dsp::SuiteEngine::latencySamplesFor (44100.0));
 }
 
 float VocalSuiteProcessor::getValue (const char* id) const
 {
-    auto it = raw.find (id);
-    jassert (it != raw.end());
-    return it->second->load();
+    for (const auto& e : raw)
+        if (e.first == id) return e.second->load();
+    jassertfalse;
+    return 0.0f;
 }
 
 bool VocalSuiteProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const

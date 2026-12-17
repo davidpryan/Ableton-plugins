@@ -17,7 +17,7 @@ GhostVoiceProcessor::GhostVoiceProcessor()
 {
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
-            raw[rp->getParameterID()] = apvts.getRawParameterValue (rp->getParameterID());
+            raw.emplace_back (rp->getParameterID(), apvts.getRawParameterValue (rp->getParameterID()));
 
     const auto& ids = morphableParamIDs();
     for (auto& slot : morphValues)
@@ -28,9 +28,10 @@ GhostVoiceProcessor::GhostVoiceProcessor()
 
 float GhostVoiceProcessor::getValue (const char* id) const
 {
-    auto it = raw.find (id);
-    jassert (it != raw.end());
-    return it->second->load();
+    for (const auto& e : raw)
+        if (e.first == id) return e.second->load();
+    jassertfalse;
+    return 0.0f;
 }
 
 bool GhostVoiceProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const

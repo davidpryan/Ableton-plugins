@@ -3,7 +3,9 @@
 #define MyAppName "Compressor"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "OlAudio"
-#define VstSource "..\build\Compressor_artefacts\Release\VST3\Compressor.vst3"
+#ifndef VstSource
+  #define VstSource "..\build\Compressor_artefacts\Release\VST3\Compressor.vst3"
+#endif
 
 [Setup]
 AppId={{6B1F3D2A-84C7-4E19-9A5D-3F70C2E8B614}

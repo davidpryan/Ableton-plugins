@@ -60,7 +60,7 @@ private:
     juce::Reverb reverb;
     std::array<std::atomic<float>*, gk::kNumParams> raw {};
     std::vector<float> outL, outR, wetL, wetR;
-    juce::SmoothedValue<float> masterGain;
+    juce::SmoothedValue<float> masterGain, revMix;
     double sr = 44100.0;
 
     std::atomic<int> currentPreset { -1 };

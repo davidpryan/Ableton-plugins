@@ -54,6 +54,9 @@ public:
     juce::String getSamplePath() const;
     bool isSampleLoading() const noexcept { return sampleLoading.load(); }
     double getSampleSeconds() const noexcept { return sampleSeconds.load(); }
+    enum SampleError { SampleOk = 0, SampleMissing = 1, SampleUnreadable = 2 };
+    /** Why the last requested sample is not playing (file moved / deleted, or not a readable audio file). */
+    int getSampleError() const noexcept { return sampleError.load(); }
 
     // A/B compare: the live state is slot A or B; toggleAB() swaps it with the stored other slot.
     void toggleAB();
@@ -86,6 +89,7 @@ private:
     juce::String samplePath;
     std::atomic<bool> sampleLoading { false };
     std::atomic<double> sampleSeconds { 0.0 };
+    std::atomic<int> sampleError { SampleOk };
 
     juce::ValueTree otherSlot;
     bool slotB = false;

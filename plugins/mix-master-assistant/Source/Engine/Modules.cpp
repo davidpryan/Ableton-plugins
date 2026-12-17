@@ -389,32 +389,60 @@ double ParamEq::responseDb(const EqParams& p, double hz, double fs)
 
 void ParamEq::process(float* l, float* r, int n, const EqParams& p)
 {
-    if (!p.on) return;
-    for (int b = 0; b < kEqBands; ++b)
-        if (first || p.freq[b] != cur.freq[b] || p.gain[b] != cur.gain[b] || p.q[b] != cur.q[b])
-        {
-            Biquad d; design(p, b, fs, d);
-            for (int c = 0; c < 2; ++c) { bands[c][b].b0 = d.b0; bands[c][b].b1 = d.b1; bands[c][b].b2 = d.b2; bands[c][b].a1 = d.a1; bands[c][b].a2 = d.a2; }
-        }
-    if (first || p.hpHz != cur.hpHz)
+    if (!p.on) { first = true; hpOn = lpOn = false; for (auto& b : bandOn) b = false; return; }
+    // Band frequency / gain / Q glide toward their targets (about 20 ms) and the biquads are redesigned every
+    // 32 samples, so automation and dragging points in the display do not zipper.
+    constexpr int kSub = 32;
+    const double a = 1.0 - std::exp(-(double) kSub / (0.02 * fs));
+    if (first)
+    {
+        cur = p;
+        for (int c = 0; c < 2; ++c) for (int b = 0; b < kEqBands; ++b) bands[c][b].reset();
+    }
+    if (first || p.hpHz != lastHp)
         for (int c = 0; c < 2; ++c) { hp[c][0].highpass(std::max(10.0f, p.hpHz), 0.5412, fs); hp[c][1].highpass(std::max(10.0f, p.hpHz), 1.3066, fs); }
-    if (first || p.lpHz != cur.lpHz)
+    if (first || p.lpHz != lastLp)
         for (int c = 0; c < 2; ++c) { lp[c][0].lowpass(std::min((double) p.lpHz, fs * 0.45), 0.5412, fs); lp[c][1].lowpass(std::min((double) p.lpHz, fs * 0.45), 1.3066, fs); }
-    cur = p;
-    first = false;
     const bool useHp = p.hpHz > 10.5f, useLp = p.lpHz < 21900.0f && p.lpHz < fs * 0.45;
-    bool useBand[kEqBands];
-    for (int b = 0; b < kEqBands; ++b) useBand[b] = std::abs(p.gain[b]) >= 0.01f;
+    if (useHp && !hpOn) for (int c = 0; c < 2; ++c) { hp[c][0].reset(); hp[c][1].reset(); }
+    if (useLp && !lpOn) for (int c = 0; c < 2; ++c) { lp[c][0].reset(); lp[c][1].reset(); }
+    hpOn = useHp; lpOn = useLp; lastHp = p.hpHz; lastLp = p.lpHz;
     float* io[2] = { l, r };
-    for (int c = 0; c < 2; ++c)
-        for (int i = 0; i < n; ++i)
+    for (int pos = 0; pos < n; pos += kSub)
+    {
+        const int len = std::min(kSub, n - pos);
+        bool useBand[kEqBands];
+        for (int b = 0; b < kEqBands; ++b)
         {
-            float x = io[c][i];
-            if (useHp) x = hp[c][1].process(hp[c][0].process(x));
-            for (int b = 0; b < kEqBands; ++b) if (useBand[b]) x = bands[c][b].process(x);
-            if (useLp) x = lp[c][1].process(lp[c][0].process(x));
-            io[c][i] = x;
+            const bool moved = first || cur.freq[b] != p.freq[b] || cur.gain[b] != p.gain[b] || cur.q[b] != p.q[b];
+            if (!first && moved)
+            {
+                const double lf = std::log((double) cur.freq[b]), tf = std::log((double) std::max(1.0f, p.freq[b]));
+                const double lq = std::log((double) std::max(0.05f, cur.q[b])), tq = std::log((double) std::max(0.05f, p.q[b]));
+                cur.freq[b] = std::abs(tf - lf) < 1e-4 ? p.freq[b] : (float) std::exp(lf + (tf - lf) * a);
+                cur.q[b] = std::abs(tq - lq) < 1e-4 ? p.q[b] : (float) std::exp(lq + (tq - lq) * a);
+                cur.gain[b] = std::abs(p.gain[b] - cur.gain[b]) < 0.002f ? p.gain[b] : cur.gain[b] + (float) ((p.gain[b] - cur.gain[b]) * a);
+            }
+            useBand[b] = std::abs(cur.gain[b]) >= 0.01f;
+            if (useBand[b] && !bandOn[b]) for (int c = 0; c < 2; ++c) bands[c][b].reset();   // no stale state when a band wakes up
+            bandOn[b] = useBand[b];
+            if (moved && useBand[b])
+            {
+                Biquad d; design(cur, b, fs, d);
+                for (int c = 0; c < 2; ++c) { bands[c][b].b0 = d.b0; bands[c][b].b1 = d.b1; bands[c][b].b2 = d.b2; bands[c][b].a1 = d.a1; bands[c][b].a2 = d.a2; }
+            }
         }
+        first = false;
+        for (int c = 0; c < 2; ++c)
+            for (int i = pos; i < pos + len; ++i)
+            {
+                float x = io[c][i];
+                if (useHp) x = hp[c][1].process(hp[c][0].process(x));
+                for (int b = 0; b < kEqBands; ++b) if (useBand[b]) x = bands[c][b].process(x);
+                if (useLp) x = lp[c][1].process(lp[c][0].process(x));
+                io[c][i] = x;
+            }
+    }
 }
 
 // =============================================================================================
@@ -432,6 +460,7 @@ void MultibandImager::reset()
     xl.reset(); xr.reset();
     for (int b = 0; b < kMbBands; ++b) { env[b].z = -120.0f; grDb[b].store(0); }
     mixG = 0;
+    smPrimed = false;
 }
 
 float MultibandImager::staticCurveDb(float lvl, float thr, float ratio)
@@ -465,16 +494,27 @@ void MultibandImager::process(float* l, float* r, int n, const MultibandParams& 
         width[b] = p.imgOn ? clampf(p.width[b], 0, 2) : 1.0f;
         grBlock[b] = 0;
     }
-    const float mix = p.mbOn ? clampf(p.mix, 0, 1) : 1.0f;
+    const float mixT = p.mbOn ? clampf(p.mix, 0, 1) : 1.0f;
+    if (!smPrimed) { std::copy(makeup, makeup + kMbBands, sMakeup); std::copy(width, width + kMbBands, sWidth); sMix = mixT; smPrimed = true; }
+    const float sc = (float) std::exp(-1.0 / (0.02 * fs));   // ~20 ms glide for automation
     for (int i = 0; i < n; ++i)
     {
+        sMix = mixT + sc * (sMix - mixT);
+        if (std::abs(sMix - mixT) < 1e-5f) sMix = mixT;
+        for (int b = 0; b < kMbBands; ++b)
+        {
+            sMakeup[b] = makeup[b] + sc * (sMakeup[b] - makeup[b]);
+            sWidth[b] = width[b] + sc * (sWidth[b] - width[b]);
+            if (std::abs(sWidth[b] - width[b]) < 1e-5f) sWidth[b] = width[b];
+        }
+        const float mix = sMix;
         float bl[kMbBands], br[kMbBands];
         xl.split(l[i], bl);
         xr.split(r[i], br);
         float ol = 0, orr = 0;
         for (int b = 0; b < kMbBands; ++b)
         {
-            float g = makeup[b];
+            float g = sMakeup[b];
             if (p.mbOn)
             {
                 const float lvl = gainToDb(std::max(std::abs(bl[b]), std::abs(br[b])));
@@ -484,9 +524,9 @@ void MultibandImager::process(float* l, float* r, int n, const MultibandParams& 
                 g *= dbToGain(gr);
             }
             float a = bl[b] * g, c = br[b] * g;
-            if (width[b] != 1.0f)
+            if (sWidth[b] != 1.0f)
             {
-                const float m = 0.5f * (a + c), s = 0.5f * (a - c) * width[b];
+                const float m = 0.5f * (a + c), s = 0.5f * (a - c) * sWidth[b];
                 a = m + s; c = m - s;
             }
             ol += a; orr += c;

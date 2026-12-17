@@ -483,8 +483,35 @@ static void testPresetsAndFuzz()
         }
 }
 
+// Jumping an EQ band gain / frequency between blocks must glide, not step (no zipper on automation).
+static void testEqSmoothing()
+{
+    const double fs = 48000;
+    auto run = [&](bool jumpFreq)
+    {
+        ParamEq eq; eq.prepare(fs);
+        EqParams p; p.gain[2] = 0; p.freq[2] = 600; p.q[2] = 1.0f;
+        auto l = sine(600, fs, 128 * 188, 0.5f), r = l;
+        float prev = 0, mx = 0;
+        for (size_t pos = 0, blk = 0; pos < l.size(); pos += 128, ++blk)
+        {
+            const bool hi = (blk / 20) % 2 == 1;
+            if (jumpFreq) { p.gain[2] = 12; p.freq[2] = hi ? 3000.f : 600.f; }
+            else p.gain[2] = hi ? 12.f : 0.f;
+            eq.process(l.data() + pos, r.data() + pos, 128, p);
+            for (size_t i = pos; i < pos + 128; ++i) { if (pos > 2400) mx = std::max(mx, std::abs(l[i] - prev)); prev = l[i]; }
+        }
+        return mx;
+    };
+    // a 600 Hz sine at 0.5 (+12 dB -> 2.0) moves at most ~0.16 per sample; a coefficient step jumps far more
+    const float g = run(false), f = run(true);
+    CHECK(g < 0.25f, "EQ gain automation steps by %.3f per sample", g);
+    CHECK(f < 0.25f, "EQ frequency automation steps by %.3f per sample", f);
+}
+
 int main()
 {
+    testEqSmoothing();
     testLatencyAndNull();
     testResonance();
     testAutoEq();

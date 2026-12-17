@@ -78,6 +78,9 @@ private:
     std::array<std::unique_ptr<Effect>, kNumFx> effects;
     std::array<std::atomic<int>, kNumFx> order;
     std::array<bool, kNumFx> wasEnabled {};
+    std::array<float, kNumFx> fadeGain {};   // on/off crossfade per effect (0 = bypassed, 1 = fully in)
+    float fadeStep = 1.0f / 480.0f;
+    static constexpr int kMaxFadeBlock = 128;
 };
 
 } // namespace tessera

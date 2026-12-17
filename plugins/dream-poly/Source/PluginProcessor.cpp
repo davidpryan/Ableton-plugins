@@ -12,6 +12,28 @@ DreamPolyProcessor::DreamPolyProcessor()
     // start on the first factory preset
     dp::applyPreset (apvts, dp::factoryPresets()[0]);
     currentPresetName = dp::factoryPresets()[0].name;
+    numParams = getParameters().size();
+    ccPending.reset (new std::atomic<float>[(size_t) numParams]);
+    for (int i = 0; i < numParams; ++i) ccPending[(size_t) i].store (-1.f);
+    startTimerHz (60);
+}
+
+void DreamPolyProcessor::timerCallback()
+{
+    if (const int p = pendingProgram.exchange (-1); p >= 0) applyProgram (p);
+    auto& params = getParameters();
+    for (int i = 0; i < numParams; ++i)
+    {
+        const float v = ccPending[(size_t) i].exchange (-1.f);
+        if (v >= 0.f)
+        {
+            auto* par = params[i];
+            if (std::abs (par->getValue() - v) < 1.0e-6f) continue;
+            par->beginChangeGesture();
+            par->setValueNotifyingHost (v);
+            par->endChangeGesture();
+        }
+    }
 }
 
 bool DreamPolyProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -31,8 +53,6 @@ void DreamPolyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const int n = buffer.getNumSamples();
     buffer.clear();
 
-    if (const int p = pendingProgram.exchange (-1); p >= 0) applyProgram (p);
-
     keyboardState.processNextMidiBuffer (midi, 0, n, true);
     engine.setSettings (raw.read());
 
@@ -48,8 +68,7 @@ void DreamPolyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     float* left = buffer.getWritePointer (0);
     float* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
-    juce::HeapBlock<float> scratch;
-    if (right == nullptr) { scratch.calloc ((size_t) n); right = scratch.get(); }
+    if (right == nullptr) right = left;   // mono fallback (layout is stereo-only); no allocation here
 
     int pos = 0;
     auto renderTo = [&] (int end)
@@ -91,8 +110,8 @@ void DreamPolyProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             else if (cc == 74 && mpeOn && mch > 0) engine.setNoteSlide (mch, (float) val / 127.f);
             else if (cc == 64) engine.sustainPedal (val >= 64);
             const int pi = ccMap[(size_t) cc].load();
-            if (pi >= 0 && pi < getParameters().size())
-                getParameters()[pi]->setValueNotifyingHost ((float) val / 127.f);
+            if (pi >= 0 && pi < numParams)
+                ccPending[(size_t) pi].store ((float) val / 127.f);   // applied by timerCallback on the message thread
         }
     }
     renderTo (n);

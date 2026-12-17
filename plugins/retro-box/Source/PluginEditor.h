@@ -221,6 +221,7 @@ public:
     void resized() override;
     void mouseEnter(const juce::MouseEvent&) override;
     void mouseExit(const juce::MouseEvent&) override;
+    void mouseDown(const juce::MouseEvent&) override;
 
 private:
     void timerCallback() override;

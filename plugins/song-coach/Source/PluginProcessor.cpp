@@ -108,7 +108,16 @@ SongCoachProcessor::SongCoachProcessor()
         }
     for (auto& h : histPublished) h.store(0.f);
     for (auto& h : histPending) h.store(0.f);
-    evs.reserve(4096);
+    {   // the rendered song depends on everything except transport / output / preview-level controls
+        const std::vector<juce::String> skip { ids::run, ids::syncMode, ids::followKey, ids::perform, ids::kind, ids::midiOut,
+                                               ids::synthOn, ids::synthVol, ids::genre, ids::complexity, ids::seed, ids::tempo };
+        for (auto* r : allParams) {
+            bool s = skip.end() != std::find(skip.begin(), skip.end(), r->paramID);
+            for (int p = 0; p < sc::NumParts; ++p) if (r->paramID == ids::part(p, "Vol")) s = true;
+            if (!s) hashRaw.push_back(apvts.getRawParameterValue(r->paramID));
+        }
+    }
+    evs.reserve(kMaxEvs); directEvs.reserve(kMaxDirect); allEvs.reserve(kMaxEvs + kMaxDirect); direct.reserve(kMaxDirect);
     presets.loadByName("Neon Pop");          // a sensible starting song; a host restoring a session overwrites this
     rebuildIfNeeded(true);
     startTimerHz(30);
@@ -125,7 +134,8 @@ bool SongCoachProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
 void SongCoachProcessor::prepareToPlay(double sr, int samplesPerBlockHint) {
     sampleRate = sr > 0 ? sr : 44100.0;
     chroma.prepare(sampleRate);
-    monoScratch.assign((size_t) std::max(samplesPerBlockHint, 1), 0.f);
+    monoScratch.assign((size_t) std::max(samplesPerBlockHint, 16384), 0.f);
+    prevToMidi = true;
     synthChords.prepare(sampleRate); synthMelody.prepare(sampleRate); synthBass.prepare(sampleRate); synthDrums.prepare(sampleRate);
     for (auto& a : active) a.fill(0);
     wasPlaying = false; internalBeat = 0.0; expectedPpq = 0.0;
@@ -166,7 +176,7 @@ sc::SongSettings SongCoachProcessor::buildSettings() const {
 
 uint64_t SongCoachProcessor::paramHash() const {
     uint64_t h = 1469598103934665603ull;
-    for (auto* a : allRaw) {
+    for (auto* a : hashRaw) {
         const float v = a->load();
         uint32_t bits; std::memcpy(&bits, &v, 4);
         h = (h ^ bits) * 1099511628211ull;
@@ -314,6 +324,7 @@ void SongCoachProcessor::timerCallback() {
 // ---------------------------------------------------------------------------------------------
 void SongCoachProcessor::pushEv(int sample, int part, int note, int vel, bool on, int n) {
     sample = std::clamp(sample, 0, std::max(0, n - 1));
+    if (evs.size() >= kMaxEvs) return;                // full: drop before touching the active counts so nothing is left hanging
     auto& cnt = active[(size_t) part][(size_t) note];
     if (on) ++cnt;
     else { if (cnt <= 0) return; --cnt; }
@@ -323,7 +334,7 @@ void SongCoachProcessor::pushEv(int sample, int part, int note, int vel, bool on
 void SongCoachProcessor::flushActive(int sample) {
     for (int p = 0; p < sc::NumParts; ++p)
         for (int n = 0; n < 128; ++n)
-            while (active[(size_t) p][(size_t) n] > 0) { --active[(size_t) p][(size_t) n]; evs.push_back({ sample, p, n, 0, false }); }
+            while (active[(size_t) p][(size_t) n] > 0 && evs.size() < kMaxEvs) { --active[(size_t) p][(size_t) n]; evs.push_back({ sample, p, n, 0, false }); }
 }
 
 void SongCoachProcessor::emitWindow(double w0, double w1, int base, double spb, int n) {
@@ -374,11 +385,11 @@ void SongCoachProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
     }
 
     // ---- incoming MIDI: key tracking, monitoring and chord performance ----
-    struct Direct { int sample, note, vel; bool on; };
-    std::vector<Direct> direct;                    // notes sent straight to out/preview (monitor, perform, audition)
+    auto addDirect = [this](Direct d) { if (direct.size() < kMaxDirect) direct.push_back(d); };
+    direct.clear();                                // notes sent straight to out/preview (monitor, perform, audition)
     const bool perform = rawParam(ids::perform) > 0.5f;
     if (prevPerform && !perform)
-        for (auto& v : performNotes) { for (int nn : v) direct.push_back({ 0, nn, 0, false }); v.clear(); }
+        for (auto& v : performNotes) { for (int nn : v) addDirect({ 0, nn, 0, false }); v.clear(); }
     prevPerform = perform;
     const int chOct = getInt(ids::part(sc::PartChords, "Oct"));
     uint64_t lo = heldLo.load(), hi = heldHi.load();
@@ -394,18 +405,18 @@ void SongCoachProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
                 sc::VoicingOpts vo; vo.spread = getInt(ids::spread);
                 const int root = sc::placeRoot((getInt(ids::keyRoot) + kc.rootOffset) % 12, 48 + 12 * chOct);
                 auto notes = sc::voiceChord(kc.iv, root, vo);
-                for (int nn : performNotes[(size_t) note]) direct.push_back({ pos, nn, 0, false });
+                for (int nn : performNotes[(size_t) note]) addDirect({ pos, nn, 0, false });
                 performNotes[(size_t) note] = notes;
-                for (int nn : notes) direct.push_back({ pos, nn, m.getVelocity(), true });
-            } else direct.push_back({ pos, note, m.getVelocity(), true });
+                for (int nn : notes) addDirect({ pos, nn, m.getVelocity(), true });
+            } else addDirect({ pos, note, m.getVelocity(), true });
         } else if (m.isNoteOff()) {
             const int note = m.getNoteNumber();
             if (note < 64) lo &= ~(1ull << note); else hi &= ~(1ull << (note - 64));
-            if (perform) { for (int nn : performNotes[(size_t) note]) direct.push_back({ pos, nn, 0, false }); performNotes[(size_t) note].clear(); }
-            else direct.push_back({ pos, note, 0, false });
+            if (perform) { for (int nn : performNotes[(size_t) note]) addDirect({ pos, nn, 0, false }); performNotes[(size_t) note].clear(); }
+            else addDirect({ pos, note, 0, false });
         } else if (m.isAllNotesOff() || m.isAllSoundOff()) {
             lo = hi = 0;
-            for (auto& v : performNotes) { for (int nn : v) direct.push_back({ pos, nn, 0, false }); v.clear(); }
+            for (auto& v : performNotes) { for (int nn : v) addDirect({ pos, nn, 0, false }); v.clear(); }
         }
     }
     heldLo.store(lo); heldHi.store(hi);
@@ -414,8 +425,8 @@ void SongCoachProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
         const int num = auditionFifo.getNumReady();
         if (num > 0) {
             const auto r = auditionFifo.read(num);
-            for (int i = 0; i < r.blockSize1; ++i) { auto a = auditionBuf[(size_t) (r.startIndex1 + i)]; direct.push_back({ 0, a.note, a.on ? 90 : 0, a.on }); }
-            for (int i = 0; i < r.blockSize2; ++i) { auto a = auditionBuf[(size_t) (r.startIndex2 + i)]; direct.push_back({ 0, a.note, a.on ? 90 : 0, a.on }); }
+            for (int i = 0; i < r.blockSize1; ++i) { auto a = auditionBuf[(size_t) (r.startIndex1 + i)]; addDirect({ 0, a.note, a.on ? 90 : 0, a.on }); }
+            for (int i = 0; i < r.blockSize2; ++i) { auto a = auditionBuf[(size_t) (r.startIndex2 + i)]; addDirect({ 0, a.note, a.on ? 90 : 0, a.on }); }
         }
     }
     tracker.hold(lo, hi, (double) n / sampleRate);
@@ -460,15 +471,23 @@ void SongCoachProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
     transportRunning.store(wasPlaying);
 
     // direct notes (not tracked as transport notes)
-    std::vector<Ev> directEvs;
+    directEvs.clear();
     for (auto& d : direct) directEvs.push_back({ d.sample, sc::PartChords, d.note, d.vel, d.on });
 
     // ---- output ----
     const bool toMidi = rawParam(ids::midiOut) > 0.5f, toSynth = rawParam(ids::synthOn) > 0.5f;
-    std::vector<Ev> all; all.reserve(evs.size() + directEvs.size());
+    auto& all = allEvs; all.clear();
     all.insert(all.end(), evs.begin(), evs.end());
     all.insert(all.end(), directEvs.begin(), directEvs.end());
-    std::stable_sort(all.begin(), all.end(), [](const Ev& x, const Ev& y) { return x.sample != y.sample ? x.sample < y.sample : (int) x.on < (int) y.on; });
+    for (size_t i = 1; i < all.size(); ++i) {       // stable insertion sort (std::stable_sort allocates); note-offs before note-ons at the same sample
+        const Ev e = all[i];
+        size_t j = i;
+        while (j > 0 && (all[j - 1].sample != e.sample ? all[j - 1].sample > e.sample : (int) all[j - 1].on > (int) e.on)) { all[j] = all[j - 1]; --j; }
+        all[j] = e;
+    }
+    if (prevToMidi && !toMidi)                      // MIDI Out switched off mid-song: release anything still sounding downstream
+        for (int p = 0; p < sc::NumParts; ++p) midi.addEvent(juce::MidiMessage::allNotesOff(sc::partChannel(p) + 1), 0);
+    prevToMidi = toMidi;
     if (toMidi)
         for (auto& e : all) {
             const int ch = sc::partChannel(e.part) + 1;

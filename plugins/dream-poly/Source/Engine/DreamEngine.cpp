@@ -168,6 +168,15 @@ void Engine::reset()
 void Engine::setTransport (double newBpm, double ppq, bool playing, bool haveHost)
 {
     bpm = (newBpm > 20.0 && newBpm < 400.0) ? newBpm : 120.0;
+    // Host transport stopped: drop notes latched by Arp Hold (keys still physically held keep
+    // playing) so a held arp doesn't run on forever after the user presses Stop.
+    if (haveHost && prevPlaying && ! playing && st.arpOn && st.arpHold)
+    {
+        arpHeld = keysDown;
+        rebuildArpSequence();
+        clearArpSounding();
+        arpRunning = false;
+    }
     hostPresent = haveHost;
     hostPlaying = playing;
     if (haveHost && playing)

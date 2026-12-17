@@ -59,6 +59,7 @@ private:
         float process (float x) { float y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
     } hp[2];
     juce::SmoothedValue<float> sFormant, sMix, sOut, sWidth;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> sLow { 150.f };
     double sr = 44100;
     std::atomic<float>*pFormant, *pDepth, *pSize, *pDecay, *pDamp, *pPre, *pLow, *pMix, *pWidth, *pOut, *pLink;
     float lastSize = -1, lastDecay = -1, lastDamp = -1, lastPre = -1, lastLow = -1;

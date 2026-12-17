@@ -109,7 +109,8 @@ MotionFxProcessor::MotionFxProcessor()
       apvts (*this, nullptr, "STATE", createLayout())
 {
     midiTrig.reserve (256);
-    for (int k = 0; k < motion::kLanes; ++k) setShape (k, motion::parse (motion::shapeLibrary()[0].points));
+    cacheParamPointers();
+    for (int k = 0; k < motion::kLanes; ++k) setShape (k, motion::parse (motion::shapeLibrary()[0].points), false);
     applyFactory (0);
 }
 
@@ -125,7 +126,7 @@ void MotionFxProcessor::prepareToPlay (double rate, int block)
     engine.prepare (rate, juce::jmax (16, block));
 }
 
-void MotionFxProcessor::setShape (int lane, const motion::Shape& s)
+void MotionFxProcessor::setShape (int lane, const motion::Shape& s, bool notifyHost)
 {
     lane = juce::jlimit (0, motion::kLanes - 1, lane);
     auto c = s;
@@ -133,43 +134,66 @@ void MotionFxProcessor::setShape (int lane, const motion::Shape& s)
     shapes[(size_t) lane] = c;
     engine.tables[lane].render (c);
     ++shapeVersion;
+    // drawn shapes aren't parameters: tell the host the state changed so Live marks the set as modified
+    if (notifyHost) updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+void MotionFxProcessor::cacheParamPointers()
+{
+    auto P = [this] (const juce::String& i) { auto* p = apvts.getRawParameterValue (i); jassert (p != nullptr); return p; };
+    pp.shOn = P ("shOn"); pp.shMix = P ("shMix"); pp.smooth = P ("smooth"); pp.xlo = P ("xlo"); pp.xhi = P ("xhi"); pp.trig = P ("trig");
+    for (int k = 0; k < motion::kLanes; ++k)
+    {
+        auto& L = pp.lane[(size_t) k];
+        L.on = P (lid (k, "on")); L.target = P (lid (k, "target")); L.band = P (lid (k, "band")); L.trigger = P (lid (k, "trigger"));
+        L.sync = P (lid (k, "sync")); L.rate = P (lid (k, "rate")); L.hz = P (lid (k, "hz")); L.depth = P (lid (k, "depth"));
+        L.phase = P (lid (k, "phase")); L.res = P (lid (k, "res"));
+    }
+    pp.htOn = P ("htOn"); pp.htMix = P ("htMix"); pp.tapeStop = P ("tapeStop"); pp.htSpeed = P ("htSpeed"); pp.htCycle = P ("htCycle");
+    pp.htMode = P ("htMode"); pp.htSmooth = P ("htSmooth"); pp.htTone = P ("htTone"); pp.tapeTime = P ("tapeTime");
+    pp.glOn = P ("glOn"); pp.glMix = P ("glMix"); pp.glDiv = P ("glDiv"); pp.glLen = P ("glLen"); pp.glRepeat = P ("glRepeat");
+    pp.glCrush = P ("glCrush"); pp.glRes = P ("glRes"); pp.glChance = P ("glChance"); pp.glVar = P ("glVar");
+    for (int i = 0; i < motion::kSteps; ++i) pp.steps[(size_t) i] = P ("s" + juce::String (i + 1));
+    pp.output = P ("output");
 }
 
 motion::Params MotionFxProcessor::readParams()
 {
-    auto v = [this] (const juce::String& i) { return apvts.getRawParameterValue (i)->load(); };
-    auto b = [&v] (const juce::String& i) { return v (i) > 0.5f; };
+    // parameter pointers are cached once in the constructor: no String building or lookups per block
+    auto v = [] (std::atomic<float>* a) { return a->load (std::memory_order_relaxed); };
+    auto b = [&v] (std::atomic<float>* a) { return v (a) > 0.5f; };
     motion::Params p;
-    p.shaperOn = b ("shOn"); p.shaperMix = v ("shMix"); p.smoothMs = v ("smooth");
-    p.xoverLo = v ("xlo"); p.xoverHi = v ("xhi"); p.trigThreshDb = v ("trig");
+    p.shaperOn = b (pp.shOn); p.shaperMix = v (pp.shMix); p.smoothMs = v (pp.smooth);
+    p.xoverLo = v (pp.xlo); p.xoverHi = v (pp.xhi); p.trigThreshDb = v (pp.trig);
     const int nd = (int) motion::divisions().size();
     for (int k = 0; k < motion::kLanes; ++k)
     {
         auto& L = p.lane[(size_t) k];
-        L.on = b (lid (k, "on"));
-        L.target = juce::jlimit (0, motion::NumTargets - 1, (int) v (lid (k, "target")));
-        L.band = juce::jlimit (0, 3, (int) v (lid (k, "band")));
-        L.trigger = juce::jlimit (0, 3, (int) v (lid (k, "trigger")));
-        L.sync = b (lid (k, "sync"));
-        L.beats = motion::divisions()[(size_t) juce::jlimit (0, nd - 1, (int) v (lid (k, "rate")))].beats;
-        L.hz = v (lid (k, "hz"));
-        L.depth = v (lid (k, "depth"));
-        L.phase = v (lid (k, "phase"));
-        L.res = v (lid (k, "res"));
+        const auto& q = pp.lane[(size_t) k];
+        L.on = b (q.on);
+        L.target = juce::jlimit (0, motion::NumTargets - 1, (int) v (q.target));
+        L.band = juce::jlimit (0, 3, (int) v (q.band));
+        L.trigger = juce::jlimit (0, 3, (int) v (q.trigger));
+        L.sync = b (q.sync);
+        L.beats = motion::divisions()[(size_t) juce::jlimit (0, nd - 1, (int) v (q.rate))].beats;
+        L.hz = v (q.hz);
+        L.depth = v (q.depth);
+        L.phase = v (q.phase);
+        L.res = v (q.res);
     }
-    p.htOn = b ("htOn"); p.htMix = v ("htMix"); p.tapeStop = b ("tapeStop");
-    p.htSpeed = kHtSpeeds[juce::jlimit (0, 3, (int) v ("htSpeed"))];
-    p.htCycleBeats = kHtCycles[juce::jlimit (0, 3, (int) v ("htCycle"))];
-    p.htMode = juce::jlimit (0, 1, (int) v ("htMode"));
-    p.htSmoothMs = v ("htSmooth"); p.htTone = v ("htTone"); p.tapeStopMs = v ("tapeTime");
-    p.glOn = b ("glOn"); p.glMix = v ("glMix");
-    p.glStepBeats = kGlDivs[juce::jlimit (0, 5, (int) v ("glDiv"))];
-    p.glLength = juce::jlimit (1, motion::kSteps, (int) v ("glLen") + 1);
-    p.glRepeatBeats = kGlRepeats[juce::jlimit (0, 4, (int) v ("glRepeat"))];
-    p.glCrush = v ("glCrush"); p.glFilterRes = v ("glRes"); p.glChance = v ("glChance"); p.glVariation = v ("glVar");
+    p.htOn = b (pp.htOn); p.htMix = v (pp.htMix); p.tapeStop = b (pp.tapeStop);
+    p.htSpeed = kHtSpeeds[juce::jlimit (0, 3, (int) v (pp.htSpeed))];
+    p.htCycleBeats = kHtCycles[juce::jlimit (0, 3, (int) v (pp.htCycle))];
+    p.htMode = juce::jlimit (0, 1, (int) v (pp.htMode));
+    p.htSmoothMs = v (pp.htSmooth); p.htTone = v (pp.htTone); p.tapeStopMs = v (pp.tapeTime);
+    p.glOn = b (pp.glOn); p.glMix = v (pp.glMix);
+    p.glStepBeats = kGlDivs[juce::jlimit (0, 5, (int) v (pp.glDiv))];
+    p.glLength = juce::jlimit (1, motion::kSteps, (int) v (pp.glLen) + 1);
+    p.glRepeatBeats = kGlRepeats[juce::jlimit (0, 4, (int) v (pp.glRepeat))];
+    p.glCrush = v (pp.glCrush); p.glFilterRes = v (pp.glRes); p.glChance = v (pp.glChance); p.glVariation = v (pp.glVar);
     for (int i = 0; i < motion::kSteps; ++i)
-        p.glSteps[(size_t) i] = juce::jlimit (0, motion::NumGlitchFx - 1, (int) v ("s" + juce::String (i + 1)));
-    p.outDb = v ("output");
+        p.glSteps[(size_t) i] = juce::jlimit (0, motion::NumGlitchFx - 1, (int) v (pp.steps[(size_t) i]));
+    p.outDb = v (pp.output);
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
@@ -225,7 +249,7 @@ void MotionFxProcessor::applyFactory (int i)
     for (auto& kv : pr.values)
         if (auto* q = apvts.getParameter (kv.first)) q->setValueNotifyingHost (q->convertTo0to1 (kv.second));
     for (int k = 0; k < motion::kLanes; ++k)
-        setShape (k, motion::parse (pr.shapes[(size_t) k] ? pr.shapes[(size_t) k] : motion::shapeLibrary()[0].points));
+        setShape (k, motion::parse (pr.shapes[(size_t) k] ? pr.shapes[(size_t) k] : motion::shapeLibrary()[0].points), false);
     currentPreset = i; currentPresetName = pr.name;
 }
 
@@ -245,7 +269,7 @@ void MotionFxProcessor::readShapesFromState (const juce::ValueTree& s)
     for (int k = 0; k < motion::kLanes; ++k)
     {
         const auto txt = sh.isValid() ? sh.getProperty ("l" + juce::String (k + 1)).toString() : juce::String();
-        setShape (k, motion::parse (txt.isNotEmpty() ? txt.toStdString() : std::string (motion::shapeLibrary()[0].points)));
+        setShape (k, motion::parse (txt.isNotEmpty() ? txt.toStdString() : std::string (motion::shapeLibrary()[0].points)), false);
     }
 }
 

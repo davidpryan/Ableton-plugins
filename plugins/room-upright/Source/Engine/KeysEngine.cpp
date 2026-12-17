@@ -258,14 +258,16 @@ void Voice::startClavi(const Start& s)
     pickup = std::max(1, (int) (period * (0.06 + 0.3 * (1.0 - s.hammer))));
     // excitation: a short half-sine "tangent" pulse, narrower when played harder
     const int len = std::max(2, (int) (period * (0.04 + 0.18 * (1.0 - s.velocity))));
+    // (written straight into the delay line: no temporary vector, this runs on the audio thread)
     double mean = 0;
     const int L = (int) loopDelay;
-    std::vector<float> exc((size_t) L, 0.0f);
-    for (int i = 0; i < std::min(len, L); ++i) { exc[(size_t) i] = (float) std::sin(kPi * (i + 0.5) / len); mean += exc[(size_t) i]; }
+    const int pulse = std::min(len, L);
+    for (int i = 0; i < pulse; ++i) mean += (float) std::sin(kPi * (i + 0.5) / len);
     mean /= L;
     for (int i = 0; i < L; ++i)
     {
-        line[(size_t) linePos] = exc[(size_t) i] - (float) mean;
+        const float e = i < pulse ? (float) std::sin(kPi * (i + 0.5) / len) : 0.0f;
+        line[(size_t) linePos] = e - (float) mean;
         linePos = (linePos + 1) & lineMask;
     }
     outGain = (float) (s.gain * 0.55);

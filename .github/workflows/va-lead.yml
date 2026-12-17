@@ -44,6 +44,23 @@ jobs:
           echo "Found: $P"
           test -n "$P"
 
+      - name: Build installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $vst = Join-Path $env:GITHUB_WORKSPACE ($env:VST3_PATH -replace '/', '\')
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVst3Dir=$vst" "plugins\va-lead\installer\VALead.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: VALead-installer
+          path: plugins/va-lead/installer/Output/*.exe
+          if-no-files-found: error
+
       - name: Download pluginval (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

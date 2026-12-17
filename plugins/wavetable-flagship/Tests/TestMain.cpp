@@ -1,5 +1,6 @@
 // Offline test harness for Tessera: renders notes through the full processor without a host.
 #include "PluginProcessor.h"
+#include "dsp/DspUtil.h"
 #include <iostream>
 
 using namespace tessera;
@@ -145,6 +146,48 @@ int main (int argc, char** argv)
         auto out = render (p, 48000.0, 512, 1.0, 0.8, { 36, 40, 43, 47, 48, 52, 55, 59, 60, 64, 67, 71, 72, 76, 79, 83 }, &cpu);
         check (allFinite (out), "stress patch finite");
         std::cout << "  stress (16 notes x 3 osc x 16 unison = 768 oscillators): " << cpu << "% of one core" << std::endl;
+    }
+
+    // 6. switching an effect on/off crossfades (no click), and NaNs never get into effect state
+    {
+        FxRack rack;
+        rack.prepare (48000.0, 64);
+        std::vector<float> v ((size_t) kNumParams);
+        for (const auto& sp : paramSpecs()) v[(size_t) idx (sp.pid)] = sp.defaultValue;
+        v[(size_t) idx (PID::fxCompOn)] = 1.0f;
+        v[(size_t) idx (PID::fxCompThresh)] = 0.0f;
+        v[(size_t) idx (PID::fxCompGain)] = 12.0f;
+        juce::AudioBuffer<float> b (2, 32);
+        FxContext fc;
+        float prev = 0.0f, jump = 0.0f, last = 0.0f;
+        auto runBlocks = [&] (int blocks, bool measure)
+        {
+            for (int k = 0; k < blocks; ++k)
+            {
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 32; ++i) b.setSample (c, i, 0.5f);
+                rack.process (b, 32, v.data(), fc);
+                for (int i = 0; i < 32; ++i)
+                {
+                    const float x = b.getSample (0, i);
+                    if (measure) jump = std::max (jump, std::abs (x - prev));
+                    prev = x; last = x;
+                }
+            }
+        };
+        runBlocks (200, false);
+        const float wet = last;
+        v[(size_t) idx (PID::fxCompOn)] = 0.0f;
+        runBlocks (40, true);
+        check (wet > 1.0f && std::abs (last - 0.5f) < 1.0e-4f && jump < 0.02f,
+               "fx off crossfades (wet " + juce::String (wet, 2) + ", max step " + juce::String (jump, 4) + ")");
+        v[(size_t) idx (PID::fxCompOn)] = 1.0f;
+        v[(size_t) idx (PID::fxReverbOn)] = 1.0f;
+        b.setSample (0, 5, std::numeric_limits<float>::quiet_NaN());
+        rack.process (b, 32, v.data(), fc);
+        runBlocks (100, false);
+        bool finite = true;
+        for (int i = 0; i < 32; ++i) finite &= isFiniteSafe (b.getSample (0, i)) && isFiniteSafe (b.getSample (1, i));
+        check (finite && std::abs (last) > 0.1f, "NaN input is scrubbed before the effects");
     }
 
     std::cout << (failures == 0 ? "ALL TESTS PASSED" : juce::String (failures) + " FAILURE(S)") << std::endl;

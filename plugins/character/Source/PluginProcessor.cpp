@@ -210,6 +210,7 @@ void CharacterProcessor::getStateInformation(juce::MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     state.setProperty("presetName", presetName, nullptr);
+    state.setProperty("factoryIndex", currentFactory, nullptr);   // so < / > continue from the loaded preset after reopening the set
     if (auto xml = state.createXml()) copyXmlToBinary(*xml, dest);
 }
 
@@ -220,6 +221,7 @@ void CharacterProcessor::setStateInformation(const void* data, int size)
         {
             auto tree = juce::ValueTree::fromXml(*xml);
             presetName = tree.getProperty("presetName", "Init").toString();
+            currentFactory = juce::jlimit(0, juce::jmax(0, (int) factoryPresets().size() - 1), (int) tree.getProperty("factoryIndex", 0));
             apvts.replaceState(tree);
             // replaceState skips parameters whose stored value already matches their rounded value
             // (bool/choice parameters holding an in-between normalised value), so push every value.

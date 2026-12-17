@@ -114,8 +114,12 @@ static void testFilterAndStyles()
 
 static void testFreezeHolds()
 {
+  // second pass: a coloured loop (Tape, tight low/high cut) must still hold when frozen
+  for (int cfg = 0; cfg < 2; ++cfg)
+  {
     echo::Engine e; e.prepare (SR);
     auto p = base(); p.timeMs = 100.f; p.feedback = 0.3f;
+    if (cfg == 1) { p.style = echo::Tape; p.lowcut = 300.f; p.highcut = 3000.f; p.drive = 0.3f; }
     std::vector<float> L (4800, 0.f), R (4800, 0.f);
     std::mt19937 g (1); std::uniform_real_distribution<float> d (-0.5f, 0.5f);
     for (int k = 0; k < 10; ++k) { for (size_t i = 0; i < L.size(); ++i) L[i] = R[i] = d (g); e.process (L.data(), R.data(), (int) L.size(), p); }
@@ -129,8 +133,9 @@ static void testFreezeHolds()
         if (k == 20) first = rms;
         last = rms;
     }
-    CHECK (first > 0.02f, "frozen level %f", first);
-    CHECK (last > 0.7f * first, "freeze decays %f -> %f", first, last);
+    CHECK (first > 0.02f, "frozen level (cfg %d) %f", cfg, first);
+    CHECK (last > 0.7f * first, "freeze (cfg %d) decays %f -> %f", cfg, first, last);
+  }
 }
 
 static void testSilence()

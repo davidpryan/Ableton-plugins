@@ -62,8 +62,8 @@ void VocalSlicerProcessor::prepareToPlay (double rate, int block)
 {
     sr = rate;
     for (auto& v : voices) v.prepare (rate);
-    heldNotes.clear(); sustainDown = false; bendSemis = 0.f;
-    scratch.setSize (2, std::max (block, 512), false, true, true);
+    heldNotes.clear(); heldNotes.reserve (128); sustainDown = false; bendSemis = 0.f;   // at most 128 distinct notes: no allocation in noteOn
+    scratch.setSize (2, std::max (block, 2048), false, true, false);
     gainSmooth.reset (rate, 0.02);
     gainSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain ((float) *pGain));
 }
@@ -174,8 +174,10 @@ void VocalSlicerProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Mi
         if (auto pos = ph->getPosition())
             if (auto bpm = pos->getBpm()) hostBpm.store (*bpm);
 
-    if (scratch.getNumSamples() < n) scratch.setSize (2, n, false, false, true);
-    scratch.clear();
+    // scratch is sized in prepareToPlay; a block larger than announced is rendered in scratch-sized pieces
+    // instead of reallocating on the audio thread.
+    const int cap = scratch.getNumSamples();
+    if (cap <= 0) return;   // not prepared yet
     float* L = scratch.getWritePointer (0);
     float* R = scratch.getWritePointer (1);
 
@@ -185,12 +187,29 @@ void VocalSlicerProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Mi
         for (auto& v : voices) if (v.isActive()) { v.setParams (vp); v.setTargetRatio (ratioFor (v.note())); }
     }
 
+    gainSmooth.setTargetValue (juce::Decibels::decibelsToGain ((float) *pGain));
+    float peak = 0.f, chk = 0.f;
+    const int chs = buf.getNumChannels();
     int cur = 0;
     auto renderTo = [&] (int end)
     {
-        const int len = end - cur;
-        if (len > 0) for (auto& v : voices) if (v.isActive()) v.render (L + cur, R + cur, len);
-        cur = end;
+        while (cur < end)
+        {
+            const int len = std::min (end - cur, cap);
+            juce::FloatVectorOperations::clear (L, len);
+            juce::FloatVectorOperations::clear (R, len);
+            for (auto& v : voices) if (v.isActive()) v.render (L, R, len);
+            for (int i = 0; i < len; ++i)
+            {
+                const float g = gainSmooth.getNextValue();
+                float l = L[i] * g, r = R[i] * g;
+                l = juce::jlimit (-4.f, 4.f, l); r = juce::jlimit (-4.f, 4.f, r);
+                chk += l + r; peak = std::max (peak, std::max (std::abs (l), std::abs (r)));
+                if (chs > 1) { buf.getWritePointer (0)[cur + i] = l; buf.getWritePointer (1)[cur + i] = r; }
+                else if (chs == 1) buf.getWritePointer (0)[cur + i] = 0.5f * (l + r);
+            }
+            cur += len;
+        }
     };
     for (const auto meta : midi)
     {
@@ -199,18 +218,6 @@ void VocalSlicerProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Mi
     }
     renderTo (n);
 
-    gainSmooth.setTargetValue (juce::Decibels::decibelsToGain ((float) *pGain));
-    float peak = 0.f, chk = 0.f;
-    const int chs = buf.getNumChannels();
-    for (int i = 0; i < n; ++i)
-    {
-        const float g = gainSmooth.getNextValue();
-        float l = L[i] * g, r = R[i] * g;
-        l = juce::jlimit (-4.f, 4.f, l); r = juce::jlimit (-4.f, 4.f, r);
-        chk += l + r; peak = std::max (peak, std::max (std::abs (l), std::abs (r)));
-        if (chs > 1) { buf.getWritePointer (0)[i] = l; buf.getWritePointer (1)[i] = r; }
-        else if (chs == 1) buf.getWritePointer (0)[i] = 0.5f * (l + r);
-    }
     if (! std::isfinite (chk))
     {   // safety net: never emit NaN/Inf
         buf.clear(); for (auto& v : voices) v.kill(); peak = 0.f;
@@ -239,7 +246,9 @@ void VocalSlicerProcessor::setModel (std::shared_ptr<const vs::Model> m)
         pending = std::move (m);
         modelVersion.fetch_add (1);
     }
-    while (retired.size() > 8) retired.erase (retired.begin());
+    // Drop retired models only once the audio thread (live pointer, voices) no longer holds them, so the last
+    // reference is never released (and the sample freed) on the audio thread.
+    retired.erase (std::remove_if (retired.begin(), retired.end(), [] (const auto& r) { return r.use_count() == 1; }), retired.end());
     sendChangeMessage();
 }
 
@@ -469,11 +478,16 @@ bool VocalSlicerProcessor::loadUserPreset (const juce::String& name)
 {
     auto xml = juce::XmlDocument::parse (userPresetDir().getChildFile (name + ".vspreset"));
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return false;
-    auto keep = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
-    const float sm = keep ("slicemode"), se = keep ("sens"), dv = keep ("div");
-    apvts.replaceState (juce::ValueTree::fromXml (*xml));
-    auto set = [this] (const char* id, float v) { if (auto* q = apvts.getParameter (id)) q->setValueNotifyingHost (q->convertTo0to1 (v)); };
-    set ("slicemode", sm); set ("sens", se); set ("div", dv);
+    // Presets hold the sound settings only: keep the current slicing parameters by writing them into the
+    // incoming tree before it is applied, so a preset never triggers a re-slice that would wipe manual markers.
+    auto tree = juce::ValueTree::fromXml (*xml);
+    for (auto* id : { "slicemode", "sens", "div" })
+    {
+        auto child = tree.getChildWithProperty ("id", juce::String (id));
+        if (! child.isValid()) { child = juce::ValueTree ("PARAM"); child.setProperty ("id", juce::String (id), nullptr); tree.appendChild (child, nullptr); }
+        child.setProperty ("value", apvts.getRawParameterValue (id)->load(), nullptr);
+    }
+    apvts.replaceState (tree);
     currentPresetName = name; return true;
 }
 

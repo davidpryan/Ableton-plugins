@@ -112,6 +112,7 @@ private:
     std::vector<int> held;
     std::vector<float> heldVel;
     std::vector<int> deferred;               // notes released while the pedal was down
+    std::vector<int> pendingScratch;         // pedal-up scratch (reserved: no audio-thread allocation)
     bool pedal = false;
     bool gate = false;
     int   targetNote = 36;

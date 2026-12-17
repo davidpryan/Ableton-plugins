@@ -88,6 +88,14 @@ void TriggerButton::timerCallback()
     param.beginChangeGesture(); param.setValueNotifyingHost (0.f); param.endChangeGesture();
 }
 
+// double-click resets to the parameter's default; dragging shows the value (with units) in a bubble
+static void setupSlider (juce::Slider& s, juce::AudioProcessorValueTreeState& a, const juce::String& id, bool popup)
+{
+    if (auto* p = a.getParameter (id))
+        s.setDoubleClickReturnValue (true, (double) p->convertFrom0to1 (p->getDefaultValue()));
+    if (popup) s.setPopupDisplayEnabled (true, true, nullptr);
+}
+
 // ------------------------------------------------------------------ one track
 class TrackStrip : public juce::Component
 {
@@ -117,12 +125,17 @@ public:
             addAndMakeVisible (s); l.setText (name, juce::dontSendNotification); l.setJustificationType (juce::Justification::centred);
             l.setFont (juce::FontOptions (11.f)); addAndMakeVisible (l);
             at = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (a, n + id, s);
+            setupSlider (s, a, n + id, true);
         };
         knob (amt, amtL, "fxamt", "AMOUNT", amtA); knob (rate, rateL, "fxrate", "RATE", rateA); knob (pan, panL, "pan", "PAN", panA);
-        pan.setDoubleClickReturnValue (true, 0.0);
         level.setSliderStyle (juce::Slider::LinearVertical); level.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        level.setDoubleClickReturnValue (true, 0.0);
         addAndMakeVisible (level); levelA = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (a, n + "level", level);
+        setupSlider (level, a, n + "level", true);
+        level.setTextValueSuffix (" dB"); level.setTooltip ("Track level");
+        pan.setTooltip ("Track pan"); amt.setTooltip ("Track FX amount"); rate.setTooltip ("Track FX rate / time");
+        rev.setTooltip ("Play this track backwards"); speed.setTooltip ("Playback speed (tape-style: pitch follows)");
+        src.setTooltip ("What this track records"); fx.setTooltip ("Track FX (shapes the playback)");
+        stopB->setTooltip ("Stop this track (tap again to cancel a pending action)"); clearB->setTooltip ("Erase this track");
     }
 
     void resized() override
@@ -241,6 +254,7 @@ TideLooperEditor::Knob& TideLooperEditor::addKnob (const juce::String& id, const
     k->l.setText (label, juce::dontSendNotification); k->l.setJustificationType (juce::Justification::centred); k->l.setFont (juce::FontOptions (11.f));
     addAndMakeVisible (k->l);
     k->a = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, k->s);
+    setupSlider (k->s, proc.apvts, id, false);
     knobs.push_back (std::move (k)); return *knobs.back();
 }
 TideLooperEditor::Combo& TideLooperEditor::addCombo (const juce::String& id, const juce::String& label)
@@ -267,6 +281,12 @@ TideLooperEditor::TideLooperEditor (TideLooperProcessor& p) : juce::AudioProcess
     monitor.a = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "monitor", monitor.b);
     cGuide = &addCombo ("guide", "RHYTHM GUIDE"); cPattern = &addCombo ("gpattern", "PATTERN"); kGVol = &addKnob ("gvol", "VOLUME");
     kMaster = &addKnob ("master", "MASTER");
+    kMaster->s.setTextValueSuffix (" dB"); kMaster->s.setPopupDisplayEnabled (true, true, nullptr);
+    countIn.b.setTooltip ("One bar of click before the very first recording");
+    monitor.b.setTooltip ("Hear the (FX-processed) input at the output. Turn off if you monitor through the Live track");
+    savedNote.setFont (juce::FontOptions (10.5f)); savedNote.setJustificationType (juce::Justification::centredLeft);
+    savedNote.setColour (juce::Label::textColourId, Palette::dim()); addAndMakeVisible (savedNote);
+    tooltipWindow.setMillisecondsBeforeTipAppears (600);
 
     auto trig = [&] (const char* id, const char* text, juce::Colour c = Palette::teal())
     {
@@ -275,12 +295,14 @@ TideLooperEditor::TideLooperEditor (TideLooperProcessor& p) : juce::AudioProcess
     };
     undoB = trig ("undo", "UNDO", Palette::amber()); redoB = trig ("redo", "REDO", Palette::amber());
     stopAllB = trig ("stopall", "STOP ALL"); playAllB = trig ("playall", "PLAY ALL"); clearAllB = trig ("clearall", "CLEAR ALL", Palette::red());
+    undoB->setTooltip ("Undo the last recording / overdub pass"); redoB->setTooltip ("Redo");
+    playAllB->setTooltip ("Start every stopped track at the next quantize point");
 
     addAndMakeVisible (presetBox); addAndMakeVisible (prevBtn); addAndMakeVisible (nextBtn); addAndMakeVisible (saveBtn);
     prevBtn.onClick = [this] { stepPreset (-1); }; nextBtn.onClick = [this] { stepPreset (1); }; saveBtn.onClick = [this] { savePresetDialog(); };
     presetBox.onChange = [this] { choosePreset (presetBox.getSelectedId()); };
     refreshPresetMenu();
-    setSize (1180, 710);
+    setSize (1180, 726);
     startTimerHz (30);
 }
 
@@ -329,6 +351,9 @@ void TideLooperEditor::timerCallback()
     repaint (clockBox.getUnion (meterBox)); // cheap
     undoB->setEnabled (proc.engine.uiCanUndo.load()); redoB->setEnabled (proc.engine.uiCanRedo.load());
     undoB->setAlpha (undoB->isEnabled() ? 1.f : 0.45f); redoB->setAlpha (redoB->isEnabled() ? 1.f : 0.45f);
+    const juce::String note = proc.loopsSaveTruncated.load() ? "Some loops were too long to save with the set"
+                                                            : "Loops are saved with the Live set and resume on Play";
+    if (savedNote.getText() != note) savedNote.setText (note, juce::dontSendNotification);
 }
 
 void TideLooperEditor::paint (juce::Graphics& g)
@@ -426,5 +451,6 @@ void TideLooperEditor::resized()
         stopAllB->setBounds (row2.removeFromLeft (row2.getWidth() / 2 - 3)); row2.removeFromLeft (6); playAllB->setBounds (row2);
         a.removeFromTop (6);
         clearAllB->setBounds (a.removeFromTop (28));
+        savedNote.setBounds (a.withTrimmedTop (2));
     }
 }

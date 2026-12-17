@@ -254,6 +254,26 @@ static void testLoudness()
         auto m = feed (sr, s, z);
         CHECK (std::fabs (m.integrated() + 26.01f) < 0.2f, "single channel %.2f", m.integrated());
     }
+    // mono input (r == nullptr) is one channel, not dual mono
+    {
+        const double sr = 48000.0; auto s = sine (sr, 997.0, std::pow (10.0, -23.0 / 20.0), 10.0);
+        lm::LoudnessMeter m; m.prepare (sr);
+        for (size_t i = 0; i < s.size(); i += 512) m.process (s.data() + i, nullptr, (int) std::min<size_t> (512, s.size() - i));
+        CHECK (std::fabs (m.integrated() + 26.01f) < 0.2f, "mono input %.2f", m.integrated());
+    }
+    // switching oversampling at run time keeps the ceiling (detector rebuilt on the audio thread)
+    {
+        const double sr = 48000.0; lm::LimiterChain c; c.prepare (sr);
+        auto l = sine (sr, 9000.0, 0.9, 2.0), r = l;
+        lm::LimParams p; p.gainDb = 10.f; p.ceilingDb = -1.f; p.truePeak = false;
+        for (size_t i = 0; i < l.size(); i += 256)
+        {
+            p.oversample = (i / 4096) % 2 ? 8 : 4;
+            c.process (l.data() + i, r.data() + i, (int) std::min<size_t> (256, l.size() - i), p, false);
+        }
+        float pk = 0; for (size_t i = 4000; i < l.size(); ++i) pk = std::max (pk, std::fabs (l[i]));
+        CHECK (lm::linToDb (pk) <= -1.f + 0.05f, "os switching sample peak %.2f", lm::linToDb (pk));
+    }
     // gating: loud part then very quiet tail must not drag the integrated value down
     {
         const double sr = 48000.0;

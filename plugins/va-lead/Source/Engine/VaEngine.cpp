@@ -27,6 +27,10 @@ VaEngine::VaEngine()
     std::copy(d.begin(), d.end(), p);
     rng.seed(0xC0FFEEu);
     for (int i = 0; i < kMaxVoices; ++i) voices[i].rng.seed(0x1234567u + 7919u * (unsigned) i);
+    // worst case: 128 held notes x 4 octaves, up/down roughly doubles it
+    noteStack.reserve(128); held.reserve(128);
+    arpBase.reserve(128); arpUp.reserve(512); seq.reserve(1024); arpToPlay.reserve(512);
+    arpPrevNotes.reserve(16); arpNewNotes.reserve(512);
 }
 
 void VaEngine::prepare(double sampleRate, int maxBlock)
@@ -72,6 +76,14 @@ void VaEngine::setTransport(double b, double ppq, bool playing)
 {
     bpm = b > 1.0 ? b : 120.0;
     hostPpq = ppq;
+    // host transport stopped: drop notes latched by Arp Hold once no key is physically down,
+    // so a held arp doesn't keep running after the user presses Stop
+    if (prevHostPlaying && !playing && p[kArpBase + A_ON] > 0.5f && p[kArpBase + A_HOLD] > 0.5f && arpLastHeldCount == 0)
+    {
+        held.clear(); arpHeldRelease = false;
+        arpStopNote();
+    }
+    prevHostPlaying = playing;
     hostPlaying = playing;
     fx.setTempo(bpm);
 }
@@ -144,12 +156,16 @@ void VaEngine::startVoice(Voice& v, int note, float vel, bool legato)
     {
         if (!wasActive) v.cur = (float) note;
         v.rnd = v.rng.bi();
+        // Only reset oscillator phase when the voice is silent: jumping the phase of a voice that is still
+        // sounding (voice steal, mono retrigger) puts a step in the waveform and clicks.
+        const bool silent = !wasActive || v.env[0].level < 1.0e-3f;
         for (int o = 0; o < kNumOsc; ++o)
         {
             const int mode = (int) std::lround(p[oscP(o, O_RETRIG)]);
             for (int u = 0; u < kMaxUni; ++u)
             {
                 v.uniOff[o][u] = v.rng.bi();
+                if (!silent) continue;
                 if (mode == R_RETRIG) v.ph[o][u] = p[oscP(o, O_PHASE)] / 360.f;
                 else if (mode == R_RANDOM) v.ph[o][u] = v.rng.uni();
             }
@@ -255,9 +271,11 @@ void VaEngine::arpBuildSequence()
     if (held.empty()) return;
     const int mode = (int) std::lround(p[kArpBase + A_MODE]);
     const int octs = std::max(1, (int) std::lround(p[kArpBase + A_OCT]));
-    std::vector<HeldNote> base = held;
+    auto& base = arpBase;
+    base = held;
     if (mode != AM_ASPLAYED) std::sort(base.begin(), base.end(), [](const HeldNote& a, const HeldNote& b) { return a.note < b.note; });
-    std::vector<HeldNote> up;
+    auto& up = arpUp;
+    up.clear();
     for (int o = 0; o < octs; ++o) for (auto& h : base) { if (h.note + 12 * o <= 127) up.push_back({ h.note + 12 * o, h.vel }); }
     switch (mode)
     {
@@ -265,7 +283,7 @@ void VaEngine::arpBuildSequence()
         case AM_DOWN: seq.assign(up.rbegin(), up.rend()); break;
         case AM_UPDOWN: case AM_DOWNUP:
         {
-            std::vector<HeldNote> a = up;
+            auto& a = up;
             if (mode == AM_DOWNUP) std::reverse(a.begin(), a.end());
             seq = a;
             for (int i = (int) a.size() - 2; i >= 1; --i) seq.push_back(a[(size_t) i]);
@@ -314,7 +332,8 @@ void VaEngine::arpTick(int n)
         const int ps = (int) (((k % steps) + steps) % steps);
         arpStepShown = ps;
         const bool tie = arpNumPlaying > 0 && p[laneP(LN_GATE, ps)] > 1.f; (void) tie;
-        std::vector<int> prevNotes(arpPlaying, arpPlaying + arpNumPlaying);
+        auto& prevNotes = arpPrevNotes;
+        prevNotes.assign(arpPlaying, arpPlaying + arpNumPlaying);
         const bool prevTied = !prevNotes.empty() && arpOffBeat > t;
         if (!prevTied) arpStopNote();
         arpBuildSequence();
@@ -323,7 +342,8 @@ void VaEngine::arpTick(int n)
         const int tr = (int) std::lround(p[laneP(LN_TRANS, ps)]);
         const float laneVel = p[laneP(LN_VEL, ps)];
         const float hum = p[kArpBase + A_HUMAN];
-        std::vector<HeldNote> toPlay;
+        auto& toPlay = arpToPlay;
+        toPlay.clear();
         if (mode == AM_CHORD)
         {
             const int octs = std::max(1, (int) std::lround(p[kArpBase + A_OCT]));
@@ -339,7 +359,8 @@ void VaEngine::arpTick(int n)
             toPlay.push_back(seq[idx]);
             ++arpSeqPos;
         }
-        std::vector<int> newNotes;
+        auto& newNotes = arpNewNotes;
+        newNotes.clear();
         for (auto& h : toPlay)
         {
             const int nn = std::min(127, std::max(0, h.note + tr));

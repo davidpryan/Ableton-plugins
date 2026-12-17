@@ -63,6 +63,7 @@ void VaLeadProcessor::gatherParams()
 void VaLeadProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     engine.prepare(sampleRate, samplesPerBlock);
+    monoScratch.assign((size_t) std::max(samplesPerBlock, 512), 0.f);
     for (int i = 0; i < kNumParams; ++i) scratch[(size_t) i] = getValue(i);
     engine.setParams(scratch.data());
 }
@@ -92,17 +93,27 @@ void VaLeadProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiB
     engine.setTransport(bpm, ppq, playing);
 
     keyboardState.processNextMidiBuffer(midi, 0, n, true);
+    if (pendingAllNotesOff.exchange(false)) engine.allNotesOff();
 
     float* L = buffer.getWritePointer(0);
-    float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : buffer.getWritePointer(0);
-    std::vector<float>* dummy = nullptr; (void) dummy;
-    static thread_local std::vector<float> tmpR;
-    if (buffer.getNumChannels() < 2) { tmpR.assign((size_t) n, 0.f); R = tmpR.data(); }
+    const bool mono = buffer.getNumChannels() < 2;
 
     int pos = 0;
     auto renderTo = [&](int end)
     {
-        if (end > pos) { engine.render(L + pos, R + pos, end - pos); pos = end; }
+        if (!mono)
+        {
+            if (end > pos) { engine.render(L + pos, buffer.getWritePointer(1) + pos, end - pos); pos = end; }
+            return;
+        }
+        // mono output (layout is stereo-only, but never allocate here): render via the preallocated scratch
+        while (end > pos && !monoScratch.empty())
+        {
+            const int len = std::min(end - pos, (int) monoScratch.size());
+            engine.render(L + pos, monoScratch.data(), len);
+            for (int i = 0; i < len; ++i) L[pos + i] = 0.5f * (L[pos + i] + monoScratch[(size_t) i]);
+            pos += len;
+        }
     };
     for (const auto meta : midi)
     {
@@ -136,7 +147,8 @@ void VaLeadProcessor::applyValues(const std::vector<float>& values)
 {
     for (int i = 0; i < kNumParams; ++i)
         if (paramFor(i) != nullptr) setParamValue(i, values[(size_t) i]);
-    engine.allNotesOff();
+    // the engine belongs to the audio thread: ask processBlock to release the notes
+    pendingAllNotesOff.store(true);
 }
 
 void VaLeadProcessor::applyFactoryPreset(int index)

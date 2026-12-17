@@ -32,6 +32,24 @@ void FsLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, 
     g.setFont (13.f); g.drawText (b.getButtonText(), r, juce::Justification::centred);
 }
 
+juce::String FormantSpaceEditor::valueText (const juce::String& id) const
+{
+    // getCurrentValueAsText() leaves out the unit label (st, s, Hz, ms, dB): append it.
+    auto* p = proc.apvts.getParameter (id);
+    auto t = p->getCurrentValueAsText();
+    return p->getLabel().isNotEmpty() ? t + " " + p->getLabel() : t;
+}
+
+void FormantSpaceEditor::timerCallback()
+{
+    repaint (meterArea);
+    if (proc.currentPresetName != shownPresetName && ! presetBox.isPopupActive())
+    {   // keep the preset box in sync when the host restores state or changes program
+        shownPresetName = proc.currentPresetName;
+        presetBox.setText (shownPresetName, juce::dontSendNotification);
+    }
+}
+
 void FormantSpaceEditor::addKnob (Knob& k, const juce::String& id, const juce::String& title, const juce::String& tip, int)
 {
     k.s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -39,13 +57,13 @@ void FormantSpaceEditor::addKnob (Knob& k, const juce::String& id, const juce::S
     k.s.setRotaryParameters (juce::degreesToRadians (225.f), juce::degreesToRadians (495.f), true);
     k.s.setTooltip (tip); k.s.setPopupDisplayEnabled (false, false, this);
     k.s.setDoubleClickReturnValue (true, proc.apvts.getParameter (id)->convertFrom0to1 (proc.apvts.getParameter (id)->getDefaultValue()));
-    k.s.onValueChange = [&k, this, id] { k.value.setText (proc.apvts.getParameter (id)->getCurrentValueAsText(), juce::dontSendNotification); };
+    k.s.onValueChange = [&k, this, id] { k.value.setText (valueText (id), juce::dontSendNotification); };
     k.name.setText (title, juce::dontSendNotification); k.name.setJustificationType (juce::Justification::centred);
     k.name.setColour (juce::Label::textColourId, juce::Colours::white.withAlpha (0.8f));
     k.value.setJustificationType (juce::Justification::centred); k.value.setColour (juce::Label::textColourId, accent);
     addAndMakeVisible (k.s); addAndMakeVisible (k.name); addAndMakeVisible (k.value);
     k.att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, id, k.s);
-    k.value.setText (proc.apvts.getParameter (id)->getCurrentValueAsText(), juce::dontSendNotification);
+    k.value.setText (valueText (id), juce::dontSendNotification);
     k.s.addMouseListener (this, false);
 }
 
@@ -78,9 +96,10 @@ FormantSpaceEditor::FormantSpaceEditor (FormantSpaceProcessor& p) : AudioProcess
     {
         auto* w = new juce::AlertWindow ("Save preset", "Preset name:", juce::MessageBoxIconType::NoIcon);
         w->addTextEditor ("n", proc.currentPresetName); w->addButton ("Save", 1); w->addButton ("Cancel", 0);
-        w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w] (int r)
+        juce::Component::SafePointer<FormantSpaceEditor> safe (this);
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int r)
         {
-            if (r == 1 && proc.saveUserPreset (w->getTextEditorContents ("n"))) refreshPresetMenu();
+            if (r == 1 && safe != nullptr && safe->proc.saveUserPreset (w->getTextEditorContents ("n"))) safe->refreshPresetMenu();
             delete w;
         }));
     };
@@ -126,7 +145,7 @@ void FormantSpaceEditor::paint (juce::Graphics& g)
     g.setGradientFill (juce::ColourGradient (bg2, 0, 0, bg1, 0, (float) getHeight(), false)); g.fillAll();
     float s = getWidth() / 720.f;
     g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (22.f * s, juce::Font::bold));
-    g.drawText ("FORMANT SPACE", 20 * (int) s, 10 * (int) s, 260 * (int) s, 30 * (int) s, juce::Justification::left);
+    g.drawText ("FORMANT SPACE", juce::Rectangle<float> (20.f * s, 10.f * s, 260.f * s, 30.f * s), juce::Justification::left);
     // meters
     float o = proc.outLevel.load(), r = proc.reverbLevel.load();
     auto bar = [&] (juce::Rectangle<float> rc, float v, juce::Colour c)
@@ -162,4 +181,5 @@ void FormantSpaceEditor::resized()
     for (auto* k : ks) place (*k, area.removeFromLeft (cw));
     link.setBounds (area.reduced (4, (int) (area.getHeight() * 0.3f)));
     help.setBounds (getLocalBounds().removeFromBottom ((int) (26 * s)));
+    meterArea = juce::Rectangle<float> (getWidth() - 36.f * s, 58.f * s, 28.f * s, 284.f * s).getSmallestIntegerContainer();
 }

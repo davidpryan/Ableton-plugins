@@ -612,8 +612,8 @@ private:
 VocalSuiteEditor::VocalSuiteEditor (VocalSuiteProcessor& p)
     : juce::AudioProcessorEditor (&p), proc (p)
 {
-    static SuiteLookAndFeel lnf;
-    setLookAndFeel (&lnf);
+    lnf = std::make_unique<SuiteLookAndFeel>();
+    setLookAndFeel (lnf.get());
     content = std::make_unique<Content> (p);
     addAndMakeVisible (*content);
     setResizable (true, true);

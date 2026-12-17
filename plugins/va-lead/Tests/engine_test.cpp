@@ -203,6 +203,34 @@ static void testVoiceModes()
     }
 }
 
+static void testRetriggerNoClick()
+{
+    // mono retrigger of a sounding voice must not jump the oscillator phase (a step = click)
+    Rig r; std::vector<float> L, R;
+    r.set("mode", VM_MONO); r.set("a1_wave", W_SINE); r.set("a1_retrig", R_RETRIG); r.set("a1_phase", 90.f);
+    r.e.noteOn(60, 1.f); r.run(0.25f, L, R);
+    float steady = 0.f; for (size_t i = L.size() - 4000; i < L.size(); ++i) steady = std::max(steady, std::fabs(L[i] - L[i - 1]));
+    r.e.noteOn(60, 1.f);
+    std::vector<float> l2((size_t) 256), r2((size_t) 256);
+    r.e.render(l2.data(), r2.data(), 256);
+    float jump = std::fabs(l2[0] - L.back());
+    for (size_t i = 1; i < 256; ++i) jump = std::max(jump, std::fabs(l2[i] - l2[i - 1]));
+    CHECK(jump < steady * 2.f + 1e-4f, "mono retrigger does not click");
+}
+
+static void testArpHoldStopsWithTransport()
+{
+    Rig r; std::vector<float> L, R;
+    r.set("arp_on", 1.f); r.set("arp_hold", 1.f); r.set("amp_r", 5.f);
+    r.e.setTransport(120.0, 0.0, true);
+    r.e.noteOn(60, 1.f); r.e.noteOff(60);
+    r.run(0.5f, L, R);
+    CHECK(rms(L, 0, L.size()) > 0.001f, "held arp plays while transport runs");
+    r.e.setTransport(120.0, 1.0, false);
+    r.run(0.5f, L, R);
+    CHECK(r.e.activeVoices() == 0 && rms(L, 12000, L.size()) < 1e-4f, "held arp stops with the transport");
+}
+
 static void testArp()
 {
     Rig r; std::vector<float> L, R;
@@ -342,7 +370,7 @@ static void testSampleRates()
 
 int main()
 {
-    testParams(); testBasicNote(); testWaves(); testUnison(); testFilters(); testCrossMod(); testModMatrix(); testVoiceModes(); testArp(); testFx(); testPresets(); testSampleRates(); testFuzz();
+    testParams(); testBasicNote(); testWaves(); testUnison(); testFilters(); testCrossMod(); testModMatrix(); testVoiceModes(); testRetriggerNoClick(); testArpHoldStopsWithTransport(); testArp(); testFx(); testPresets(); testSampleRates(); testFuzz();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

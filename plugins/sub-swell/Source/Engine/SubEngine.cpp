@@ -93,6 +93,8 @@ void buildDuckTable(const float* in, float* table) {
 //==============================================================================
 void SubEngine::prepare(double sampleRate) {
     sr = sampleRate > 1000.0 ? sampleRate : 44100.0;
+    // note lists are de-duplicated, so 128 entries is the worst case: never allocate in noteOn/noteOff
+    held.reserve(128); heldVel.reserve(128); deferred.reserve(128); pendingScratch.reserve(128);
     if (!tableSet) {
         float pts[kCurvePoints];
         shapePoints(Pump, pts);
@@ -169,9 +171,9 @@ void SubEngine::sustainPedal(bool down) {
     if (pedal == down) return;
     pedal = down;
     if (!down) {
-        auto pending = deferred;
+        pendingScratch.assign(deferred.begin(), deferred.end());
         deferred.clear();
-        for (int n : pending) noteOff(n);
+        for (int n : pendingScratch) noteOff(n);
     }
 }
 

@@ -40,9 +40,20 @@ struct EngineSettings
     int source[kTracks] = { 0, 0, 0, 0, 0 }; // 0 stereo, 1 left, 2 right, 3 mono sum, 4 resample (other tracks)
 };
 
+// One track's loop audio, for saving with the host session / restoring.
+struct LoopData
+{
+    std::vector<float> l, r;
+    double loopBeats = 0.0;
+    double sampleRate = 0.0;
+    bool playing = false;       // was audible when saved (resumes when the host transport starts)
+};
+
 class LooperEngine
 {
 public:
+    bool isPreparedAt (double sampleRate) const { return maxN > 0 && sampleRate == sr; }
+
     void prepare (double sampleRate, double maxLoopSeconds)
     {
         sr = sampleRate;
@@ -63,6 +74,7 @@ public:
     {
         if (t < 0 || t >= kTracks) return;
         auto& tr = tracks[(size_t) t];
+        tr.resumeOnHostStart = false;
         switch (c)
         {
             case Cmd::RecDub:   pressRecDub (t); break;
@@ -72,12 +84,65 @@ public:
         }
         (void) tr;
     }
-    void stopAll()  { for (int t = 0; t < kTracks; ++t) pressStop (t); }
+    // ---- session state ----
+    // Message thread, while audio runs: copies a finished loop (racy reads of the audio buffer are
+    // tolerated: the buffers are never reallocated while processing, at worst a block being
+    // overdubbed is half old / half new). Returns false for empty or still-recording tracks.
+    bool snapshotLoop (int t, LoopData& out) const
+    {
+        if (t < 0 || t >= kTracks) return false;
+        const auto st = (TState) uiState[t].load();
+        if (st != TState::Playing && st != TState::Overdubbing && st != TState::Stopped) return false;
+        const int n = uiN[t].load();
+        if (n <= 0 || n > maxN) return false;
+        const auto& tr = tracks[(size_t) t];
+        const float* l = tr.buf[0].data(); const float* r = tr.buf[1].data();
+        if (l == nullptr || r == nullptr) return false;
+        out.l.assign (l, l + n); out.r.assign (r, r + n);
+        out.loopBeats = uiLoopBeats[t].load();
+        out.sampleRate = sr;
+        out.playing = st != TState::Stopped || tr.resumeOnHostStart;
+        return true;
+    }
+
+    // Only while the audio thread is NOT running (after prepare, or with processing suspended).
+    // Loads a loop as Stopped; it starts with the host transport if it was playing when saved.
+    bool importLoop (int t, const LoopData& d, bool resumeNow = false)
+    {
+        if (t < 0 || t >= kTracks || maxN <= 0 || d.l.size() < 64 || d.r.size() != d.l.size() || d.loopBeats <= 0.0) return false;
+        auto& tr = tracks[(size_t) t];
+        const int srcN = (int) d.l.size();
+        const double ratio = d.sampleRate > 0.0 ? sr / d.sampleRate : 1.0;
+        const int n = std::max (64, std::min (maxN, (int) std::lround ((double) srcN * ratio)));
+        for (int c = 0; c < 2; ++c)
+        {
+            const auto& src = c == 0 ? d.l : d.r;
+            if (n == srcN) std::copy (src.begin(), src.end(), tr.buf[c].begin());
+            else
+                for (int i = 0; i < n; ++i)
+                {
+                    const double x = (double) i * (double) srcN / (double) n;
+                    const int i0 = std::min (srcN - 1, (int) x); const int i1 = std::min (srcN - 1, i0 + 1);
+                    const float f = (float) (x - (double) i0);
+                    tr.buf[c][(size_t) i] = src[(size_t) i0] + f * (src[(size_t) i1] - src[(size_t) i0]);
+                }
+            std::fill (tr.undo[c].begin(), tr.undo[c].begin() + n, 0.f);
+        }
+        tr.reset();
+        tr.N = n; tr.loopBeats = d.loopBeats; tr.anchor = 0.0;
+        tr.state = TState::Stopped; tr.bufEmpty = false; tr.resumeOnHostStart = d.playing;
+        if (resumeNow && d.playing) { tr.state = TState::Playing; tr.resumeOnHostStart = false; }
+        recomputePeaks (tr);
+        publish();
+        return true;
+    }
+
+    void stopAll()  { for (int t = 0; t < kTracks; ++t) { tracks[(size_t) t].resumeOnHostStart = false; pressStop (t); } }
     void clearAll() { for (int t = 0; t < kTracks; ++t) clearTrack (t); }
     void playAll()
     {
         for (int t = 0; t < kTracks; ++t)
-            if (tracks[(size_t) t].state == TState::Stopped) armPending (t, Pending::Play);
+            if (tracks[(size_t) t].state == TState::Stopped) { tracks[(size_t) t].resumeOnHostStart = false; armPending (t, Pending::Play); }
     }
 
     void undo() { doUndoRedo (true); }
@@ -188,6 +253,9 @@ public:
     std::atomic<int> uiState[kTracks];
     std::atomic<int> uiPending[kTracks];
     std::atomic<float> uiPhase[kTracks];
+    std::atomic<int> uiN[kTracks];
+    std::atomic<double> uiLoopBeats[kTracks];
+    std::atomic<bool> uiResume[kTracks];
     std::atomic<float> peaks[kTracks][kPeakBins];
     std::atomic<bool> uiCountIn { false };
     std::atomic<double> uiBeat { 0.0 };
@@ -198,7 +266,7 @@ public:
     {
         for (int t = 0; t < kTracks; ++t)
         {
-            uiState[t] = 0; uiPending[t] = 0; uiPhase[t] = 0.f;
+            uiState[t] = 0; uiPending[t] = 0; uiPhase[t] = 0.f; uiN[t] = 0; uiLoopBeats[t] = 0.0; uiResume[t] = false;
             for (auto& p : peaks[t]) p.store (0.f, std::memory_order_relaxed);
         }
     }
@@ -213,12 +281,12 @@ private:
         int N = 0, recPos = 0, lastW = -1;
         float gain = 0.f, phase = 0.f;
         bool bufEmpty = true, undoEmpty = true, hasUndo = false, hasRedo = false;
-        bool countIn = false, useInputFx = true;
+        bool countIn = false, useInputFx = true, resumeOnHostStart = false;
         float peakLocal[kPeakBins] = {};
         void reset()
         {
             state = TState::Empty; pending = Pending::None; N = 0; recPos = 0; lastW = -1; gain = 0.f;
-            bufEmpty = undoEmpty = true; hasUndo = hasRedo = false; countIn = false;
+            bufEmpty = undoEmpty = true; hasUndo = hasRedo = false; countIn = false; resumeOnHostStart = false;
             std::fill (std::begin (peakLocal), std::end (peakLocal), 0.f);
         }
     };
@@ -414,8 +482,12 @@ private:
         // when the host transport starts, realign the loops to the bar grid so they restart together
         const double bar = std::floor (ppq / bpb) * bpb;
         for (auto& tr : tracks)
+        {
             if (tr.state == TState::Playing || tr.state == TState::Overdubbing || tr.state == TState::Stopped)
                 tr.anchor = bar;
+            if (tr.resumeOnHostStart && tr.state == TState::Stopped && tr.pending == Pending::None) tr.state = TState::Playing;
+            tr.resumeOnHostStart = false;
+        }
     }
 
     void publish()
@@ -425,6 +497,9 @@ private:
             auto& tr = tracks[(size_t) t];
             uiState[t].store ((int) tr.state, std::memory_order_relaxed);
             uiPending[t].store ((int) tr.pending, std::memory_order_relaxed);
+            uiN[t].store (tr.N, std::memory_order_relaxed);
+            uiLoopBeats[t].store (tr.loopBeats, std::memory_order_relaxed);
+            uiResume[t].store (tr.resumeOnHostStart, std::memory_order_relaxed);
             uiPhase[t].store (tr.state == TState::Recording && tr.N > 0 ? (float) tr.recPos / (float) tr.N : tr.phase, std::memory_order_relaxed);
             for (int b = 0; b < kPeakBins; ++b) peaks[t][b].store (tr.peakLocal[b], std::memory_order_relaxed);
         }

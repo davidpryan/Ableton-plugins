@@ -662,7 +662,12 @@ void LimiterMetersEditor::timerCallback()
     for (auto& k : knobs) if (k.first.startsWith ("custom")) k.second->s.setEnabled (custom);
     abBtn.setButtonText (proc.activeSlot() == 0 ? "A" : "B");
     abBtn.setColour (juce::TextButton::buttonColourId, proc.activeSlot() == 0 ? panel2 : amber);
-    if (proc.currentPreset != lastPreset) { lastPreset = proc.currentPreset; presetBox.setText (proc.currentPresetName, juce::dontSendNotification); }
+    // follow factory, user, saved and restored (Live set) preset names
+    if (proc.currentPreset != lastPreset || proc.currentPresetName != lastPresetName)
+    {
+        lastPreset = proc.currentPreset; lastPresetName = proc.currentPresetName;
+        presetBox.setText (proc.currentPresetName, juce::dontSendNotification);
+    }
     if (page == 0) { history.repaint(); }
     else { panels.repaint(); loudHist.repaint(); gonio.repaint(); spectrum.repaint(); }
     strip.repaint();

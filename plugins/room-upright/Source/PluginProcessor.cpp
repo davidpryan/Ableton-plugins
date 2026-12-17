@@ -181,7 +181,7 @@ bool RoomUprightProcessor::saveUserPreset(const juce::File& file)
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     if (xml == nullptr) return false;
     xml->setAttribute("presetName", file.getFileNameWithoutExtension());
-    const auto folder = loader.getFolder();
+    const auto folder = loader.getFolderToSave();
     if (folder != juce::File()) xml->setAttribute("sampleFolder", folder.getFullPathName());
     file.getParentDirectory().createDirectory();
     if (!xml->writeTo(file)) return false;
@@ -216,7 +216,7 @@ void RoomUprightProcessor::getStateInformation(juce::MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     state.setProperty("presetName", presetName, nullptr);
-    const auto folder = loader.getFolder();
+    const auto folder = loader.getFolderToSave();
     state.setProperty("sampleFolder", folder == juce::File() ? juce::String() : folder.getFullPathName(), nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary(*xml, dest);
 }

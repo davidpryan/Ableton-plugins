@@ -118,8 +118,9 @@ public:
 
 private:
     double fs = 48000;
-    EqParams cur;
-    bool first = true;
+    EqParams cur;                       // smoothed (gliding) band settings
+    bool first = true, hpOn = false, lpOn = false, bandOn[kEqBands] {};
+    float lastHp = -1, lastLp = -1;
     Biquad bands[2][kEqBands], hp[2][2], lp[2][2];
 };
 
@@ -148,6 +149,7 @@ private:
     Envelope env[kMbBands];
     float grBlock[kMbBands] {};
     float lastAtt = -1, lastRel = -1;
+    float sMakeup[kMbBands] {}, sWidth[kMbBands] {}, sMix = 1; bool smPrimed = false;   // smoothed band gain / width / mix
     float mixG = 0;
 };
 } // namespace mma

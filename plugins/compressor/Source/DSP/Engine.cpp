@@ -73,6 +73,7 @@ void Engine::reset()
     tsFast = tsSlow = tsG = 0; grMem = 0;
     thrS = P[cpThresh]; ratioS = P[cpRatio]; mkS = 0;
     inGPrev = outGPrev = 1; bypassPrev = P[bypass]; mixPrev = P[mix] * 0.01f;
+    smPrimed = false;
     meters_ = Meters();
 }
 
@@ -110,6 +111,11 @@ void Engine::derive()
 void Engine::processChunk (Chunk c)
 {
     derive();
+    if (! smPrimed)
+    {
+        compMixS = P[cpMix] * 0.01f; trOutPrev = dbToLin (P[trOut]); ckMixPrev = P[ckMix] * 0.01f;
+        ckInvPrev = cDrive / cCeil; ckCeilPrev = cCeil; smPrimed = true;
+    }
     const int n = c.n;
     const bool ms = P[msMode] > 0.5f;
     const bool hasSc = c.scl != nullptr;
@@ -209,10 +215,11 @@ void Engine::runTransient (float* x[2], int n, const float* sc[2])
             g = sus * std::min (-d, 20.f) * 0.9f * fade;
         }
         tsG = g + gC * (tsG - g);
-        const float lin = dbToLin (tsG) * outLin;
+        const float lin = dbToLin (tsG) * (trOutPrev + (outLin - trOutPrev) * ((float) (i + 1) / (float) n));
         x[0][i] *= lin; x[1][i] *= lin;
         if (std::fabs (tsG) > std::fabs (gMax)) gMax = tsG;
     }
+    trOutPrev = outLin;
     if (std::fabs (gMax) > std::fabs (meters_.tsGain)) meters_.tsGain = gMax;
 }
 
@@ -284,6 +291,7 @@ void Engine::runComp (float* x[2], int n, const float* sc[2])
         thrS   = thr   + smC * (thrS   - thr);
         ratioS = ratio + smC * (ratioS - ratio);
         mkS    = mkTarget + smC * (mkS - mkTarget);
+        compMixS = mix + smC * (compMixS - mix);
 
         float in[2] = { x[0][i], x[1][i] }, s[2];
         for (int ch = 0; ch < 2; ++ch)
@@ -343,7 +351,7 @@ void Engine::runComp (float* x[2], int n, const float* sc[2])
                 const float nz = ((float) (rng >> 8) / 8388608.f - 1.f) * 0.0006f;
                 o += nz;
             }
-            x[ch][i] = delayed + (o - delayed) * mix;
+            x[ch][i] = delayed + (o - delayed) * compMixS;
         }
     }
     meters_.compGr = std::max (meters_.compGr, grMaxBlock);
@@ -464,21 +472,30 @@ void Engine::runClipper (float* x[2], int n)
     for (int ch = 0; ch < 2; ++ch)
     {
         for (int i = 0; i < n; ++i) { ckDry[ch].push (x[ch][i]); ckScratch[ch][i] = ckDry[ch].read (lat); }
+        // drive / ceiling ramp across the chunk (at whatever rate the curve runs) so automation does not zipper
         auto fn = [this, invC] (float* p, int len)
         {
+            const float inv0 = ckInvPrev, ceil0 = ckCeilPrev, step = 1.f / (float) std::max (1, len);
             for (int i = 0; i < len; ++i)
             {
-                const float v = p[i] * invC;
+                const float f = (float) (i + 1) * step;
+                const float v = p[i] * (inv0 + (invC - inv0) * f);
                 const float y = clipCurve (cShape, cKnee, v);
                 ckMaxIn = std::max (ckMaxIn, std::fabs (v)); ckMaxOut = std::max (ckMaxOut, std::fabs (y));
-                p[i] = y * cCeil;
+                p[i] = y * (ceil0 + (cCeil - ceil0) * f);
             }
         };
         if (osIdx == 0) fn (x[ch], n);
         else os.process (ch, x[ch], n, osIdx, fn);
         if (asym) for (int i = 0; i < n; ++i) x[ch][i] = ckDc[ch].process (x[ch][i]);
-        if (mix < 0.999f) for (int i = 0; i < n; ++i) x[ch][i] = ckScratch[ch][i] + (x[ch][i] - ckScratch[ch][i]) * mix;
+        if (mix < 0.999f || ckMixPrev < 0.999f)
+            for (int i = 0; i < n; ++i)
+            {
+                const float m = ckMixPrev + (mix - ckMixPrev) * ((float) (i + 1) / (float) n);
+                x[ch][i] = ckScratch[ch][i] + (x[ch][i] - ckScratch[ch][i]) * m;
+            }
     }
+    ckMixPrev = mix; ckInvPrev = invC; ckCeilPrev = cCeil;
     if (ckMaxIn > 1e-6f && ckMaxOut > 1e-6f) meters_.clipRed = std::max (meters_.clipRed, std::max (0.f, linToDb (ckMaxIn) - linToDb (ckMaxOut)));
 }
 } // namespace cmp

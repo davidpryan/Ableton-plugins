@@ -80,13 +80,15 @@ namespace
 
     bool finiteBlock (const juce::AudioBuffer<float>& b, int n) noexcept
     {
-        float acc = 0.0f;
+        // Bit test, not "x * 0 == 0": the plug-in builds with -ffast-math / /fp:fast, which folds x * 0
+        // to 0 and would make this check always pass, letting a NaN into an effect's feedback state.
+        bool ok = true;
         for (int c = 0; c < 2; ++c)
         {
             const float* p = b.getReadPointer (c);
-            for (int i = 0; i < n; ++i) acc += p[i] * 0.0f;   // NaN / inf propagate, finite stays 0
+            for (int i = 0; i < n; ++i) ok &= isFiniteSafe (p[i]);
         }
-        return acc == 0.0f;
+        return ok;
     }
 
     void scrub (juce::AudioBuffer<float>& b, int n) noexcept
@@ -122,6 +124,7 @@ FxRack::~FxRack() = default;
 
 void FxRack::prepare (double sampleRate, int maxBlockSize)
 {
+    fadeStep = (float) (1.0 / (0.008 * sampleRate));   // 8 ms on/off crossfade
     for (auto& e : effects) e->prepare (sampleRate, maxBlockSize);
     reset();
 }
@@ -130,6 +133,7 @@ void FxRack::reset()
 {
     for (auto& e : effects) e->reset();
     wasEnabled.fill (false);
+    fadeGain.fill (0.0f);
     compressorGainReductionDb.store (0.0f);
 }
 
@@ -148,21 +152,50 @@ void FxRack::process (juce::AudioBuffer<float>& buffer, int numSamples, const fl
         const bool on = values[idx (fxEnableParam (type))] >= 0.5f;
         Effect* e = effects[(size_t) t].get();
 
-        if (! on)
+        auto& fade = fadeGain[(size_t) t];
+        if (t == distIdx)
         {
-            wasEnabled[(size_t) t] = false;
-            // Distortion carries the rack's constant latency: keep delaying while bypassed.
-            if (t == distIdx) asDist (e)->processBypassed (buffer, 0, numSamples);
-            if (type == FxType::Compressor) compressorGainReductionDb.store (0.0f);
-            continue;
+            // Distortion carries the rack's constant latency (its dry path is delayed too), so it switches hard.
+            if (! on) { wasEnabled[(size_t) t] = false; asDist (e)->processBypassed (buffer, 0, numSamples); continue; }
+            if (! wasEnabled[(size_t) t]) { asDist (e)->resetKeepDelay(); wasEnabled[(size_t) t] = true; }
+            fade = 1.0f;
         }
-        if (! wasEnabled[(size_t) t])
+        else
         {
-            if (t == distIdx) asDist (e)->resetKeepDelay(); else e->reset();
-            wasEnabled[(size_t) t] = true;
+            if (! on && (! wasEnabled[(size_t) t] || fade <= 0.0f || numSamples > kMaxFadeBlock))
+            {
+                wasEnabled[(size_t) t] = false; fade = 0.0f;
+                if (type == FxType::Compressor) compressorGainReductionDb.store (0.0f);
+                continue;
+            }
+            if (on && ! wasEnabled[(size_t) t]) { e->reset(); wasEnabled[(size_t) t] = true; fade = 0.0f; }
+            if (numSamples > kMaxFadeBlock) fade = 1.0f;
+        }
+
+        // switching on/off fades the effect in/out over a few ms instead of clicking (tails fade out too)
+        const bool fading = on ? fade < 1.0f : true;
+        float dryL[kMaxFadeBlock], dryR[kMaxFadeBlock];
+        if (fading)
+        {
+            std::copy (buffer.getReadPointer (0), buffer.getReadPointer (0) + numSamples, dryL);
+            std::copy (buffer.getReadPointer (1), buffer.getReadPointer (1) + numSamples, dryR);
         }
 
         e->process (buffer, 0, numSamples, values, ctx);
+
+        if (fading)
+        {
+            float* l = buffer.getWritePointer (0);
+            float* r = buffer.getWritePointer (1);
+            const float step = on ? fadeStep : -fadeStep;
+            for (int i = 0; i < numSamples; ++i)
+            {
+                fade = juce::jlimit (0.0f, 1.0f, fade + step);
+                l[i] = dryL[i] + (l[i] - dryL[i]) * fade;
+                r[i] = dryR[i] + (r[i] - dryR[i]) * fade;
+            }
+            if (! on && fade <= 0.0f) wasEnabled[(size_t) t] = false;
+        }
 
         if (! finiteBlock (buffer, numSamples))
         {

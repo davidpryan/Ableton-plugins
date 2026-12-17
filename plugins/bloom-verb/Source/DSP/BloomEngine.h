@@ -2,6 +2,7 @@
 #include "Primitives.h"
 #include "Fdn.h"
 #include "Convolver.h"
+#include "ClassicModes.h"
 #include <memory>
 
 namespace bloom
@@ -20,7 +21,9 @@ struct ConvPack
     }
 };
 
-enum Mode { Shimmer = 0, Vintage, Natural, Space, Convolution, Reverse, NumModes };
+// Order is part of the saved state (the Mode choice parameter stores the index): only ever append.
+enum Mode { Shimmer = 0, Vintage, Natural, Space, Convolution, Reverse,
+            Plate, Room, Chamber, Spring, Gated, Digital80s, HugeSpace, AutoSwell, NumModes };
 
 struct EngineParams
 {
@@ -36,6 +39,12 @@ struct EngineParams
     float swellMs = 1000.0f, swellShape = 0.5f;
     bool  swellSync = false; double swellQuarters = 4.0;   // length of a swell in quarter notes when synced
     double bpm = 120.0, ppq = -1.0; bool playing = false;  // host transport (ppq < 0 = unknown)
+    // wave 2 classic modes
+    float character = 0.5f;                                 // Plate brightness, Room walls, Chamber material, Huge Space spread
+    int   springs = 2; float springTension = 0.5f, springDrip = 0.5f;
+    int   gateShape = 0; float gateTimeMs = 350.0f, gateThreshDb = -30.0f;
+    int   digiType = 0;
+    float autoRiseMs = 600.0f, autoSensDb = -40.0f, autoDry = 1.0f;
 };
 
 class BloomEngine
@@ -89,6 +98,7 @@ private:
         Fdn fdn; Allpass diff[2][2];
     } rev;
     float convGain = 0, convTarget = 1;
+    ClassicModes classic;
 
     // ----- helpers -----
     void configureMode (int m, const EngineParams& p, int n);
@@ -100,7 +110,7 @@ private:
     double sr = 48000; int maxBlock = 512;
     DelayLine pd[2];
     EnvFollower inEnv, duckEnv, scEnv;
-    Smoother sMix, sOut, sWidth, sDuck, sPre, sFreezeIn, sKill, sSwell, sXfade;
+    Smoother sMix, sOut, sWidth, sDuck, sPre, sFreezeIn, sKill, sKillOut, sSwell, sXfade;
     OnePole lc[2][2], hc[2][2];
     float inPeak = 0, outPeak = 0;
     int curMode = 0, prevMode = -1; float xfade = 1.0f;

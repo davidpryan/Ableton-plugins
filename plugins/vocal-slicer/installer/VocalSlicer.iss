@@ -3,7 +3,9 @@
 #define MyAppName "Vocal Slicer"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "Vocal Slicer"
-#define VstSource "..\build\VocalSlicer_artefacts\Release\VST3\Vocal Slicer.vst3"
+#ifndef VstSource
+  #define VstSource "..\build\VocalSlicer_artefacts\Release\VST3\Vocal Slicer.vst3"
+#endif
 
 [Setup]
 AppId={{B2D7A1F4-6C3E-4E58-A9B1-0F7C5D2E8A93}
