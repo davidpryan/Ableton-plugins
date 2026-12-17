@@ -1,0 +1,1835 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live session tools</title>
+<meta name="claude:search" content="A browser tool for Ableton Live projects. Drop Live Sets or whole project folders to see every track, device, plug-in and sample, find missing or uncollected files, and save a tidied copy with tracks coloured and named by role. Also measures the loudness of exported mixdowns and stems against streaming targets, and builds new template sets from recipes. Dark studio look with coloured track lanes, like a DAW arrangement view.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#16181b);--panel:light-dark(#ffffff,#202327);--well:light-dark(#d9dbde,#2a2e33);--ink:light-dark(#121417,#eceef0);--dim:light-dark(#555b63,#9aa1a9);--line:light-dark(#c7cacf,#353a40);--accent:light-dark(#d4430c,#ff8a3d);--ok:light-dark(#1c7a3a,#5fd38a);--warn:light-dark(#9a6200,#ffc14d);--err:light-dark(#c0201a,#ff6b5e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(28px,4vw,40px);font-weight:700}
+h2{font-size:22px;font-weight:600;margin-bottom:12px}
+h3{font-size:17px;font-weight:600;margin-bottom:8px}
+a{color:var(--accent)}
+header,main{padding-inline:max(16px,4vw);max-width:1300px;margin-inline:auto}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;padding-top:28px;padding-bottom:16px}
+header p{margin:6px 0 0;color:var(--dim);max-width:60ch}
+nav{display:flex;gap:4px;background:var(--well);padding:4px;border-radius:10px}
+nav a{padding:10px 16px;border-radius:7px;text-decoration:none;color:var(--ink);font-weight:600;min-height:44px;display:flex;align-items:center}
+nav a[aria-current]{background:var(--accent);color:#fff}
+section[hidden]{display:none}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:18px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px;background:var(--panel)}
+.drop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel))}
+.drop p{margin:0;color:var(--dim)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button,.btn,select,input{font:inherit;font-size:16px}
+button,.btn{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--well);color:var(--ink);cursor:pointer;font-weight:600}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,nav a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input[type=text],input[type=number],select{min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+label.chk{display:flex;gap:10px;align-items:center;min-height:36px;cursor:pointer}
+label.chk input{width:20px;height:20px;accent-color:var(--accent)}
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.facts{display:flex;flex-wrap:wrap;gap:8px 28px;margin:4px 0 16px}
+.facts div{display:flex;flex-direction:column}
+.facts b{font:600 26px/1.1 "Inter Tight",sans-serif}
+.facts span{color:var(--dim);font-size:14px}
+.lanes{display:flex;flex-direction:column;gap:3px}
+.lane{display:grid;grid-template-columns:10px minmax(0,1.3fr) minmax(0,1fr) 70px;gap:10px;align-items:center;background:var(--well);border-radius:6px;padding:7px 10px 7px 0;font-size:14px}
+.lane .sw{height:100%;min-height:30px;border-radius:6px 0 0 6px}
+.lane .nm{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lane .nm small{font-weight:400;color:var(--dim);margin-left:6px}
+.lane .dv{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lane .db{text-align:right;font-variant-numeric:tabular-nums}
+.lane.in{margin-left:18px}
+.lane.ret{opacity:.85}
+.lane.hot .db{color:var(--warn);font-weight:600}
+@media(max-width:600px){.lane{grid-template-columns:8px minmax(0,1fr) 60px}.lane .dv{display:none}}
+.issues{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px}
+.issues li{padding-left:14px;border-left:4px solid var(--dim)}
+.issues li.warn{border-color:var(--warn)}.issues li.error{border-color:var(--err)}.issues li.ok{border-color:var(--ok)}
+.issues details{color:var(--dim);font-size:14px}
+.issues summary{cursor:pointer;min-height:28px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.sel{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+tr[data-i]{cursor:pointer}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:13px;background:var(--well);margin:1px 4px 1px 0}
+.tag.warn{background:color-mix(in srgb,var(--warn) 25%,transparent)}.tag.error{background:color-mix(in srgb,var(--err) 25%,transparent)}.tag.ok{background:color-mix(in srgb,var(--ok) 22%,transparent)}
+.chg{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.chg input{width:20px;height:20px;accent-color:var(--accent)}
+.dot{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin:0 4px;border:1px solid rgba(0,0,0,.25)}
+.note{color:var(--dim);font-size:14px;margin:8px 0 0}
+.status{min-height:24px;color:var(--dim);font-size:14px;margin-top:10px}
+.big{display:flex;flex-wrap:wrap;gap:20px;align-items:center}
+.big b{font:700 clamp(44px,7vw,72px)/1 "Inter Tight",sans-serif}
+.meter{position:relative;height:28px;background:var(--well);border-radius:6px;margin:14px 0 4px;overflow:hidden}
+.meter i{position:absolute;top:0;bottom:0;left:0;background:var(--accent);border-radius:6px}
+.meter u{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--ink)}
+.scale{position:relative;height:20px;color:var(--dim);font-size:13px}.scale span{position:absolute;transform:translateX(-50%)}.scale span:first-child{transform:none}.scale span:last-child{transform:translateX(-100%)}
+.bar{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr) 70px;gap:10px;align-items:center;font-size:14px;padding:3px 0}
+.bar span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar div{height:14px;background:var(--well);border-radius:4px;overflow:hidden}.bar div i{display:block;height:100%;background:var(--accent)}
+.trk{display:grid;grid-template-columns:44px minmax(0,1fr) 92px 150px 44px;gap:6px;align-items:center;margin-bottom:6px}
+.trk input[type=text]{width:100%}
+.trk select{width:100%}
+.trk .sw{height:44px;border-radius:8px}
+@media(max-width:600px){.trk{grid-template-columns:30px minmax(0,1fr) 80px 44px}.trk .role{display:none}}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:12px}
+.row label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--dim)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.chips button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.mk{display:grid;grid-template-columns:minmax(0,1fr) 90px 44px;gap:6px;margin-bottom:6px}
+.sample{font-size:13px;color:var(--dim);margin:0 0 10px}
+footer{padding:20px max(16px,4vw) 40px;color:var(--dim);font-size:14px;max-width:1300px;margin:auto}
+@media(prefers-reduced-motion:no-preference){button,nav a{transition:background .15s}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Live session tools</h1>
+    <p>Check, tidy and start Ableton Live projects. Your files stay on this computer: nothing is uploaded.</p>
+  </div>
+  <nav aria-label="Tools">
+    <a href="#sets" id="tab-sets">Sets</a>
+    <a href="#loudness" id="tab-loudness">Loudness</a>
+    <a href="#templates" id="tab-templates">Templates</a>
+  </nav>
+</header>
+<main>
+  <section id="sets">
+    <div class="drop" id="setDrop">
+      <p>Drop Live Sets (.als), a project folder or a folder of projects. With the folder, missing samples are found too.</p>
+      <div class="btns">
+        <label class="btn" for="setFiles">Choose sets</label><input type="file" id="setFiles" accept=".als" multiple hidden>
+        <label class="btn" for="setFolder">Choose a folder</label><input type="file" id="setFolder" webkitdirectory multiple hidden>
+      </div>
+    </div>
+    <div id="library"></div>
+    <div id="setView"></div>
+  </section>
+
+  <section id="loudness" hidden>
+    <div class="drop" id="audDrop">
+      <p>Drop your exported mixdown and stems (WAV or AIFF, and MP3 or FLAC where your browser can read them), or the folder Live exported them to.</p>
+      <div class="btns">
+        <label class="btn" for="audFiles">Choose audio</label><input type="file" id="audFiles" accept=".wav,.aif,.aiff,.aifc,.mp3,.flac,.m4a,.ogg" multiple hidden>
+        <label class="btn" for="audFolder">Choose a folder</label><input type="file" id="audFolder" webkitdirectory multiple hidden>
+      </div>
+    </div>
+    <div class="row">
+      <label>Target<select id="target"></select></label>
+      <label>Mixdown<select id="mixPick"></select></label>
+    </div>
+    <div id="loudView"></div>
+  </section>
+
+  <section id="templates" hidden>
+    <div class="drop" id="tplDrop">
+      <p id="tplBaseText">Drop the set to start from. Live's own default set works: in Live choose File, New Live Set, then save it. Your own default template works too.</p>
+      <div class="btns"><label class="btn" for="tplFile">Choose a set</label><input type="file" id="tplFile" accept=".als" hidden></div>
+    </div>
+    <div class="grid">
+      <div class="panel">
+        <h2>Recipe</h2>
+        <div class="chips" id="recipes"></div>
+        <div class="row">
+          <label>Tempo<input type="number" id="tplTempo" min="20" max="999" step="1" style="width:100px"></label>
+          <label>Beats<input type="number" id="tplNum" min="1" max="99" style="width:80px"></label>
+          <label>Note value<select id="tplDen"><option>2</option><option>4</option><option>8</option><option>16</option></select></label>
+        </div>
+        <h3>Tracks</h3>
+        <div id="tplTracks"></div>
+        <div class="btns"><button id="addMidi">Add MIDI track</button><button id="addAudio">Add audio track</button></div>
+      </div>
+      <div>
+        <div class="panel">
+          <h3>Return names</h3>
+          <div id="tplReturns"></div>
+          <p class="note" id="tplReturnNote"></p>
+        </div>
+        <div class="panel">
+          <h3>Arrangement markers</h3>
+          <div id="tplMarkers"></div>
+          <button id="addMarker">Add marker</button>
+        </div>
+        <div class="panel">
+          <label class="chk"><input type="checkbox" id="tplKeep"> Keep the devices on the tracks of the starting set</label>
+          <button class="primary" id="tplBuild" style="width:100%;margin-top:10px">Save template set</button>
+          <div class="status" id="tplStatus"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  Reads sets from Live 9 to 12. The organiser and template builder write Live 10, 11 and 12 sets and always save a new file; your original is never changed. Loudness follows ITU-R BS.1770-4 and EBU R128.
+</footer>
+<script>/*
+ * Session Tools: Live Set (.als) reading and editing.
+ *
+ * A Live Set is gzip-compressed XML. This module works on an XML DOM, so the same
+ * code runs in the browser (DOMParser) and in Node (@xmldom/xmldom). It never
+ * touches the original file: every edit is made on a parsed copy that the caller
+ * saves under a new name.
+ *
+ * Reading supports Live 9 to 12. Writing (organiser, template builder) supports
+ * Live 10 to 12, which share the colour palette and the element layout we edit.
+ */
+(function (root) {
+  'use strict';
+
+  // ---------------------------------------------------------------- palette
+  // Live's 70-colour clip and track palette, in the order of the colour picker.
+  const PALETTE = [
+    '#FF94A6', '#FFA529', '#CC9927', '#F7F47C', '#BFFB00', '#1AFF2F', '#25FFA8', '#5CFFE8', '#8BC5FF', '#5480E4',
+    '#92A7FF', '#D86CE4', '#E553A0', '#FFFFFF', '#FF3636', '#F66C03', '#99724B', '#FFF034', '#87FF67', '#3DC300',
+    '#00BFAF', '#19E9FF', '#10A4EE', '#007DC0', '#886CE4', '#B677C6', '#FF39D4', '#D0D0D0', '#E2675A', '#FFA374',
+    '#D3AD71', '#EDFFAE', '#D2E498', '#BAD074', '#9BC48D', '#D4FDE1', '#CDF1F8', '#B9C1E3', '#CDBBE4', '#AE98E5',
+    '#E5DCE1', '#A9A9A9', '#C6928B', '#B78256', '#99836A', '#BFBA69', '#A6BE00', '#7DB04D', '#88C2BA', '#9BB3C4',
+    '#85A5C2', '#8393CC', '#A595B5', '#BF9FBE', '#BC7196', '#7B7B7B', '#AF3333', '#A95131', '#724F41', '#DBC300',
+    '#85961F', '#539F31', '#0A9C8E', '#236384', '#1A2F96', '#2F52A2', '#624BAD', '#A34BAD', '#CC2E6E', '#3C3C3C',
+  ];
+
+  // Live 10 stores a track or scene colour shifted (140..199, then 278..287);
+  // clips store the raw palette index. Live 11 and 12 store the raw index everywhere.
+  function paletteFromV10Track(v) {
+    if (v >= 140 && v <= 199) return v - 140;
+    if (v >= 278 && v <= 287) return v - 218;
+    return null;
+  }
+  function v10TrackFromPalette(i) { return i < 60 ? 140 + i : 218 + i; }
+
+  // ---------------------------------------------------------------- roles
+  // Roles drive the organiser's colours. Each has keywords matched against the track
+  // name, its first clip, its samples and its instruments.
+  const ROLES = [
+    { id: 'drums', label: 'Drums', color: 14, words: ['drum', 'kick', 'kik', 'bd', 'snare', 'snr', 'sd', 'clap', 'hat', 'hihat', 'hh', 'oh', 'ch', 'cymbal', 'crash', 'ride', 'tom', 'break', 'beat', 'loop', '808', '909', 'kit', 'rim', 'hat roller', 'drum synth lab', 'live room drums', 'drumgroupdevice', 'drum rack'] },
+    { id: 'perc', label: 'Percussion', color: 1, words: ['perc', 'shaker', 'tamb', 'conga', 'bongo', 'cowbell', 'clave', 'wood', 'tabla', 'snap', 'fill', 'groove lab'] },
+    { id: 'bass', label: 'Bass', color: 15, words: ['bass', 'sub', '808 bass', 'reese', 'low', 'sub swell', 'low end lab', 'mono lab'] },
+    { id: 'keys', label: 'Keys', color: 3, words: ['key', 'keys', 'piano', 'rhodes', 'wurli', 'epiano', 'ep', 'organ', 'clav', 'upright', 'grand', 'glass keys', 'room upright', 'tonewheel', 'electric', 'tine'] },
+    { id: 'guitar', label: 'Guitar', color: 19, words: ['gtr', 'guitar', 'strat', 'acoustic', 'nylon', 'pluck', 'banjo', 'uke', 'strat atmos', 'physical strings'] },
+    { id: 'synth', label: 'Synths and leads', color: 9, words: ['synth', 'lead', 'arp', 'seq', 'stab', 'saw', 'square', 'chip', 'pluck', 'bell', 'wavetable', 'operator', 'analog', 'drift', 'meld', 'serum', 'vital', 'massive', 'sylenth', 'va lead', 'chip synth', 'dream poly', 'seed synth', 'harmonic synth', 'tessera', 'wavetable flagship'] },
+    { id: 'pad', label: 'Pads and textures', color: 24, words: ['pad', 'atmos', 'ambient', 'drone', 'texture', 'choir', 'swell', 'evolving', 'granular', 'granular mist', 'drift generator', 'field', 'noise', 'tape'] },
+    { id: 'strings', label: 'Strings and orchestral', color: 20, words: ['string', 'violin', 'viola', 'cello', 'brass', 'horn', 'trumpet', 'sax', 'flute', 'orch', 'ensemble', 'harp', 'woodwind'] },
+    { id: 'vocals', label: 'Vocals', color: 26, words: ['vox', 'vocal', 'voc', 'voice', 'lead vox', 'bv', 'bvs', 'backing', 'harmony', 'adlib', 'chop', 'acapella', 'acappella', 'sing', 'rap', 'verse', 'hook', 'vocal suite', 'vocal slicer', 'ghost voice', 'vox machine', 'formant space'] },
+    { id: 'fx', label: 'FX and transitions', color: 21, words: ['fx', 'sfx', 'riser', 'rise', 'uplifter', 'downlifter', 'impact', 'hit', 'sweep', 'whoosh', 'reverse', 'transition', 'boom', 'riser and impact', 'foley'] },
+    { id: 'ref', label: 'Reference and prints', color: 55, words: ['ref', 'reference', 'print', 'bounce', 'resample', 'master', 'mixdown', 'stem'] },
+  ];
+  const ROLE_BY_ID = Object.fromEntries(ROLES.map((r) => [r.id, r]));
+
+  // ---------------------------------------------------------------- DOM helpers
+  function kids(el) {
+    const out = [];
+    if (!el) return out;
+    for (let n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 1) out.push(n);
+    return out;
+  }
+  function child(el, tag) {
+    if (!el) return null;
+    for (let n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 1 && n.nodeName === tag) return n;
+    return null;
+  }
+  function path(el, ...tags) {
+    for (const t of tags) { el = child(el, t); if (!el) return null; }
+    return el;
+  }
+  function val(el) { return el ? el.getAttribute('Value') : null; }
+  function pathVal(el, ...tags) { return val(path(el, ...tags)); }
+  function desc(el, tag) { return el ? Array.from(el.getElementsByTagName(tag)) : []; }
+  function setVal(el, v) { if (el) el.setAttribute('Value', String(v)); }
+  function ancestorNames(el, stop) {
+    const names = [];
+    for (let p = el.parentNode; p && p !== stop && p.nodeType === 1; p = p.parentNode) names.push(p.nodeName);
+    return names;
+  }
+  function remove(el) {
+    if (!el || !el.parentNode) return;
+    const prev = el.previousSibling;
+    if (prev && prev.nodeType === 3 && !prev.nodeValue.trim()) el.parentNode.removeChild(prev);
+    el.parentNode.removeChild(el);
+  }
+  function num(v, d) { const x = parseFloat(v); return Number.isFinite(x) ? x : d; }
+  const toDb = (lin) => (lin <= 0.00031623 ? -Infinity : 20 * Math.log10(lin));
+
+  // ---------------------------------------------------------------- doc basics
+  function liveSet(doc) { return child(doc.documentElement, 'LiveSet'); }
+
+  function version(doc) {
+    const r = doc.documentElement;
+    const creator = r.getAttribute('Creator') || '';
+    let major = 0;
+    const m = /Ableton Live (\d+)/.exec(creator);
+    if (m) major = +m[1];
+    else {
+      const mv = (r.getAttribute('MinorVersion') || '').split('.')[0];
+      if (+mv) major = +mv;
+    }
+    return { creator: creator || 'Ableton Live (unknown version)', major, minor: r.getAttribute('MinorVersion') || '' };
+  }
+
+  const TRACK_KINDS = { MidiTrack: 'midi', AudioTrack: 'audio', GroupTrack: 'group', ReturnTrack: 'return' };
+
+  function mainTrack(ls) { return child(ls, 'MainTrack') || child(ls, 'MasterTrack'); }
+  function trackList(ls) { return kids(child(ls, 'Tracks')).filter((t) => TRACK_KINDS[t.nodeName]); }
+
+  function trackName(t) {
+    const n = child(t, 'Name');
+    const user = pathVal(n, 'UserName') || '';
+    const eff = pathVal(n, 'EffectiveName') || '';
+    return { name: user || eff, user, effective: eff, firstClip: pathVal(n, 'MemorizedFirstClipName') || '' };
+  }
+
+  function trackColor(t, major) {
+    const c = child(t, 'Color');
+    if (c) { const i = +val(c); return { index: i, hex: PALETTE[i] || null }; }
+    const ci = child(t, 'ColorIndex');
+    if (ci) {
+      const i = paletteFromV10Track(+val(ci));
+      return { index: i, hex: i == null ? null : PALETTE[i] };
+    }
+    return { index: null, hex: null };
+  }
+
+  function setTrackColor(t, i) {
+    const c = child(t, 'Color');
+    if (c) return setVal(c, i);
+    const ci = child(t, 'ColorIndex');
+    if (ci) setVal(ci, v10TrackFromPalette(i));
+  }
+
+  function setClipColor(clip, i) {
+    const c = child(clip, 'Color') || child(clip, 'ColorIndex');
+    if (c) setVal(c, i); // clips store the raw palette index in Live 10 too
+  }
+
+  function trackDeviceList(t) { return path(t, 'DeviceChain', 'DeviceChain', 'Devices'); }
+  function trackMixer(t) { return path(t, 'DeviceChain', 'Mixer'); }
+
+  // ---------------------------------------------------------------- devices
+  const DEVICE_NAMES = {
+    OriginalSimpler: 'Simpler', MultiSampler: 'Sampler', InstrumentGroupDevice: 'Instrument Rack', DrumGroupDevice: 'Drum Rack',
+    AudioEffectGroupDevice: 'Audio Effect Rack', MidiEffectGroupDevice: 'MIDI Effect Rack', Eq8: 'EQ Eight', Compressor2: 'Compressor',
+    GlueCompressor: 'Glue Compressor', StereoGain: 'Utility', Reverb: 'Reverb', Delay: 'Delay', AutoFilter: 'Auto Filter', AutoFilter2: 'Auto Filter',
+    Limiter: 'Limiter', Saturator: 'Saturator', InstrumentVector: 'Wavetable', UltraAnalog: 'Analog', Operator: 'Operator', Drift: 'Drift',
+    InstrumentMeld: 'Meld', Collision: 'Collision', LoungeLizard: 'Electric', StringStudio: 'Tension', MidiArpeggiator: 'Arpeggiator',
+    MidiChord: 'Chord', MidiScale: 'Scale', MidiNoteLength: 'Note Length', MidiPitcher: 'Pitch', MidiRandom: 'Random', MidiVelocity: 'Velocity',
+    Tuner: 'Tuner', SpectrumAnalyzer: 'Spectrum', Gate: 'Gate', MultibandDynamics: 'Multiband Dynamics', ChannelEq: 'Channel EQ',
+    DrumBuss: 'Drum Buss', Echo: 'Echo', Hybrid: 'Hybrid Reverb', Chorus2: 'Chorus-Ensemble', PhaserNew: 'Phaser-Flanger', Redux2: 'Redux',
+    Vinyl: 'Vinyl Distortion', Overdrive: 'Overdrive', Pedal: 'Pedal', Amp: 'Amp', Cabinet: 'Cabinet', Corpus: 'Corpus', Resonator: 'Resonators',
+    FilterDelay: 'Filter Delay', GrainDelay: 'Grain Delay', BeatRepeat: 'Beat Repeat', Looper: 'Looper', Shifter: 'Shifter', Roar: 'Roar',
+    Transmute: 'Transmute', Erosion: 'Erosion', FrequencyShifter: 'Frequency Shifter', Vocoder: 'Vocoder', Impulse: 'Impulse', DrumCell: 'Drum Sampler',
+    MxDeviceAudioEffect: 'Max Audio Effect', MxDeviceInstrument: 'Max Instrument', MxDeviceMidiEffect: 'Max MIDI Effect',
+  };
+  const INSTRUMENT_TAGS = new Set(['OriginalSimpler', 'MultiSampler', 'InstrumentGroupDevice', 'DrumGroupDevice', 'InstrumentVector', 'UltraAnalog', 'Operator', 'Drift', 'InstrumentMeld', 'Collision', 'LoungeLizard', 'StringStudio', 'Impulse', 'DrumCell', 'MxDeviceInstrument', 'Tension']);
+
+  function pluginInfo(deviceEl) {
+    const pd = child(deviceEl, 'PluginDesc');
+    if (!pd) return null;
+    const info = kids(pd)[0];
+    if (!info) return null;
+    const format = { VstPluginInfo: 'VST2', Vst3PluginInfo: 'VST3', AuPluginInfo: 'AU' }[info.nodeName] || info.nodeName.replace('PluginInfo', '');
+    const name = pathVal(info, 'PlugName') || pathVal(info, 'Name') || pathVal(info, 'FileName') || 'Unknown plug-in';
+    const vendor = pathVal(info, 'Manufacturer') || '';
+    return { format, name, vendor };
+  }
+
+  function isDeviceEl(el) { return el.parentNode && el.parentNode.nodeName === 'Devices'; }
+
+  function readDevice(el) {
+    const tag = el.nodeName;
+    const plugin = pluginInfo(el);
+    const userName = pathVal(el, 'UserName') || '';
+    const on = pathVal(el, 'On', 'Manual');
+    const d = {
+      tag,
+      name: userName || (plugin ? plugin.name : DEVICE_NAMES[tag] || tag.replace(/Device$/, '')),
+      on: on == null ? true : on === 'true',
+      plugin,
+      instrument: INSTRUMENT_TAGS.has(tag),
+      children: [],
+    };
+    // Nested chains (racks): every Devices list whose nearest device ancestor is this device.
+    for (const list of desc(el, 'Devices')) {
+      let p = list.parentNode, owner = null;
+      while (p && p !== el) { if (isDeviceEl(p)) { owner = p; break; } p = p.parentNode; }
+      if (owner) continue;
+      for (const c of kids(list)) d.children.push(readDevice(c));
+    }
+    return d;
+  }
+
+  function flattenDevices(list, out = []) {
+    for (const d of list) { out.push(d); flattenDevices(d.children, out); }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- files
+  function readFileRef(fr) {
+    const name = pathVal(fr, 'Name') || '';
+    let abs = pathVal(fr, 'Path') || '';
+    let rel = '';
+    const relEl = child(fr, 'RelativePath');
+    if (relEl && relEl.getAttribute('Value') != null) rel = relEl.getAttribute('Value');
+    else if (relEl) {
+      // Live 9/10: a list of directory elements; an empty Dir means "..".
+      const parts = kids(relEl).map((e) => e.getAttribute('Dir'));
+      rel = parts.map((p) => (p === '' ? '..' : p)).concat(name ? [name] : []).join('/');
+    }
+    if (!abs) {
+      const hint = path(fr, 'SearchHint', 'PathHint');
+      if (hint) {
+        const parts = kids(hint).map((e) => e.getAttribute('Dir'));
+        if (parts.length) abs = '/' + parts.join('/') + (name ? '/' + name : '');
+      }
+    }
+    const fileName = name || (abs || rel).split(/[\\/]/).pop() || '';
+    const relType = +(pathVal(fr, 'RelativePathType') || 0);
+    const pack = pathVal(fr, 'LivePackName') || '';
+    const hasRel = pathVal(fr, 'HasRelativePath');
+    return { fileName, path: abs, relativePath: rel, relType, pack, hasRelative: hasRel == null ? !!rel : hasRel === 'true' };
+  }
+
+  function fileLocation(f, projectDirName) {
+    const p = (f.path || '').replace(/\\/g, '/');
+    if (f.pack || /\/(Core Library|Factory Packs|Packs)\//i.test(p)) return 'library';
+    if (/\/User Library\//i.test(p)) return 'user-library';
+    if (projectDirName && p.includes('/' + projectDirName + '/')) return 'project';
+    if (f.relType === 3) return 'project';
+    if (f.relativePath && !f.relativePath.startsWith('..') && f.hasRelative) return 'project';
+    if (!p && !f.relativePath) return 'unknown';
+    return 'external';
+  }
+
+  // ---------------------------------------------------------------- inspect
+  function defaultNameKind(name) {
+    return /^\s*\d*\s*-?\s*(Audio|MIDI|Midi|Group|Return)\s*\d*\s*$/.test(name) || /^\s*[A-Z]-?\s*Return\s*$/i.test(name) || /^\s*\d+\s*$/.test(name);
+  }
+
+  function clipsOf(t) {
+    const session = [], arrangement = [];
+    for (const tag of ['AudioClip', 'MidiClip']) {
+      for (const c of desc(t, tag)) {
+        const anc = ancestorNames(c, t);
+        if (anc.includes('FreezeSequencer') || anc.includes('TakeLanes')) continue;
+        (anc.includes('ClipSlotList') ? session : arrangement).push(c);
+      }
+    }
+    return { session, arrangement };
+  }
+
+  function timeSigFromCode(code) {
+    // Live encodes a time signature as denominatorIndex * 99 + (numerator - 1).
+    const c = +code;
+    if (!Number.isFinite(c)) return null;
+    const den = [1, 2, 4, 8, 16][Math.floor(c / 99)] || 4;
+    return { numerator: (c % 99) + 1, denominator: den, label: `${(c % 99) + 1}/${den}` };
+  }
+  function timeSigCode(num, den) { return [1, 2, 4, 8, 16].indexOf(den) * 99 + (num - 1); }
+
+  const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+  function inspect(doc, opts = {}) {
+    const ls = liveSet(doc);
+    if (!ls) throw new Error('This file does not look like a Live Set (no LiveSet element).');
+    const ver = version(doc);
+    const main = mainTrack(ls);
+    const mainMixer = trackMixer(main);
+    const tempo = num(pathVal(mainMixer, 'Tempo', 'Manual'), null);
+    const ts = timeSigFromCode(pathVal(mainMixer, 'TimeSignature', 'Manual'));
+    let key = null;
+    const si = child(ls, 'ScaleInformation');
+    if (si) {
+      const root = +(pathVal(si, 'RootNote') || pathVal(si, 'Root') || 0);
+      let scale = pathVal(si, 'Name') || '';
+      if (/^\d+$/.test(scale)) scale = ''; // Live 12 stores an index into its scale list
+      const inKey = pathVal(ls, 'InKey');
+      key = { root: NOTE_NAMES[root % 12], scale, active: inKey == null ? null : inKey === 'true' };
+    }
+
+    const projectDirName = opts.projectDirName || '';
+    const rawTracks = trackList(ls);
+    const idToName = {};
+    for (const t of rawTracks) idToName[t.getAttribute('Id')] = trackName(t).name;
+
+    const tracks = [];
+    const plugins = new Map();
+    const files = new Map();
+    const returnSendUse = [];
+
+    const addTrack = (t, kind) => {
+      const nm = trackName(t);
+      const color = trackColor(t, ver.major);
+      const mixer = trackMixer(t);
+      const devList = trackDeviceList(t);
+      const devices = kids(devList).map(readDevice);
+      const flat = flattenDevices(devices);
+      const clips = kind === 'main' ? { session: [], arrangement: [] } : clipsOf(t);
+      const sends = kids(child(mixer, 'Sends')).map((h) => num(pathVal(h, 'Send', 'Manual'), 0));
+      sends.forEach((s, i) => { if (kind !== 'return' && kind !== 'main' && s > 0.00031623) returnSendUse[i] = (returnSendUse[i] || 0) + 1; });
+      const trackFiles = [];
+      for (const fr of desc(t, 'FileRef')) {
+        if (!fr.parentNode || fr.parentNode.nodeName !== 'SampleRef') continue;
+        const f = readFileRef(fr);
+        f.location = fileLocation(f, projectDirName);
+        trackFiles.push(f);
+        const k = f.path || f.relativePath || f.fileName;
+        if (!files.has(k)) files.set(k, Object.assign({ tracks: [] }, f));
+        const e = files.get(k);
+        if (!e.tracks.includes(nm.name)) e.tracks.push(nm.name);
+      }
+      for (const d of flat) {
+        if (!d.plugin) continue;
+        const k = d.plugin.format + ':' + d.plugin.name;
+        if (!plugins.has(k)) plugins.set(k, Object.assign({ tracks: [], count: 0 }, d.plugin));
+        const p = plugins.get(k);
+        p.count++;
+        if (!p.tracks.includes(nm.name)) p.tracks.push(nm.name);
+      }
+      const groupId = pathVal(t, 'TrackGroupId');
+      const speaker = pathVal(mixer, 'Speaker', 'Manual');
+      const firstClip = clips.session[0] || clips.arrangement[0];
+      const tr = {
+        kind,
+        id: t.getAttribute('Id'),
+        name: nm.name || (kind === 'main' ? 'Main' : ''),
+        userName: nm.user,
+        effectiveName: nm.effective,
+        firstClipName: nm.firstClip || (firstClip ? pathVal(firstClip, 'Name') : '') || '',
+        color: color.hex,
+        colorIndex: color.index,
+        groupId: groupId && groupId !== '-1' ? groupId : null,
+        groupName: groupId && groupId !== '-1' ? idToName[groupId] || null : null,
+        frozen: pathVal(t, 'Freeze') === 'true',
+        muted: speaker === 'false',
+        volumeDb: toDb(num(pathVal(mixer, 'Volume', 'Manual'), 1)),
+        pan: num(pathVal(mixer, 'Pan', 'Manual'), 0),
+        sendsDb: sends.map(toDb),
+        devices,
+        deviceCount: flat.length,
+        devicesOff: flat.filter((d) => !d.on).map((d) => d.name),
+        instrument: (flat.find((d) => d.instrument || (d.plugin && kind === 'midi' && d === flat[0])) || {}).name || '',
+        clipColors: Array.from(new Set(clips.session.concat(clips.arrangement).map((c) => +(pathVal(c, 'Color') || pathVal(c, 'ColorIndex') || -1)))),
+        sessionClips: clips.session.length,
+        arrangementClips: clips.arrangement.length,
+        files: trackFiles,
+      };
+      tr.defaultName = defaultNameKind(tr.effectiveName) && !tr.userName;
+      tr.role = classify(tr);
+      tracks.push(tr);
+      return tr;
+    };
+
+    for (const t of rawTracks) addTrack(t, TRACK_KINDS[t.nodeName]);
+    const mainInfo = main ? addTrack(main, 'main') : null;
+
+    const returns = tracks.filter((t) => t.kind === 'return');
+    returns.forEach((r, i) => { r.sendUsers = returnSendUse[i] || 0; });
+
+    const scenes = kids(child(ls, 'Scenes') || child(ls, 'SceneNames')).map((s, i) => pathVal(s, 'Name') || s.getAttribute('Value') || String(i + 1));
+    const locators = kids(path(ls, 'Locators', 'Locators')).map((l) => ({ time: num(pathVal(l, 'Time'), 0), name: pathVal(l, 'Name') || '' }));
+
+    const report = {
+      version: ver,
+      tempo,
+      timeSignature: ts,
+      key,
+      tracks: tracks.filter((t) => t.kind !== 'main'),
+      main: mainInfo,
+      plugins: Array.from(plugins.values()).sort((a, b) => a.name.localeCompare(b.name)),
+      files: Array.from(files.values()).sort((a, b) => a.fileName.localeCompare(b.fileName)),
+      scenes,
+      locators,
+      stats: {},
+      issues: [],
+    };
+    const content = report.tracks.filter((t) => t.kind !== 'return');
+    report.stats = {
+      tracks: content.length,
+      midi: content.filter((t) => t.kind === 'midi').length,
+      audio: content.filter((t) => t.kind === 'audio').length,
+      groups: content.filter((t) => t.kind === 'group').length,
+      returns: returns.length,
+      devices: report.tracks.reduce((a, t) => a + t.deviceCount, 0) + (mainInfo ? mainInfo.deviceCount : 0),
+      plugins: report.plugins.reduce((a, p) => a + p.count, 0),
+      clips: content.reduce((a, t) => a + t.sessionClips + t.arrangementClips, 0),
+      files: report.files.length,
+      frozen: content.filter((t) => t.frozen).length,
+    };
+    report.issues = findIssues(report);
+    return report;
+  }
+
+  function findIssues(r) {
+    const out = [];
+    const add = (level, area, msg, items) => out.push({ level, area, msg, items: items || [] });
+    const ext = r.files.filter((f) => f.location === 'external');
+    if (ext.length) add('warn', 'Files', `${ext.length} sample${ext.length > 1 ? 's live' : ' lives'} outside the project folder. Use File > Collect All and Save before you archive or move this set.`, ext.map((f) => f.path || f.fileName));
+    const missing = r.files.filter((f) => f.status === 'missing');
+    if (missing.length) add('error', 'Files', `${missing.length} sample${missing.length > 1 ? 's are' : ' is'} missing from the project folder.`, missing.map((f) => f.relativePath || f.fileName));
+    if (r.main && r.main.volumeDb > 0.05) add('warn', 'Gain', `The Main fader is at +${r.main.volumeDb.toFixed(1)} dB. Leave it at 0 dB and turn tracks down instead, or the mix can clip on export.`);
+    const hot = r.tracks.filter((t) => t.volumeDb > 3.05);
+    if (hot.length) add('warn', 'Gain', `${hot.length} track fader${hot.length > 1 ? 's are' : ' is'} above +3 dB. Turning the clip or instrument down keeps more fader travel.`, hot.map((t) => `${t.name} (+${t.volumeDb.toFixed(1)} dB)`));
+    const unused = r.tracks.filter((t) => t.kind === 'return' && !t.sendUsers);
+    if (unused.length) add('info', 'Routing', `${unused.length} return track${unused.length > 1 ? 's get' : ' gets'} no send from any track.`, unused.map((t) => t.name));
+    const dflt = r.tracks.filter((t) => t.defaultName && t.kind !== 'return');
+    if (dflt.length) add('info', 'Names', `${dflt.length} track${dflt.length > 1 ? 's still have' : ' still has'} a default name. The organiser can name them after their first clip or instrument.`, dflt.map((t) => t.name));
+    const empty = r.tracks.filter((t) => (t.kind === 'audio' || t.kind === 'midi') && !t.sessionClips && !t.arrangementClips);
+    if (empty.length) add('info', 'Tracks', `${empty.length} track${empty.length > 1 ? 's have' : ' has'} no clips.`, empty.map((t) => t.name));
+    const off = r.tracks.concat(r.main ? [r.main] : []).filter((t) => t.devicesOff.length);
+    if (off.length) add('info', 'Devices', `${off.reduce((a, t) => a + t.devicesOff.length, 0)} device${off.length > 1 ? 's are' : ' is'} switched off and still loaded.`, off.map((t) => `${t.name}: ${t.devicesOff.join(', ')}`));
+    const frozen = r.tracks.filter((t) => t.frozen);
+    if (frozen.length) add('info', 'Tracks', `${frozen.length} track${frozen.length > 1 ? 's are' : ' is'} frozen.`, frozen.map((t) => t.name));
+    const seen = {}, dup = new Set();
+    for (const t of r.tracks) { const k = t.name.toLowerCase(); if (seen[k]) dup.add(t.name); seen[k] = 1; }
+    if (dup.size) add('info', 'Names', `Some track names are used more than once, which makes automation and stems harder to tell apart.`, Array.from(dup));
+    const muted = r.tracks.filter((t) => t.muted && t.kind !== 'return');
+    if (muted.length) add('info', 'Tracks', `${muted.length} track${muted.length > 1 ? 's are' : ' is'} muted.`, muted.map((t) => t.name));
+    return out;
+  }
+
+  // Check sample references against the files of a dropped project folder.
+  // relFiles: Set of paths relative to the folder that holds the .als, with "/" separators.
+  // allNames: Map of lowercase file name -> relative path, for anything in the dropped folder.
+  function checkFiles(report, relFiles, allNames) {
+    const norm = (p) => {
+      const out = [];
+      for (const s of p.replace(/\\/g, '/').split('/')) { if (!s || s === '.') continue; if (s === '..') out.pop(); else out.push(s); }
+      return out.join('/');
+    };
+    for (const f of report.files) {
+      if (f.location === 'library' || f.location === 'user-library') { f.status = 'library'; continue; }
+      const rel = f.relativePath ? norm(f.relativePath) : '';
+      if (rel && relFiles.has(rel)) { f.status = 'found'; continue; }
+      if (f.location === 'external') { f.status = allNames.has(f.fileName.toLowerCase()) ? 'found-elsewhere' : 'outside'; continue; }
+      f.status = allNames.has(f.fileName.toLowerCase()) ? 'found-elsewhere' : 'missing';
+    }
+    report.issues = findIssues(report);
+    return report;
+  }
+
+  // ---------------------------------------------------------------- organiser
+  function tokens(s) { return (s || '').toLowerCase().replace(/[_\-.()[\]#0-9]+/g, ' ').split(/\s+/).filter(Boolean); }
+
+  function scoreRole(text, role) {
+    const lc = ' ' + (text || '').toLowerCase().replace(/[_\-.()[\]#]+/g, ' ') + ' ';
+    const tk = new Set(tokens(text));
+    let s = 0;
+    for (const w of role.words) {
+      if (w.includes(' ')) { if (lc.includes(' ' + w + ' ')) s += 3; }
+      else if (tk.has(w) || tk.has(w + 's')) s += 2;
+      else if (w.length >= 4 && lc.includes(w)) s += 1;
+    }
+    return s;
+  }
+
+  function classify(tr) {
+    if (tr.kind === 'return' || tr.kind === 'main') return null;
+    const sources = [
+      [tr.userName || tr.effectiveName, 4],
+      [tr.firstClipName, 2],
+      [flattenDevices(tr.devices).map((d) => d.tag + ' ' + d.name).join(' '), 2],
+      [tr.files.map((f) => f.fileName).join(' '), 1],
+    ];
+    let best = null, bestScore = 0;
+    for (const role of ROLES) {
+      let s = 0;
+      for (const [text, w] of sources) s += scoreRole(text, role) * w;
+      if (role.id === 'drums' && flattenDevices(tr.devices).some((d) => d.tag === 'DrumGroupDevice')) s += 10;
+      if (s > bestScore) { bestScore = s; best = role.id; }
+    }
+    return best;
+  }
+
+  function suggestName(tr) {
+    const clean = (s) => (s || '').replace(/\.(wav|aif|aiff|flac|mp3|ogg|m4a)$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (tr.firstClipName && !defaultNameKind(tr.firstClipName)) return clean(tr.firstClipName);
+    if (tr.instrument) return tr.instrument;
+    const f = tr.files[0];
+    if (f) return clean(f.fileName);
+    return '';
+  }
+
+  // Build a list of proposed edits. Nothing is changed until applyOrganise().
+  function planOrganise(report, opts = {}) {
+    const o = Object.assign({ colorTracks: true, colorClips: true, renameDefaults: true, keepExistingColors: false, groupsByRole: true }, opts);
+    const roleColors = Object.assign({}, ...ROLES.map((r) => ({ [r.id]: r.color })), o.roleColors || {});
+    const changes = [];
+    for (const tr of report.tracks) {
+      if (tr.kind === 'return') continue;
+      const ch = { id: tr.id, kind: tr.kind, from: { name: tr.name, color: tr.colorIndex }, to: {}, role: tr.role };
+      if (o.renameDefaults && tr.defaultName) {
+        const n = suggestName(tr);
+        if (n && n !== tr.name) ch.to.name = n;
+      }
+      if (o.colorTracks && tr.role && !(o.keepExistingColors && tr.colorIndex != null)) {
+        const c = roleColors[tr.role];
+        if (c !== tr.colorIndex) ch.to.color = c;
+      }
+      const target = ch.to.color != null ? ch.to.color : tr.colorIndex;
+      if (o.colorClips && target != null && (tr.clipColors || []).some((c) => c !== target)) ch.to.clipColor = target;
+      if (ch.to.name != null || ch.to.color != null || ch.to.clipColor != null) changes.push(ch);
+    }
+    // Groups take the colour of the role most of their children share.
+    if (o.colorTracks && o.groupsByRole) {
+      for (const g of report.tracks.filter((t) => t.kind === 'group')) {
+        const counts = {};
+        for (const t of report.tracks) if (t.groupId === g.id && t.role) counts[t.role] = (counts[t.role] || 0) + 1;
+        const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+        if (!top) continue;
+        const c = roleColors[top[0]];
+        let ch = changes.find((x) => x.id === g.id);
+        if (!ch) { ch = { id: g.id, kind: 'group', from: { name: g.name, color: g.colorIndex }, to: {}, role: top[0] }; changes.push(ch); }
+        ch.role = top[0];
+        if (c !== g.colorIndex) ch.to.color = c; else delete ch.to.color;
+      }
+    }
+    return changes.filter((c) => c.to.name != null || c.to.color != null || c.to.clipColor != null);
+  }
+
+  function applyOrganise(doc, changes) {
+    const ls = liveSet(doc);
+    const byId = {};
+    for (const t of trackList(ls)) byId[t.getAttribute('Id')] = t;
+    let n = 0;
+    for (const ch of changes) {
+      const t = byId[ch.id];
+      if (!t) continue;
+      if (ch.to.name != null) { setVal(path(t, 'Name', 'UserName'), ch.to.name); setVal(path(t, 'Name', 'EffectiveName'), ch.to.name); n++; }
+      if (ch.to.color != null) { setTrackColor(t, ch.to.color); n++; }
+      if (ch.to.clipColor != null) {
+        for (const tag of ['AudioClip', 'MidiClip']) for (const c of desc(t, tag)) setClipColor(c, ch.to.clipColor);
+        n++;
+      }
+    }
+    return n;
+  }
+
+  // ---------------------------------------------------------------- template builder
+  // Pointee ids are global across the set: automation and modulation targets and
+  // Pointee elements. Cloned XML must get fresh ones, starting at NextPointeeId.
+  const POINTEE_RE = /(Target|Pointee)$/;
+  function maxPointee(root) {
+    let max = 0;
+    const walk = (el) => {
+      for (let n = el.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType !== 1) continue;
+        if (POINTEE_RE.test(n.nodeName) && n.hasAttribute('Id')) max = Math.max(max, +n.getAttribute('Id') || 0);
+        walk(n);
+      }
+    };
+    walk(root);
+    return max;
+  }
+  function renumberPointees(el, state) {
+    const walk = (e) => {
+      for (let n = e.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType !== 1) continue;
+        if (POINTEE_RE.test(n.nodeName) && n.hasAttribute('Id')) n.setAttribute('Id', String(state.next++));
+        walk(n);
+      }
+    };
+    walk(el);
+  }
+
+  function stripTrackContent(t, keepDevices) {
+    for (const tag of ['AudioClip', 'MidiClip']) for (const c of desc(t, tag)) remove(c);
+    const env = path(t, 'AutomationEnvelopes', 'Envelopes');
+    if (env) for (const e of kids(env)) remove(e);
+    if (!keepDevices) { const d = trackDeviceList(t); if (d) for (const e of kids(d)) remove(e); }
+    // Clip envelopes and take lanes are gone with their clips; reset the remembered name.
+    setVal(path(t, 'Name', 'MemorizedFirstClipName'), '');
+    setVal(child(t, 'Freeze'), 'false');
+    setVal(child(t, 'TrackGroupId'), '-1');
+    const mixer = trackMixer(t);
+    if (mixer) {
+      setVal(path(mixer, 'Volume', 'Manual'), 1);
+      setVal(path(mixer, 'Pan', 'Manual'), 0);
+      setVal(path(mixer, 'Speaker', 'Manual'), 'true');
+      for (const h of kids(child(mixer, 'Sends'))) setVal(path(h, 'Send', 'Manual'), '0.0003162277571');
+    }
+  }
+
+  const TEMPLATE_RECIPES = {
+    beat: {
+      label: 'Beat production', tempo: 140, sig: [4, 4],
+      tracks: [
+        { name: 'Drums', type: 'midi', role: 'drums' }, { name: 'Hats', type: 'midi', role: 'drums' }, { name: 'Perc', type: 'midi', role: 'perc' },
+        { name: '808', type: 'midi', role: 'bass' }, { name: 'Keys', type: 'midi', role: 'keys' }, { name: 'Lead', type: 'midi', role: 'synth' },
+        { name: 'Pad', type: 'midi', role: 'pad' }, { name: 'Samples', type: 'audio', role: 'fx' }, { name: 'Vox', type: 'audio', role: 'vocals' },
+        { name: 'FX', type: 'audio', role: 'fx' }, { name: 'Reference', type: 'audio', role: 'ref' },
+      ],
+      returns: ['Reverb', 'Delay'],
+      locators: [['Intro', 1], ['Hook', 9], ['Verse 1', 17], ['Hook', 33], ['Verse 2', 41], ['Hook', 57], ['Outro', 65]],
+    },
+    band: {
+      label: 'Band recording', tempo: 120, sig: [4, 4],
+      tracks: [
+        { name: 'Kick', type: 'audio', role: 'drums' }, { name: 'Snare', type: 'audio', role: 'drums' }, { name: 'Overheads', type: 'audio', role: 'drums' },
+        { name: 'Room', type: 'audio', role: 'drums' }, { name: 'Bass DI', type: 'audio', role: 'bass' }, { name: 'Guitar L', type: 'audio', role: 'guitar' },
+        { name: 'Guitar R', type: 'audio', role: 'guitar' }, { name: 'Keys', type: 'audio', role: 'keys' }, { name: 'Lead Vox', type: 'audio', role: 'vocals' },
+        { name: 'Backing Vox', type: 'audio', role: 'vocals' }, { name: 'Click', type: 'audio', role: 'ref' },
+      ],
+      returns: ['Room Verb', 'Plate'],
+      locators: [['Intro', 1], ['Verse 1', 5], ['Chorus 1', 21], ['Verse 2', 29], ['Chorus 2', 45], ['Bridge', 53], ['Chorus 3', 61], ['Outro', 77]],
+    },
+    electronic: {
+      label: 'Electronic and dance', tempo: 124, sig: [4, 4],
+      tracks: [
+        { name: 'Kick', type: 'midi', role: 'drums' }, { name: 'Clap', type: 'midi', role: 'drums' }, { name: 'Hats', type: 'midi', role: 'drums' },
+        { name: 'Perc', type: 'midi', role: 'perc' }, { name: 'Bass', type: 'midi', role: 'bass' }, { name: 'Chords', type: 'midi', role: 'keys' },
+        { name: 'Lead', type: 'midi', role: 'synth' }, { name: 'Pad', type: 'midi', role: 'pad' }, { name: 'Vocal Chops', type: 'audio', role: 'vocals' },
+        { name: 'Risers', type: 'audio', role: 'fx' }, { name: 'Impacts', type: 'audio', role: 'fx' }, { name: 'Reference', type: 'audio', role: 'ref' },
+      ],
+      returns: ['Reverb', 'Delay'],
+      locators: [['Intro', 1], ['Build', 17], ['Drop', 33], ['Break', 65], ['Build 2', 81], ['Drop 2', 97], ['Outro', 129]],
+    },
+    songwriting: {
+      label: 'Songwriting sketch', tempo: 96, sig: [4, 4],
+      tracks: [
+        { name: 'Guide Vox', type: 'audio', role: 'vocals' }, { name: 'Acoustic', type: 'audio', role: 'guitar' }, { name: 'Piano', type: 'midi', role: 'keys' },
+        { name: 'Drums', type: 'midi', role: 'drums' }, { name: 'Bass', type: 'midi', role: 'bass' }, { name: 'Ideas', type: 'audio', role: 'fx' },
+      ],
+      returns: ['Reverb', 'Delay'],
+      locators: [['Verse', 1], ['Pre', 9], ['Chorus', 13], ['Verse 2', 21], ['Chorus 2', 33], ['Bridge', 41], ['Last Chorus', 49]],
+    },
+    mixing: {
+      label: 'Mixing stems', tempo: 120, sig: [4, 4],
+      tracks: [
+        { name: 'Drums', type: 'audio', role: 'drums' }, { name: 'Perc', type: 'audio', role: 'perc' }, { name: 'Bass', type: 'audio', role: 'bass' },
+        { name: 'Music', type: 'audio', role: 'keys' }, { name: 'Synths', type: 'audio', role: 'synth' }, { name: 'Vocals', type: 'audio', role: 'vocals' },
+        { name: 'FX', type: 'audio', role: 'fx' }, { name: 'Reference', type: 'audio', role: 'ref' },
+      ],
+      returns: ['Short Verb', 'Long Verb'],
+      locators: [],
+    },
+    podcast: {
+      label: 'Podcast and voice-over', tempo: 120, sig: [4, 4],
+      tracks: [
+        { name: 'Host', type: 'audio', role: 'vocals' }, { name: 'Guest', type: 'audio', role: 'vocals' }, { name: 'Music Bed', type: 'audio', role: 'keys' },
+        { name: 'Stings', type: 'audio', role: 'fx' }, { name: 'Room Tone', type: 'audio', role: 'ref' },
+      ],
+      returns: ['Room', 'Slap'],
+      locators: [['Intro', 1], ['Segment 1', 9], ['Break', 65], ['Segment 2', 69], ['Outro', 129]],
+    },
+  };
+
+  /*
+   * spec = {
+   *   tempo, sig: [num, den],
+   *   tracks: [{ name, type: 'midi'|'audio', color (palette index) | role }],
+   *   returns: [names...]  (renames the base set's returns, in order; extra names are ignored),
+   *   locators: [[name, bar]],
+   *   keepDevices: bool  (keep the devices on the tracks we copy from),
+   * }
+   * The base document must hold at least one MIDI track and one audio track that are
+   * not inside a group; Live's own default set does. Returns, the Main track and scenes
+   * come from the base set unchanged except for names.
+   */
+  function buildTemplate(doc, spec) {
+    const ver = version(doc);
+    if (ver.major && ver.major < 10) throw new Error('The template builder needs a set saved in Live 10, 11 or 12.');
+    const ls = liveSet(doc);
+    const tracksEl = child(ls, 'Tracks');
+    const existing = trackList(ls);
+    const pick = (tag) => existing.find((t) => t.nodeName === tag && pathVal(t, 'TrackGroupId') === '-1') || existing.find((t) => t.nodeName === tag);
+    const seeds = { midi: pick('MidiTrack'), audio: pick('AudioTrack') };
+    const needed = new Set(spec.tracks.map((t) => t.type));
+    for (const k of needed) if (!seeds[k]) throw new Error(`The starting set has no ${k === 'midi' ? 'MIDI' : 'audio'} track to copy. Start from Live's default set, or any set with at least one ${k === 'midi' ? 'MIDI' : 'audio'} track.`);
+    // Seeds are detached copies taken before we remove the originals.
+    const seedCopies = {};
+    for (const k of Object.keys(seeds)) if (seeds[k]) seedCopies[k] = seeds[k].cloneNode(true);
+
+    const state = { next: Math.max(+pathVal(ls, 'NextPointeeId') || 0, maxPointee(doc.documentElement) + 1) };
+    let nextTrackId = 0;
+    for (const t of existing) nextTrackId = Math.max(nextTrackId, +t.getAttribute('Id') || 0);
+    nextTrackId++;
+
+    // Remove every content track (keep returns), then insert new ones before the first return.
+    const returns = existing.filter((t) => t.nodeName === 'ReturnTrack');
+    for (const t of existing) if (t.nodeName !== 'ReturnTrack') remove(t);
+    const firstReturn = returns[0] || null;
+    const indentNode = () => doc.createTextNode('\n\t\t\t');
+
+    const roleColors = Object.fromEntries(ROLES.map((r) => [r.id, r.color]));
+    for (const ts of spec.tracks) {
+      const t = seedCopies[ts.type].cloneNode(true);
+      stripTrackContent(t, !!spec.keepDevices);
+      renumberPointees(t, state);
+      t.setAttribute('Id', String(nextTrackId++));
+      const name = ts.name || (ts.type === 'midi' ? 'MIDI' : 'Audio');
+      setVal(path(t, 'Name', 'UserName'), name);
+      setVal(path(t, 'Name', 'EffectiveName'), name);
+      const color = ts.color != null ? ts.color : roleColors[ts.role];
+      if (color != null) setTrackColor(t, color);
+      if (firstReturn) { tracksEl.insertBefore(t, firstReturn); tracksEl.insertBefore(indentNode(), firstReturn); }
+      else { tracksEl.appendChild(t); }
+    }
+
+    (spec.returns || []).forEach((n, i) => {
+      const r = returns[i];
+      if (!r || !n) return;
+      setVal(path(r, 'Name', 'UserName'), n);
+      setVal(path(r, 'Name', 'EffectiveName'), n);
+    });
+
+    const mixer = trackMixer(mainTrack(ls));
+    if (spec.tempo) setVal(path(mixer, 'Tempo', 'Manual'), Math.max(20, Math.min(999, +spec.tempo)));
+    if (spec.sig) setVal(path(mixer, 'TimeSignature', 'Manual'), timeSigCode(+spec.sig[0], +spec.sig[1]));
+
+    if (spec.locators) {
+      const outer = child(ls, 'Locators');
+      const list = outer && child(outer, 'Locators');
+      if (list) {
+        for (const e of kids(list)) remove(e);
+        while (list.firstChild) list.removeChild(list.firstChild);
+        const beatsPerBar = spec.sig ? (+spec.sig[0] * 4) / +spec.sig[1] : 4;
+        spec.locators.forEach(([name, bar], i) => {
+          const l = doc.createElement('Locator');
+          l.setAttribute('Id', String(i));
+          const add = (tag, v) => { const e = doc.createElement(tag); e.setAttribute('Value', String(v)); l.appendChild(e); };
+          add('LomId', 0);
+          add('Time', (Math.max(1, +bar) - 1) * beatsPerBar);
+          add('Name', name);
+          add('Annotation', '');
+          add('IsSongStart', 'false');
+          list.appendChild(l);
+        });
+      }
+    }
+
+    const np = child(ls, 'NextPointeeId');
+    if (np) setVal(np, state.next);
+    return { tracks: spec.tracks.length, returnsRenamed: Math.min((spec.returns || []).length, returns.length), returnCount: returns.length };
+  }
+
+  // Structural checks a set must pass before we offer it for download.
+  function validate(doc) {
+    const problems = [];
+    const ls = liveSet(doc);
+    if (!ls) return ['No LiveSet element.'];
+    const ids = new Set();
+    let max = 0;
+    const walk = (e) => {
+      for (let n = e.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType !== 1) continue;
+        if (POINTEE_RE.test(n.nodeName) && n.hasAttribute('Id')) {
+          const id = n.getAttribute('Id');
+          if (ids.has(id)) problems.push(`Duplicate automation id ${id} (${n.nodeName}).`);
+          ids.add(id);
+          max = Math.max(max, +id);
+        }
+        walk(n);
+      }
+    };
+    walk(doc.documentElement);
+    const np = +pathVal(ls, 'NextPointeeId');
+    if (np && np <= max) problems.push(`NextPointeeId ${np} is not above the largest id ${max}.`);
+    const tids = new Set();
+    const tracks = trackList(ls);
+    for (const t of tracks) {
+      const id = t.getAttribute('Id');
+      if (tids.has(id)) problems.push(`Duplicate track id ${id}.`);
+      tids.add(id);
+    }
+    const returnsN = tracks.filter((t) => t.nodeName === 'ReturnTrack').length;
+    for (const t of tracks) {
+      const n = kids(child(trackMixer(t), 'Sends')).length;
+      if (n !== returnsN) problems.push(`Track ${trackName(t).name} has ${n} sends for ${returnsN} returns.`);
+      const g = pathVal(t, 'TrackGroupId');
+      if (g && g !== '-1' && !tids.has(g) && !tracks.some((x) => x.getAttribute('Id') === g)) problems.push(`Track ${trackName(t).name} points at a missing group ${g}.`);
+    }
+    return problems;
+  }
+
+  // ---------------------------------------------------------------- (de)serialise
+  function serialize(doc, XMLSerializerImpl) {
+    let s = new XMLSerializerImpl().serializeToString(doc);
+    if (!/^<\?xml/.test(s)) s = '<?xml version="1.0" encoding="UTF-8"?>\n' + s;
+    // Match Live's own spacing for empty elements (<X Value="1" />) so diffs stay small.
+    s = s.replace(/"\/>/g, '" />').replace(/<([A-Za-z][\w.]*)\/>/g, '<$1 />');
+    if (!s.endsWith('\n')) s += '\n';
+    return s;
+  }
+
+  function isGzip(bytes) { return bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b; }
+
+  // ---------------------------------------------------------------- exports
+  const api = {
+    PALETTE, ROLES, ROLE_BY_ID, TEMPLATE_RECIPES, DEVICE_NAMES,
+    version, inspect, checkFiles, planOrganise, applyOrganise, buildTemplate, validate, serialize, isGzip,
+    classify, suggestName, timeSigFromCode, timeSigCode, toDb, flattenDevices,
+    _internal: { kids, child, path, pathVal, desc, trackList, liveSet, maxPointee, paletteFromV10Track, v10TrackFromPalette },
+  };
+  root.SessionTools = Object.assign(root.SessionTools || {}, { als: api });
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script id="loudness-src">/*
+ * Session Tools: loudness measurement (ITU-R BS.1770-4 / EBU R128) for exported
+ * mixdowns and stems, plus WAV and AIFF readers so the numbers come from the exact
+ * samples Live wrote, at the file's own sample rate.
+ */
+(function (root) {
+  'use strict';
+
+  // ---------------------------------------------------------------- file readers
+  function ascii(dv, o, n) { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(dv.getUint8(o + i)); return s; }
+
+  function decodeWav(buf) {
+    const dv = new DataView(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength);
+    const riff = ascii(dv, 0, 4);
+    if ((riff !== 'RIFF' && riff !== 'RF64') || ascii(dv, 8, 4) !== 'WAVE') return null;
+    let o = 12, fmt = null, data = null, ds64Size = null;
+    while (o + 8 <= dv.byteLength) {
+      const id = ascii(dv, o, 4);
+      let size = dv.getUint32(o + 4, true);
+      if (id === 'ds64') ds64Size = Number(dv.getBigUint64(o + 16, true));
+      if (id === 'data' && size === 0xffffffff && ds64Size != null) size = ds64Size;
+      if (id === 'fmt ') {
+        let format = dv.getUint16(o + 8, true);
+        const channels = dv.getUint16(o + 10, true);
+        const sampleRate = dv.getUint32(o + 12, true);
+        const bits = dv.getUint16(o + 22, true);
+        if (format === 0xfffe && size >= 40) format = dv.getUint16(o + 32, true);
+        fmt = { format, channels, sampleRate, bits };
+      } else if (id === 'data') {
+        data = { offset: o + 8, size: Math.min(size, dv.byteLength - o - 8) };
+        if (fmt) break;
+      }
+      o += 8 + size + (size & 1);
+    }
+    if (!fmt || !data) throw new Error('WAV file has no fmt or data chunk.');
+    return readPcm(dv, data.offset, data.size, fmt.channels, fmt.bits, fmt.format === 3, true, fmt.sampleRate);
+  }
+
+  function readExtended(dv, o) {
+    // 80-bit IEEE 754 extended, used by AIFF for the sample rate.
+    const exp = dv.getUint16(o) & 0x7fff;
+    const hi = dv.getUint32(o + 2), lo = dv.getUint32(o + 6);
+    if (!exp && !hi && !lo) return 0;
+    return (hi * 2 ** 32 + lo) * 2 ** (exp - 16383 - 63);
+  }
+
+  function decodeAiff(buf) {
+    const dv = new DataView(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength);
+    if (ascii(dv, 0, 4) !== 'FORM') return null;
+    const kind = ascii(dv, 8, 4);
+    if (kind !== 'AIFF' && kind !== 'AIFC') return null;
+    let o = 12, comm = null, ssnd = null;
+    while (o + 8 <= dv.byteLength) {
+      const id = ascii(dv, o, 4);
+      const size = dv.getUint32(o + 4);
+      if (id === 'COMM') {
+        const channels = dv.getUint16(o + 8);
+        const bits = dv.getUint16(o + 14);
+        const sampleRate = readExtended(dv, o + 16);
+        let comp = 'NONE';
+        if (kind === 'AIFC' && size >= 22) comp = ascii(dv, o + 26, 4);
+        comm = { channels, bits, sampleRate, comp };
+      } else if (id === 'SSND') {
+        const offset = dv.getUint32(o + 8);
+        ssnd = { offset: o + 16 + offset, size: Math.min(size - 8 - offset, dv.byteLength - o - 16 - offset) };
+      }
+      o += 8 + size + (size & 1);
+    }
+    if (!comm || !ssnd) throw new Error('AIFF file has no COMM or SSND chunk.');
+    const c = comm.comp.toLowerCase();
+    const little = c === 'sowt';
+    const float = c === 'fl32' || c === 'fl64';
+    if (!['none', 'sowt', 'fl32', 'fl64', 'in24', 'in32', 'twos'].includes(c)) throw new Error(`AIFF compression "${comm.comp}" is not supported.`);
+    return readPcm(dv, ssnd.offset, ssnd.size, comm.channels, c === 'fl64' ? 64 : c === 'fl32' ? 32 : comm.bits, float, little, comm.sampleRate);
+  }
+
+  function readPcm(dv, offset, size, channels, bits, float, little, sampleRate) {
+    const bps = Math.ceil(bits / 8);
+    const frames = Math.floor(size / (bps * channels));
+    const out = [];
+    for (let c = 0; c < channels; c++) out.push(new Float32Array(frames));
+    let o = offset;
+    for (let i = 0; i < frames; i++) {
+      for (let c = 0; c < channels; c++) {
+        let v;
+        if (float) v = bps === 8 ? dv.getFloat64(o, little) : dv.getFloat32(o, little);
+        else if (bps === 1) v = (dv.getUint8(o) - 128) / 128; // 8-bit WAV is unsigned
+        else if (bps === 2) v = dv.getInt16(o, little) / 32768;
+        else if (bps === 3) {
+          const b0 = dv.getUint8(o), b1 = dv.getUint8(o + 1), b2 = dv.getUint8(o + 2);
+          let x = little ? (b0 | (b1 << 8) | (b2 << 16)) : ((b0 << 16) | (b1 << 8) | b2);
+          if (x & 0x800000) x -= 0x1000000;
+          v = x / 8388608;
+        } else v = dv.getInt32(o, little) / 2147483648;
+        out[c][i] = v;
+        o += bps;
+      }
+    }
+    return { sampleRate, channels: out, bits, float };
+  }
+
+  function decode(buf) {
+    return decodeWav(buf) || decodeAiff(buf);
+  }
+
+  // ---------------------------------------------------------------- filters
+  // K-weighting for any sample rate (the same derivation libebur128 uses).
+  function kWeighting(fs) {
+    let f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+    let K = Math.tan(Math.PI * f0 / fs);
+    const Vh = Math.pow(10, G / 20), Vb = Math.pow(Vh, 0.4996667741545416);
+    let a0 = 1 + K / Q + K * K;
+    const pre = {
+      b: [(Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0],
+      a: [2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0],
+    };
+    f0 = 38.13547087602444; Q = 0.5003270373238773;
+    K = Math.tan(Math.PI * f0 / fs);
+    a0 = 1 + K / Q + K * K;
+    const rlb = { b: [1, -2, 1], a: [2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0] };
+    return [pre, rlb];
+  }
+
+  // 4x oversampled true peak with a windowed-sinc interpolator (48 taps, 12 per phase).
+  let tpCache = null;
+  function truePeakTaps() {
+    if (tpCache) return tpCache;
+    const L = 4, N = 48, taps = [];
+    for (let p = 0; p < L; p++) {
+      const ph = [];
+      for (let k = 0; k < N / L; k++) {
+        const n = k * L + p - (N - 1) / 2 + 0.5;
+        const t = n / L;
+        const sinc = t === 0 ? 1 : Math.sin(Math.PI * t) / (Math.PI * t);
+        const w = 0.5 * (1 - Math.cos((2 * Math.PI * (k * L + p + 0.5)) / N));
+        ph.push(sinc * w);
+      }
+      const sum = ph.reduce((a, b) => a + b, 0);
+      taps.push(ph.map((v) => v / sum));
+    }
+    tpCache = taps;
+    return taps;
+  }
+
+  function truePeak(x) {
+    const taps = truePeakTaps();
+    const M = taps[0].length;
+    let peak = 0;
+    for (let i = 0; i < x.length; i++) {
+      const a = Math.abs(x[i]);
+      if (a > peak) peak = a;
+    }
+    // Only interpolate around loud samples: the oversampled peak can exceed a sample by
+    // a few dB at most, so samples quieter than peak - 6 dB cannot hold it.
+    const floor = peak * 0.5;
+    let tp = peak;
+    for (let i = M; i < x.length; i++) {
+      if (Math.abs(x[i - (M >> 1)]) < floor) continue;
+      for (let p = 0; p < 4; p++) {
+        const h = taps[p];
+        let s = 0;
+        for (let k = 0; k < M; k++) s += h[k] * x[i - k];
+        const a = Math.abs(s);
+        if (a > tp) tp = a;
+      }
+    }
+    return { samplePeak: peak, truePeak: tp };
+  }
+
+  // ---------------------------------------------------------------- measurement
+  const lufs = (ms) => (ms > 0 ? -0.691 + 10 * Math.log10(ms) : -Infinity);
+  const db = (v) => (v > 0 ? 20 * Math.log10(v) : -Infinity);
+
+  // Energy of each 100 ms segment, K-weighted and summed over channels. Momentary
+  // (400 ms) and short-term (3 s) blocks with a 100 ms hop are sums of these, so the
+  // filtered signal never has to be stored.
+  function segmentEnergies(chans, fs) {
+    const [pre, rlb] = kWeighting(fs);
+    const H = Math.round(0.1 * fs);
+    const nSeg = Math.floor(chans[0].length / H);
+    const seg = new Float64Array(nSeg);
+    chans.forEach((x, c) => {
+      const w = chans.length > 3 && c >= 3 ? 1.41 : 1;
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0, u1 = 0, u2 = 0, z1 = 0, z2 = 0;
+      const [b0, b1, b2] = pre.b, [a1, a2] = pre.a, [c1, c2] = rlb.a;
+      for (let k = 0; k < nSeg; k++) {
+        let e = 0;
+        for (let i = k * H, end = i + H; i < end; i++) {
+          const v = x[i];
+          const y = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+          x2 = x1; x1 = v; y2 = y1; y1 = y;
+          const z = y - 2 * u1 + u2 - c1 * z1 - c2 * z2;
+          u2 = u1; u1 = y; z2 = z1; z1 = z;
+          e += z * z;
+        }
+        seg[k] += w * e;
+      }
+    });
+    return { seg, H };
+  }
+
+  function blockPowers(segs, n) {
+    const { seg, H } = segs;
+    const out = [];
+    let acc = 0;
+    for (let k = 0; k < seg.length; k++) {
+      acc += seg[k];
+      if (k >= n) acc -= seg[k - n];
+      if (k >= n - 1) out.push(Math.max(0, acc) / (n * H));
+    }
+    return out;
+  }
+
+  function gatedLoudness(powers) {
+    const abs = powers.filter((z) => lufs(z) > -70);
+    if (!abs.length) return -Infinity;
+    const mean = abs.reduce((a, b) => a + b, 0) / abs.length;
+    const rel = lufs(mean) - 10;
+    const g = abs.filter((z) => lufs(z) > rel);
+    return lufs(g.reduce((a, b) => a + b, 0) / g.length);
+  }
+
+  function loudnessRange(shortPowers) {
+    const abs = shortPowers.filter((z) => lufs(z) > -70);
+    if (abs.length < 2) return 0;
+    const mean = abs.reduce((a, b) => a + b, 0) / abs.length;
+    const rel = lufs(mean) - 20;
+    const vals = abs.map(lufs).filter((l) => l > rel).sort((a, b) => a - b);
+    if (vals.length < 2) return 0;
+    const q = (p) => vals[Math.min(vals.length - 1, Math.max(0, Math.round(p * (vals.length - 1))))];
+    return q(0.95) - q(0.10);
+  }
+
+  function analyse(audio) {
+    const fs = audio.sampleRate;
+    const chans = audio.channels.slice(0, 5);
+    const segs = segmentEnergies(chans, fs);
+    const momentary = blockPowers(segs, 4);
+    const short = blockPowers(segs, 30);
+    const integrated = gatedLoudness(momentary);
+    let tp = 0, sp = 0, clipped = 0, dcMax = 0, rms = 0;
+    for (const c of chans) {
+      const r = truePeak(c);
+      tp = Math.max(tp, r.truePeak); sp = Math.max(sp, r.samplePeak);
+      let run = 0, sum = 0, sq = 0;
+      for (let i = 0; i < c.length; i++) {
+        const v = c[i];
+        sum += v; sq += v * v;
+        if (Math.abs(v) >= 0.9999) { run++; if (run === 3) clipped++; } else run = 0;
+      }
+      dcMax = Math.max(dcMax, Math.abs(sum / Math.max(1, c.length)));
+      rms = Math.max(rms, Math.sqrt(sq / Math.max(1, c.length)));
+    }
+    let correlation = null;
+    if (chans.length === 2) {
+      let lr = 0, ll = 0, rr = 0;
+      const [L, R] = chans;
+      for (let i = 0; i < L.length; i++) { lr += L[i] * R[i]; ll += L[i] * L[i]; rr += R[i] * R[i]; }
+      correlation = ll > 0 && rr > 0 ? lr / Math.sqrt(ll * rr) : null;
+    }
+    // Low-end mono check: correlation below 150 Hz, where phase problems hurt most.
+    let lowCorrelation = null;
+    if (chans.length === 2) {
+      const lp = lowpass(150, fs);
+      const [b0, b1, b2] = lp.b, [a1, a2] = lp.a;
+      const [X, Y] = chans;
+      let lr = 0, ll = 0, rr = 0, p1 = 0, p2 = 0, q1 = 0, q2 = 0, r1 = 0, r2 = 0, s1 = 0, s2 = 0;
+      for (let i = 0; i < X.length; i++) {
+        const l = b0 * X[i] + b1 * p1 + b2 * p2 - a1 * q1 - a2 * q2; p2 = p1; p1 = X[i]; q2 = q1; q1 = l;
+        const r = b0 * Y[i] + b1 * r1 + b2 * r2 - a1 * s1 - a2 * s2; r2 = r1; r1 = Y[i]; s2 = s1; s1 = r;
+        lr += l * r; ll += l * l; rr += r * r;
+      }
+      lowCorrelation = ll > 1e-9 && rr > 1e-9 ? lr / Math.sqrt(ll * rr) : null;
+    }
+    const intLufs = integrated;
+    return {
+      sampleRate: fs,
+      channels: chans.length,
+      seconds: chans[0].length / fs,
+      bits: audio.bits,
+      integrated: intLufs,
+      momentaryMax: momentary.length ? Math.max(...momentary.map(lufs)) : -Infinity,
+      shortTermMax: short.length ? Math.max(...short.map(lufs)) : -Infinity,
+      range: loudnessRange(short),
+      truePeak: db(tp),
+      samplePeak: db(sp),
+      plr: Number.isFinite(intLufs) ? db(tp) - intLufs : null,
+      rms: db(rms),
+      clippedRuns: clipped,
+      dcOffset: dcMax,
+      correlation,
+      lowCorrelation,
+      silent: !Number.isFinite(intLufs) || sp < 1e-4,
+    };
+  }
+
+  function lowpass(fc, fs) {
+    const w = 2 * Math.PI * fc / fs, c = Math.cos(w), al = Math.sin(w) / (2 * Math.SQRT1_2);
+    const a0 = 1 + al;
+    return { b: [(1 - c) / 2 / a0, (1 - c) / a0, (1 - c) / 2 / a0], a: [-2 * c / a0, (1 - al) / a0] };
+  }
+
+  // ---------------------------------------------------------------- project assessment
+  const TARGETS = {
+    spotify: { label: 'Spotify, YouTube, Tidal', lufs: -14, tp: -1 },
+    apple: { label: 'Apple Music', lufs: -16, tp: -1 },
+    club: { label: 'Club and DJ masters', lufs: -9, tp: -0.3 },
+    soundcloud: { label: 'SoundCloud and Bandcamp (loud)', lufs: -11, tp: -1 },
+    podcast: { label: 'Podcast (spoken word)', lufs: -16, tp: -1.5 },
+    broadcast: { label: 'Broadcast (EBU R128)', lufs: -23, tp: -1 },
+    premaster: { label: 'Pre-master for a mastering engineer', lufs: null, tp: -6 },
+  };
+
+  const MIX_RE = /(master|mixdown|mix|final|bounce|print|full)/i;
+
+  // results: [{ name, metrics }]. Picks the mixdown, then checks it against the
+  // target and checks every stem for problems that show up across the project.
+  function assess(results, targetId, mixName) {
+    const target = TARGETS[targetId] || TARGETS.spotify;
+    const ok = results.filter((r) => r.metrics);
+    let mix = mixName ? ok.find((r) => r.name === mixName) : null;
+    if (!mix) {
+      const named = ok.filter((r) => MIX_RE.test(r.name));
+      mix = (named.length ? named : ok.length === 1 ? ok : []).sort((a, b) => b.metrics.integrated - a.metrics.integrated)[0] || null;
+    }
+    const stems = ok.filter((r) => r !== mix);
+    const notes = [];
+    const add = (level, msg, who) => notes.push({ level, msg, who: who || null });
+
+    if (mix) {
+      const m = mix.metrics;
+      if (target.lufs != null && Number.isFinite(m.integrated)) {
+        const diff = m.integrated - target.lufs;
+        if (diff > 1) add('info', `${mix.name} is ${diff.toFixed(1)} LU louder than ${target.label} (${target.lufs} LUFS). Those services turn it down by about ${diff.toFixed(1)} dB, so extra limiting buys nothing there.`, mix.name);
+        else if (diff < -1) add('warn', `${mix.name} is ${(-diff).toFixed(1)} LU quieter than ${target.label} (${target.lufs} LUFS). Raise it by about ${(-diff).toFixed(1)} dB, keeping the true peak under ${target.tp} dBTP.`, mix.name);
+        else add('ok', `${mix.name} sits on the ${target.label} target (${m.integrated.toFixed(1)} LUFS against ${target.lufs}).`, mix.name);
+      }
+      if (m.truePeak > target.tp) add('error', `${mix.name} peaks at ${m.truePeak.toFixed(1)} dBTP, above the ${target.tp} dBTP ceiling. Lower the limiter ceiling or the output.`, mix.name);
+      if (targetId === 'premaster' && Number.isFinite(m.truePeak) && m.truePeak < -12) add('info', `${mix.name} peaks at ${m.truePeak.toFixed(1)} dBTP. A pre-master around -6 dBTP is easier to work with.`, mix.name);
+      if (m.plr != null && m.plr < 6 && targetId !== 'club') add('warn', `${mix.name} has a peak-to-loudness ratio of ${m.plr.toFixed(1)} dB, which usually means heavy limiting. Above 8 dB keeps more punch.`, mix.name);
+      if (m.lowCorrelation != null && m.lowCorrelation < 0.5) add('warn', `The low end of ${mix.name} is wide or out of phase below 150 Hz (correlation ${m.lowCorrelation.toFixed(2)}). It can thin out in mono and on club systems.`, mix.name);
+    } else if (ok.length) {
+      add('info', 'No mixdown found among these files. Name the full mix with "mix" or "master" in it, or pick it from the list, to check it against the target.');
+    }
+
+    for (const r of ok) {
+      const m = r.metrics;
+      if (m.clippedRuns) add('error', `${r.name} has ${m.clippedRuns} clipped section${m.clippedRuns > 1 ? 's' : ''} (3 or more samples at full scale in a row).`, r.name);
+      if (m.silent) add('warn', `${r.name} is silent or nearly silent.`, r.name);
+      if (m.dcOffset > 0.005) add('warn', `${r.name} has a DC offset of ${(m.dcOffset * 100).toFixed(2)}%. A high-pass filter or Utility's DC filter removes it.`, r.name);
+      if (m.correlation != null && m.correlation < 0) add('warn', `${r.name} is mostly out of phase between left and right (correlation ${m.correlation.toFixed(2)}). It will cancel in mono.`, r.name);
+    }
+    if (mix) {
+      for (const s of stems) {
+        if (s.metrics.truePeak > 0) add('warn', `${s.name} peaks above 0 dBTP (${s.metrics.truePeak.toFixed(1)}). Stems for a mix engineer are safer peaking under -3 dBTP.`, s.name);
+        if (Number.isFinite(s.metrics.integrated) && s.metrics.integrated > mix.metrics.integrated + 0.5) add('info', `${s.name} measures louder than the mixdown, which suggests the mix bus or a group is pulling it down a lot.`, s.name);
+      }
+    }
+    const rates = new Set(ok.map((r) => r.metrics.sampleRate));
+    if (rates.size > 1) add('warn', `The files use different sample rates (${Array.from(rates).join(', ')} Hz). Export everything from Live at one rate.`);
+    const lens = ok.filter((r) => !r.metrics.silent).map((r) => r.metrics.seconds);
+    if (lens.length > 1 && Math.max(...lens) - Math.min(...lens) > 0.05) add('info', 'The files are not all the same length. Stems exported together from Live line up from bar 1; different lengths usually mean they came from different exports.');
+
+    // Stem balance: share of each stem in the summed loudness.
+    const balance = stems.filter((s) => Number.isFinite(s.metrics.integrated)).map((s) => ({ name: s.name, lufs: s.metrics.integrated }));
+    const total = balance.reduce((a, b) => a + Math.pow(10, b.lufs / 10), 0);
+    for (const b of balance) b.share = total ? Math.pow(10, b.lufs / 10) / total : 0;
+    balance.sort((a, b) => b.lufs - a.lufs);
+
+    const gain = mix && target.lufs != null && Number.isFinite(mix.metrics.integrated) ? target.lufs - mix.metrics.integrated : null;
+    const headroomAfterGain = gain != null ? target.tp - (mix.metrics.truePeak + gain) : null;
+    return { target, mix: mix ? mix.name : null, gain, headroomAfterGain, notes, balance };
+  }
+
+  const api = { decode, decodeWav, decodeAiff, analyse, assess, TARGETS, kWeighting, truePeak };
+  root.SessionTools = Object.assign(root.SessionTools || {}, { loudness: api });
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script>window.SessionTools.sampleSet = "\u003c?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\u003cAbleton MajorVersion=\"5\" MinorVersion=\"12.0_12049\" SchemaChangeCount=\"7\" Creator=\"Ableton Live 12.1.5\" Revision=\"\">\n\t\u003cLiveSet>\n\t\t\u003cNextPointeeId Value=\"214\" />\n\t\t\u003cOverwriteProtectionNumber Value=\"3073\" />\n\t\t\u003cLomId Value=\"0\" />\n\t\t\u003cTracks>\n\t\t\t\u003cGroupTrack Id=\"10\" SelectedToolPanel=\"7\">\n\t\t\t\t\u003cLomId Value=\"0\" />\n\t\t\t\t\u003cName>\u003cEffectiveName Value=\"Group\" />\u003cUserName Value=\"\" />\u003cAnnotation Value=\"\" />\u003cMemorizedFirstClipName Value=\"\" />\u003c/Name>\n\t\t\t\t\u003cColor Value=\"20\" />\n\t\t\t\t\u003cAutomationEnvelopes>\u003cEnvelopes>\u003c/Envelopes>\u003c/AutomationEnvelopes>\n\t\t\t\t\u003cTrackGroupId Value=\"-1\" />\n\t\t\t\t\u003cFreeze Value=\"false\" />\n\t\t\t\t\u003cDeviceChain>\n\t\t\t\t\t\u003cMixer>\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"104\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cSends>\u003cTrackSendHolder Id=\"0\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"100\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"101\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003cTrackSendHolder Id=\"1\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"102\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"103\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003c/Sends>\u003cSpeaker>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"105\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"106\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Speaker>\u003cVolume>\u003cLomId Value=\"0\" />\u003cManual Value=\"1\" />\u003cAutomationTarget Id=\"107\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"108\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Volume>\u003cPan>\u003cLomId Value=\"0\" />\u003cManual Value=\"0\" />\u003cAutomationTarget Id=\"109\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"110\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Pan>\u003cSoloSink Value=\"false\" />\u003c/Mixer>\n\t\t\t\t\t\n\t\t\t\t\t\u003cDeviceChain>\u003cDevices>\u003c/Devices>\u003cSignalModulations />\u003c/DeviceChain>\n\t\t\t\t\u003c/DeviceChain>\n\t\t\t\u003c/GroupTrack>\n\t\t\t\u003cMidiTrack Id=\"11\" SelectedToolPanel=\"7\">\n\t\t\t\t\u003cLomId Value=\"0\" />\n\t\t\t\t\u003cName>\u003cEffectiveName Value=\"1-MIDI\" />\u003cUserName Value=\"\" />\u003cAnnotation Value=\"\" />\u003cMemorizedFirstClipName Value=\"\" />\u003c/Name>\n\t\t\t\t\u003cColor Value=\"20\" />\n\t\t\t\t\u003cAutomationEnvelopes>\u003cEnvelopes>\u003c/Envelopes>\u003c/AutomationEnvelopes>\n\t\t\t\t\u003cTrackGroupId Value=\"10\" />\n\t\t\t\t\u003cFreeze Value=\"false\" />\n\t\t\t\t\u003cDeviceChain>\n\t\t\t\t\t\u003cMixer>\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"116\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cSends>\u003cTrackSendHolder Id=\"0\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.5\" />\u003cAutomationTarget Id=\"112\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"113\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003cTrackSendHolder Id=\"1\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"114\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"115\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003c/Sends>\u003cSpeaker>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"117\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"118\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Speaker>\u003cVolume>\u003cLomId Value=\"0\" />\u003cManual Value=\"1\" />\u003cAutomationTarget Id=\"119\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"120\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Volume>\u003cPan>\u003cLomId Value=\"0\" />\u003cManual Value=\"0\" />\u003cAutomationTarget Id=\"121\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"122\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Pan>\u003cSoloSink Value=\"false\" />\u003c/Mixer>\n\t\t\t\t\t\u003cMainSequencer>\u003cClipSlotList>\u003cClipSlot Id=\"0\">\u003cLomId Value=\"0\" />\u003cClipSlot>\u003cValue>\u003cMidiClip Id=\"0\" Time=\"0\">\u003cName Value=\"beat A\" />\u003cColor Value=\"3\" />\u003cNotes>\u003cKeyTracks />\u003c/Notes>\u003cEnvelopes>\u003cEnvelopes />\u003c/Envelopes>\u003c/MidiClip>\u003c/Value>\u003c/ClipSlot>\u003cHasStop Value=\"true\" />\u003c/ClipSlot>\u003cClipSlot Id=\"1\">\u003cLomId Value=\"0\" />\u003cClipSlot>\u003cValue>\u003c/Value>\u003c/ClipSlot>\u003cHasStop Value=\"true\" />\u003c/ClipSlot>\u003c/ClipSlotList>\u003cClipTimeable>\u003cArrangerAutomation>\u003cEvents>\u003c/Events>\u003c/ArrangerAutomation>\u003c/ClipTimeable>\u003c/MainSequencer>\u003cFreezeSequencer>\u003cClipSlotList />\u003c/FreezeSequencer>\n\t\t\t\t\t\u003cDeviceChain>\u003cDevices>\u003cDrumGroupDevice Id=\"0\">\u003cLomId Value=\"0\" />\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"111\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cUserName Value=\"\" />\u003c/DrumGroupDevice>\u003c/Devices>\u003cSignalModulations />\u003c/DeviceChain>\n\t\t\t\t\u003c/DeviceChain>\n\t\t\t\u003c/MidiTrack>\n\t\t\t\u003cAudioTrack Id=\"12\" SelectedToolPanel=\"7\">\n\t\t\t\t\u003cLomId Value=\"0\" />\n\t\t\t\t\u003cName>\u003cEffectiveName Value=\"Lead Vox\" />\u003cUserName Value=\"Lead Vox\" />\u003cAnnotation Value=\"\" />\u003cMemorizedFirstClipName Value=\"\" />\u003c/Name>\n\t\t\t\t\u003cColor Value=\"20\" />\n\t\t\t\t\u003cAutomationEnvelopes>\u003cEnvelopes>\u003c/Envelopes>\u003c/AutomationEnvelopes>\n\t\t\t\t\u003cTrackGroupId Value=\"-1\" />\n\t\t\t\t\u003cFreeze Value=\"false\" />\n\t\t\t\t\u003cDeviceChain>\n\t\t\t\t\t\u003cMixer>\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"129\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cSends>\u003cTrackSendHolder Id=\"0\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"125\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"126\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003cTrackSendHolder Id=\"1\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"127\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"128\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003c/Sends>\u003cSpeaker>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"130\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"131\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Speaker>\u003cVolume>\u003cLomId Value=\"0\" />\u003cManual Value=\"1.8\" />\u003cAutomationTarget Id=\"132\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"133\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Volume>\u003cPan>\u003cLomId Value=\"0\" />\u003cManual Value=\"0\" />\u003cAutomationTarget Id=\"134\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"135\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Pan>\u003cSoloSink Value=\"false\" />\u003c/Mixer>\n\t\t\t\t\t\u003cMainSequencer>\u003cClipSlotList>\u003cClipSlot Id=\"0\">\u003cLomId Value=\"0\" />\u003cClipSlot>\u003cValue>\u003c/Value>\u003c/ClipSlot>\u003cHasStop Value=\"true\" />\u003c/ClipSlot>\u003cClipSlot Id=\"1\">\u003cLomId Value=\"0\" />\u003cClipSlot>\u003cValue>\u003c/Value>\u003c/ClipSlot>\u003cHasStop Value=\"true\" />\u003c/ClipSlot>\u003c/ClipSlotList>\u003cSample>\u003cArrangerAutomation>\u003cEvents>\u003cAudioClip Id=\"0\" Time=\"0\">\u003cName Value=\"take 3\" />\u003cColor Value=\"7\" />\u003cSampleRef>\u003cFileRef>\u003cRelativePathType Value=\"3\" />\u003cRelativePath Value=\"Samples/Recorded/take 3.wav\" />\u003cPath Value=\"/Users/ol/Music/Night Drive Project/Samples/Recorded/take 3.wav\" />\u003cType Value=\"1\" />\u003cLivePackName Value=\"\" />\u003cLivePackId Value=\"\" />\u003cOriginalFileSize Value=\"1000\" />\u003cOriginalCrc Value=\"1\" />\u003c/FileRef>\u003cLastModDate Value=\"0\" />\u003cSourceContext />\u003cSampleUsageHint Value=\"0\" />\u003cDefaultDuration Value=\"1000\" />\u003cDefaultSampleRate Value=\"48000\" />\u003c/SampleRef>\u003cEnvelopes>\u003cEnvelopes />\u003c/Envelopes>\u003c/AudioClip>\u003c/Events>\u003c/ArrangerAutomation>\u003c/Sample>\u003c/MainSequencer>\u003cFreezeSequencer>\u003cClipSlotList />\u003c/FreezeSequencer>\n\t\t\t\t\t\u003cDeviceChain>\u003cDevices>\u003cEq8 Id=\"0\">\u003cLomId Value=\"0\" />\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"123\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cUserName Value=\"\" />\u003c/Eq8>\u003cCompressor2 Id=\"0\">\u003cLomId Value=\"0\" />\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"false\" />\u003cAutomationTarget Id=\"124\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cUserName Value=\"\" />\u003c/Compressor2>\u003c/Devices>\u003cSignalModulations />\u003c/DeviceChain>\n\t\t\t\t\u003c/DeviceChain>\n\t\t\t\u003c/AudioTrack>\n\t\t\t\u003cAudioTrack Id=\"13\" SelectedToolPanel=\"7\">\n\t\t\t\t\u003cLomId Value=\"0\" />\n\t\t\t\t\u003cName>\u003cEffectiveName Value=\"3-Audio\" />\u003cUserName Value=\"\" />\u003cAnnotation Value=\"\" />\u003cMemorizedFirstClipName Value=\"\" />\u003c/Name>\n\t\t\t\t\u003cColor Value=\"20\" />\n\t\t\t\t\u003cAutomationEnvelopes>\u003cEnvelopes>\u003c/Envelopes>\u003c/AutomationEnvelopes>\n\t\t\t\t\u003cTrackGroupId Value=\"-1\" />\n\t\t\t\t\u003cFreeze Value=\"false\" />\n\t\t\t\t\u003cDeviceChain>\n\t\t\t\t\t\u003cMixer>\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"140\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cSends>\u003cTrackSendHolder Id=\"0\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"136\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"137\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003cTrackSendHolder Id=\"1\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"138\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"139\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003c/Sends>\u003cSpeaker>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"141\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"142\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Speaker>\u003cVolume>\u003cLomId Value=\"0\" />\u003cManual Value=\"1\" />\u003cAutomationTarget Id=\"143\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"144\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Volume>\u003cPan>\u003cLomId Value=\"0\" />\u003cManual Value=\"0\" />\u003cAutomationTarget Id=\"145\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"146\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Pan>\u003cSoloSink Value=\"false\" />\u003c/Mixer>\n\t\t\t\t\t\u003cMainSequencer>\u003cClipSlotList>\u003cClipSlot Id=\"0\">\u003cLomId Value=\"0\" />\u003cClipSlot>\u003cValue>\u003c/Value>\u003c/ClipSlot>\u003cHasStop Value=\"true\" />\u003c/ClipSlot>\u003cClipSlot Id=\"1\">\u003cLomId Value=\"0\" />\u003cClipSlot>\u003cValue>\u003c/Value>\u003c/ClipSlot>\u003cHasStop Value=\"true\" />\u003c/ClipSlot>\u003c/ClipSlotList>\u003cSample>\u003cArrangerAutomation>\u003cEvents>\u003cAudioClip Id=\"0\" Time=\"0\">\u003cName Value=\"Amen Break\" />\u003cColor Value=\"7\" />\u003cSampleRef>\u003cFileRef>\u003cRelativePathType Value=\"1\" />\u003cRelativePath Value=\"../../Downloads/Amen Break.wav\" />\u003cPath Value=\"/Users/ol/Downloads/Amen Break.wav\" />\u003cType Value=\"1\" />\u003cLivePackName Value=\"\" />\u003cLivePackId Value=\"\" />\u003cOriginalFileSize Value=\"1000\" />\u003cOriginalCrc Value=\"1\" />\u003c/FileRef>\u003cLastModDate Value=\"0\" />\u003cSourceContext />\u003cSampleUsageHint Value=\"0\" />\u003cDefaultDuration Value=\"1000\" />\u003cDefaultSampleRate Value=\"48000\" />\u003c/SampleRef>\u003cEnvelopes>\u003cEnvelopes />\u003c/Envelopes>\u003c/AudioClip>\u003c/Events>\u003c/ArrangerAutomation>\u003c/Sample>\u003c/MainSequencer>\u003cFreezeSequencer>\u003cClipSlotList />\u003c/FreezeSequencer>\n\t\t\t\t\t\u003cDeviceChain>\u003cDevices>\u003c/Devices>\u003cSignalModulations />\u003c/DeviceChain>\n\t\t\t\t\u003c/DeviceChain>\n\t\t\t\u003c/AudioTrack>\n\t\t\t\u003cMidiTrack Id=\"14\" SelectedToolPanel=\"7\">\n\t\t\t\t\u003cLomId Value=\"0\" />\n\t\t\t\t\u003cName>\u003cEffectiveName Value=\"Glass Keys\" />\u003cUserName Value=\"\" />\u003cAnnotation Value=\"\" />\u003cMemorizedFirstClipName Value=\"\" />\u003c/Name>\n\t\t\t\t\u003cColor Value=\"20\" />\n\t\t\t\t\u003cAutomationEnvelopes>\u003cEnvelopes>\u003cAutomationEnvelope Id=\"0\">\u003cEnvelopeTarget>\u003cPointeeId Value=\"110\" />\u003c/EnvelopeTarget>\u003c/AutomationEnvelope>\u003c/Envelopes>\u003c/AutomationEnvelopes>\n\t\t\t\t\u003cTrackGroupId Value=\"-1\" />\n\t\t\t\t\u003cFreeze Value=\"false\" />\n\t\t\t\t\u003cDeviceChain>\n\t\t\t\t\t\u003cMixer>\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"154\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cSends>\u003cTrackSendHolder Id=\"0\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"150\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"151\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003cTrackSendHolder Id=\"1\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"152\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"153\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003c/Sends>\u003cSpeaker>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"155\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"156\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Speaker>\u003cVolume>\u003cLomId Value=\"0\" />\u003cManual Value=\"1\" />\u003cAutomationTarget Id=\"157\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"158\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Volume>\u003cPan>\u003cLomId Value=\"0\" />\u003cManual Value=\"0\" />\u003cAutomationTarget Id=\"159\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"160\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Pan>\u003cSoloSink Value=\"false\" />\u003c/Mixer>\n\t\t\t\t\t\u003cMainSequencer>\u003cClipSlotList>\u003cClipSlot Id=\"0\">\u003cLomId Value=\"0\" />\u003cClipSlot>\u003cValue>\u003cMidiClip Id=\"0\" Time=\"0\">\u003cName Value=\"chords\" />\u003cColor Value=\"9\" />\u003cNotes>\u003cKeyTracks />\u003c/Notes>\u003cEnvelopes>\u003cEnvelopes />\u003c/Envelopes>\u003c/MidiClip>\u003c/Value>\u003c/ClipSlot>\u003cHasStop Value=\"true\" />\u003c/ClipSlot>\u003cClipSlot Id=\"1\">\u003cLomId Value=\"0\" />\u003cClipSlot>\u003cValue>\u003cMidiClip Id=\"0\" Time=\"0\">\u003cName Value=\"chords 2\" />\u003cColor Value=\"12\" />\u003cNotes>\u003cKeyTracks />\u003c/Notes>\u003cEnvelopes>\u003cEnvelopes />\u003c/Envelopes>\u003c/MidiClip>\u003c/Value>\u003c/ClipSlot>\u003cHasStop Value=\"true\" />\u003c/ClipSlot>\u003c/ClipSlotList>\u003cClipTimeable>\u003cArrangerAutomation>\u003cEvents>\u003c/Events>\u003c/ArrangerAutomation>\u003c/ClipTimeable>\u003c/MainSequencer>\u003cFreezeSequencer>\u003cClipSlotList />\u003c/FreezeSequencer>\n\t\t\t\t\t\u003cDeviceChain>\u003cDevices>\u003cInstrumentGroupDevice Id=\"0\">\u003cLomId Value=\"0\" />\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"149\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cUserName Value=\"\" />\u003cBranches>\u003cInstrumentBranch Id=\"0\">\u003cDeviceChain>\u003cMidiToAudioDeviceChain Id=\"0\">\u003cDevices>\u003cPluginDevice Id=\"0\">\u003cLomId Value=\"0\" />\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"147\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cUserName Value=\"\" />\u003cPluginDesc>\u003cVst3PluginInfo Id=\"0\">\u003cName Value=\"Glass Keys\" />\u003cManufacturer Value=\"Ol Audio\" />\u003c/Vst3PluginInfo>\u003c/PluginDesc>\u003c/PluginDevice>\u003cReverb Id=\"0\">\u003cLomId Value=\"0\" />\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"148\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cUserName Value=\"\" />\u003c/Reverb>\u003c/Devices>\u003c/MidiToAudioDeviceChain>\u003c/DeviceChain>\u003c/InstrumentBranch>\u003c/Branches>\u003c/InstrumentGroupDevice>\u003c/Devices>\u003cSignalModulations />\u003c/DeviceChain>\n\t\t\t\t\u003c/DeviceChain>\n\t\t\t\u003c/MidiTrack>\n\t\t\t\u003cMidiTrack Id=\"15\" SelectedToolPanel=\"7\">\n\t\t\t\t\u003cLomId Value=\"0\" />\n\t\t\t\t\u003cName>\u003cEffectiveName Value=\"5-MIDI\" />\u003cUserName Value=\"\" />\u003cAnnotation Value=\"\" />\u003cMemorizedFirstClipName Value=\"\" />\u003c/Name>\n\t\t\t\t\u003cColor Value=\"20\" />\n\t\t\t\t\u003cAutomationEnvelopes>\u003cEnvelopes>\u003c/Envelopes>\u003c/AutomationEnvelopes>\n\t\t\t\t\u003cTrackGroupId Value=\"-1\" />\n\t\t\t\t\u003cFreeze Value=\"false\" />\n\t\t\t\t\u003cDeviceChain>\n\t\t\t\t\t\u003cMixer>\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"165\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cSends>\u003cTrackSendHolder Id=\"0\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"161\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"162\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003cTrackSendHolder Id=\"1\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"163\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"164\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003c/Sends>\u003cSpeaker>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"166\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"167\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Speaker>\u003cVolume>\u003cLomId Value=\"0\" />\u003cManual Value=\"1\" />\u003cAutomationTarget Id=\"168\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"169\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Volume>\u003cPan>\u003cLomId Value=\"0\" />\u003cManual Value=\"0\" />\u003cAutomationTarget Id=\"170\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"171\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Pan>\u003cSoloSink Value=\"false\" />\u003c/Mixer>\n\t\t\t\t\t\u003cMainSequencer>\u003cClipSlotList>\u003cClipSlot Id=\"0\">\u003cLomId Value=\"0\" />\u003cClipSlot>\u003cValue>\u003c/Value>\u003c/ClipSlot>\u003cHasStop Value=\"true\" />\u003c/ClipSlot>\u003cClipSlot Id=\"1\">\u003cLomId Value=\"0\" />\u003cClipSlot>\u003cValue>\u003c/Value>\u003c/ClipSlot>\u003cHasStop Value=\"true\" />\u003c/ClipSlot>\u003c/ClipSlotList>\u003cClipTimeable>\u003cArrangerAutomation>\u003cEvents>\u003c/Events>\u003c/ArrangerAutomation>\u003c/ClipTimeable>\u003c/MainSequencer>\u003cFreezeSequencer>\u003cClipSlotList />\u003c/FreezeSequencer>\n\t\t\t\t\t\u003cDeviceChain>\u003cDevices>\u003c/Devices>\u003cSignalModulations />\u003c/DeviceChain>\n\t\t\t\t\u003c/DeviceChain>\n\t\t\t\u003c/MidiTrack>\n\t\t\t\u003cReturnTrack Id=\"2\" SelectedToolPanel=\"7\">\n\t\t\t\t\u003cLomId Value=\"0\" />\n\t\t\t\t\u003cName>\u003cEffectiveName Value=\"A-Reverb\" />\u003cUserName Value=\"\" />\u003cAnnotation Value=\"\" />\u003cMemorizedFirstClipName Value=\"\" />\u003c/Name>\n\t\t\t\t\u003cColor Value=\"20\" />\n\t\t\t\t\u003cAutomationEnvelopes>\u003cEnvelopes>\u003c/Envelopes>\u003c/AutomationEnvelopes>\n\t\t\t\t\u003cTrackGroupId Value=\"-1\" />\n\t\t\t\t\u003cFreeze Value=\"false\" />\n\t\t\t\t\u003cDeviceChain>\n\t\t\t\t\t\u003cMixer>\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"177\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cSends>\u003cTrackSendHolder Id=\"0\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"173\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"174\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003cTrackSendHolder Id=\"1\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"175\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"176\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003c/Sends>\u003cSpeaker>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"178\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"179\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Speaker>\u003cVolume>\u003cLomId Value=\"0\" />\u003cManual Value=\"1\" />\u003cAutomationTarget Id=\"180\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"181\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Volume>\u003cPan>\u003cLomId Value=\"0\" />\u003cManual Value=\"0\" />\u003cAutomationTarget Id=\"182\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"183\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Pan>\u003cSoloSink Value=\"false\" />\u003c/Mixer>\n\t\t\t\t\t\n\t\t\t\t\t\u003cDeviceChain>\u003cDevices>\u003cReverb Id=\"0\">\u003cLomId Value=\"0\" />\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"172\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cUserName Value=\"\" />\u003c/Reverb>\u003c/Devices>\u003cSignalModulations />\u003c/DeviceChain>\n\t\t\t\t\u003c/DeviceChain>\n\t\t\t\u003c/ReturnTrack>\n\t\t\t\u003cReturnTrack Id=\"3\" SelectedToolPanel=\"7\">\n\t\t\t\t\u003cLomId Value=\"0\" />\n\t\t\t\t\u003cName>\u003cEffectiveName Value=\"B-Delay\" />\u003cUserName Value=\"\" />\u003cAnnotation Value=\"\" />\u003cMemorizedFirstClipName Value=\"\" />\u003c/Name>\n\t\t\t\t\u003cColor Value=\"20\" />\n\t\t\t\t\u003cAutomationEnvelopes>\u003cEnvelopes>\u003c/Envelopes>\u003c/AutomationEnvelopes>\n\t\t\t\t\u003cTrackGroupId Value=\"-1\" />\n\t\t\t\t\u003cFreeze Value=\"false\" />\n\t\t\t\t\u003cDeviceChain>\n\t\t\t\t\t\u003cMixer>\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"189\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cSends>\u003cTrackSendHolder Id=\"0\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"185\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"186\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003cTrackSendHolder Id=\"1\">\u003cSend>\u003cLomId Value=\"0\" />\u003cManual Value=\"0.0003162277571\" />\u003cAutomationTarget Id=\"187\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"188\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Send>\u003cActive Value=\"true\" />\u003c/TrackSendHolder>\u003c/Sends>\u003cSpeaker>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"190\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"191\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Speaker>\u003cVolume>\u003cLomId Value=\"0\" />\u003cManual Value=\"1\" />\u003cAutomationTarget Id=\"192\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"193\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Volume>\u003cPan>\u003cLomId Value=\"0\" />\u003cManual Value=\"0\" />\u003cAutomationTarget Id=\"194\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"195\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Pan>\u003cSoloSink Value=\"false\" />\u003c/Mixer>\n\t\t\t\t\t\n\t\t\t\t\t\u003cDeviceChain>\u003cDevices>\u003cDelay Id=\"0\">\u003cLomId Value=\"0\" />\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"184\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cUserName Value=\"\" />\u003c/Delay>\u003c/Devices>\u003cSignalModulations />\u003c/DeviceChain>\n\t\t\t\t\u003c/DeviceChain>\n\t\t\t\u003c/ReturnTrack>\n\t\t\u003c/Tracks>\n\t\t\u003cMainTrack>\n\t\t\t\u003cLomId Value=\"0\" />\n\t\t\t\u003cName>\u003cEffectiveName Value=\"Main\" />\u003cUserName Value=\"\" />\u003cAnnotation Value=\"\" />\u003c/Name>\n\t\t\t\u003cColor Value=\"13\" />\n\t\t\t\u003cAutomationEnvelopes>\u003cEnvelopes />\u003c/AutomationEnvelopes>\n\t\t\t\u003cTrackGroupId Value=\"-1\" />\n\t\t\t\u003cDeviceChain>\n\t\t\t\t\u003cMixer>\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"196\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cSends />\u003cSpeaker>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"197\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"198\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Speaker>\u003cVolume>\u003cLomId Value=\"0\" />\u003cManual Value=\"1.2\" />\u003cAutomationTarget Id=\"199\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"200\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Volume>\u003cPan>\u003cLomId Value=\"0\" />\u003cManual Value=\"0\" />\u003cAutomationTarget Id=\"201\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"202\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Pan>\u003cTempo>\u003cLomId Value=\"0\" />\u003cManual Value=\"92\" />\u003cAutomationTarget Id=\"203\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"204\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/Tempo>\u003cTimeSignature>\u003cLomId Value=\"0\" />\u003cManual Value=\"201\" />\u003cAutomationTarget Id=\"205\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003cModulationTarget Id=\"206\">\u003cLockEnvelope Value=\"0\" />\u003c/ModulationTarget>\u003c/TimeSignature>\u003c/Mixer>\n\t\t\t\t\u003cDeviceChain>\u003cDevices>\u003cLimiter Id=\"0\">\u003cLomId Value=\"0\" />\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"207\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cUserName Value=\"\" />\u003c/Limiter>\u003cPluginDevice Id=\"0\">\u003cLomId Value=\"0\" />\u003cOn>\u003cLomId Value=\"0\" />\u003cManual Value=\"true\" />\u003cAutomationTarget Id=\"208\">\u003cLockEnvelope Value=\"0\" />\u003c/AutomationTarget>\u003c/On>\u003cUserName Value=\"\" />\u003cPluginDesc>\u003cVst3PluginInfo Id=\"0\">\u003cName Value=\"Limiter and Meters\" />\u003cManufacturer Value=\"Ol Audio\" />\u003c/Vst3PluginInfo>\u003c/PluginDesc>\u003c/PluginDevice>\u003c/Devices>\u003c/DeviceChain>\n\t\t\t\u003c/DeviceChain>\n\t\t\u003c/MainTrack>\n\t\t\u003cSendsPre>\u003cSendPreBool Id=\"0\" Value=\"false\" />\u003cSendPreBool Id=\"1\" Value=\"false\" />\u003c/SendsPre>\n\t\t\u003cScenes>\u003cScene Id=\"0\">\u003cName Value=\"Intro\" />\u003c/Scene>\u003cScene Id=\"1\">\u003cName Value=\"\" />\u003c/Scene>\u003c/Scenes>\n\t\t\u003cLocators>\u003cLocators>\u003cLocator Id=\"0\">\u003cLomId Value=\"0\" />\u003cTime Value=\"32\" />\u003cName Value=\"Drop\" />\u003cAnnotation Value=\"\" />\u003cIsSongStart Value=\"false\" />\u003c/Locator>\u003c/Locators>\u003c/Locators>\n\t\t\u003cScaleInformation>\u003cRoot Value=\"9\" />\u003cName Value=\"Minor\" />\u003c/ScaleInformation>\n\t\t\u003cInKey Value=\"true\" />\n\t\u003c/LiveSet>\n\u003c/Ableton>\n";</script>
+<script>/* Session Tools: browser front end. Uses SessionTools.als and SessionTools.loudness. */
+{
+  const ST = window.SessionTools;
+  const A = ST.als, L = ST.loudness;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '-inf');
+  const sign = (v, d = 1) => (Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(d) : '-inf');
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+  // ------------------------------------------------------------ files in and out
+  async function gunzip(u8) {
+    const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+  async function gzip(u8) {
+    const s = new Blob([u8]).stream().pipeThrough(new CompressionStream('gzip'));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+  async function readSetText(file) {
+    let u8 = new Uint8Array(await file.arrayBuffer());
+    if (A.isGzip(u8)) u8 = await gunzip(u8);
+    return new TextDecoder().decode(u8);
+  }
+  function parseXml(text) {
+    const doc = new DOMParser().parseFromString(text, 'text/xml');
+    if (doc.getElementsByTagName('parsererror').length || doc.documentElement.nodeName !== 'Ableton') throw new Error('Not a Live Set.');
+    return doc;
+  }
+
+  // Minimal store-only zip, used where the viewer only accepts common file types.
+  const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = crcTable[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+  function zip(name, data) {
+    const nm = new TextEncoder().encode(name), crc = crc32(data);
+    const loc = new DataView(new ArrayBuffer(30)), cen = new DataView(new ArrayBuffer(46)), end = new DataView(new ArrayBuffer(22));
+    [[loc, 0, 0x04034b50]].forEach(([v, o, x]) => v.setUint32(o, x, true));
+    loc.setUint16(4, 20, true); loc.setUint16(6, 0x800, true); loc.setUint32(14, crc, true); loc.setUint32(18, data.length, true); loc.setUint32(22, data.length, true); loc.setUint16(26, nm.length, true);
+    cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true); cen.setUint16(8, 0x800, true); cen.setUint32(16, crc, true); cen.setUint32(20, data.length, true); cen.setUint32(24, data.length, true); cen.setUint16(28, nm.length, true);
+    const cenOff = 30 + nm.length + data.length;
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true); end.setUint32(12, 46 + nm.length, true); end.setUint32(16, cenOff, true);
+    return new Blob([loc.buffer, nm, data, cen.buffer, nm, end.buffer]);
+  }
+
+  // In the Claude viewer, files go through its downloads prompt (which takes .zip but
+  // not .als); opened as a local file, the browser downloads the .als directly.
+  async function saveFile(name, data, statusEl) {
+    const say = (t) => { if (statusEl) statusEl.textContent = t; };
+    let dl = null;
+    if (window.claude && window.claude.use) { try { dl = await window.claude.use('downloads'); } catch (e) { dl = null; } }
+    if (dl) {
+      const ok = /\.(csv|txt|json|zip)$/i.test(name);
+      const fname = ok ? name : name + '.zip';
+      const payload = ok ? new Blob([data]) : zip(name, data instanceof Uint8Array ? data : new TextEncoder().encode(data));
+      try { await dl.save({ filename: fname, data: payload }); say(ok ? `Saved ${name}.` : `Saved ${fname}. Unzip it to get ${name}.`); }
+      catch (e) { say(e && e.code === 'declined' ? 'Save cancelled.' : `Could not save here (${e && e.code ? e.code : 'unavailable'}). Open session-tools.html from the repository to save directly.`); }
+      return;
+    }
+    if (window.claude) { say('Saving is not available in this view. Open the page in claude.ai, or session-tools.html from the repository.'); return; }
+    const url = URL.createObjectURL(new Blob([data]));
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    say(`Saved ${name} to your downloads.`);
+  }
+
+  // Dropped items, including folders, as [{ file, path }].
+  async function dropped(e) {
+    const out = [];
+    const items = e.dataTransfer.items ? Array.from(e.dataTransfer.items).map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean) : [];
+    if (!items.length) return Array.from(e.dataTransfer.files).map((f) => ({ file: f, path: f.name }));
+    const walk = async (entry, prefix) => {
+      if (entry.isFile) { const f = await new Promise((res, rej) => entry.file(res, rej)); out.push({ file: f, path: prefix + f.name }); return; }
+      if (entry.name.startsWith('.')) return;
+      const reader = entry.createReader();
+      let batch;
+      do { batch = await new Promise((res, rej) => reader.readEntries(res, rej)); for (const c of batch) await walk(c, prefix + entry.name + '/'); } while (batch.length);
+    };
+    for (const it of items) await walk(it, '');
+    return out;
+  }
+  const picked = (input) => Array.from(input.files).map((f) => ({ file: f, path: f.webkitRelativePath || f.name }));
+
+  function dropZone(id, onFiles) {
+    const z = $(id);
+    z.addEventListener('dragover', (e) => { e.preventDefault(); z.classList.add('over'); });
+    z.addEventListener('dragleave', () => z.classList.remove('over'));
+    z.addEventListener('drop', async (e) => { e.preventDefault(); z.classList.remove('over'); onFiles(await dropped(e)); });
+  }
+
+  // ------------------------------------------------------------ tabs
+  const TABS = ['sets', 'loudness', 'templates'];
+  function route() {
+    const h = location.hash.slice(1);
+    const cur = TABS.includes(h) ? h : 'sets';
+    for (const t of TABS) { $(t).hidden = t !== cur; const a = $('tab-' + t); if (t === cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  }
+  addEventListener('hashchange', route);
+
+  // ------------------------------------------------------------ sets
+  const S = { sets: [], sel: 0, filter: '', opts: { colorTracks: true, colorClips: true, renameDefaults: true, keepExistingColors: false }, off: new Set(), example: true };
+
+  async function loadSets(entries) {
+    const als = entries.filter((e) => /\.als$/i.test(e.path) && !/(^|\/)Backup\//.test(e.path));
+    if (!als.length) { $('setView').innerHTML = '<div class="panel">No Live Sets in what you dropped. Backups in Backup folders are skipped.</div>'; return; }
+    if (S.example) { S.sets = []; S.example = false; }
+    $('library').innerHTML = `<div class="panel">Reading ${plural(als.length, 'set')}...</div>`;
+    for (const e of als) {
+      const dir = e.path.includes('/') ? e.path.slice(0, e.path.lastIndexOf('/') + 1) : null;
+      const entry = { name: e.path.split('/').pop(), path: e.path, text: null, report: null, error: null };
+      try {
+        entry.text = await readSetText(e.file);
+        entry.report = A.inspect(parseXml(entry.text), { projectDirName: dir ? dir.split('/').slice(-2, -1)[0] : '' });
+        if (dir) {
+          const rel = new Set(), names = new Map();
+          for (const x of entries) if (x.path.startsWith(dir)) { const r = x.path.slice(dir.length); rel.add(r); names.set(x.path.split('/').pop().toLowerCase(), r); }
+          A.checkFiles(entry.report, rel, names);
+          entry.checkedFolder = true;
+        }
+      } catch (err) { entry.error = err.message; }
+      S.sets.push(entry);
+    }
+    S.sel = S.sets.length - als.length;
+    S.off = new Set();
+    renderSets();
+  }
+
+  function setMatches(s, q) {
+    if (!q) return true;
+    q = q.toLowerCase();
+    if (s.name.toLowerCase().includes(q)) return true;
+    const r = s.report;
+    return !!r && (r.plugins.some((p) => p.name.toLowerCase().includes(q)) || r.files.some((f) => f.fileName.toLowerCase().includes(q)) || r.tracks.some((t) => t.name.toLowerCase().includes(q)));
+  }
+
+  function renderLibrary() {
+    if (S.sets.length < 2) { $('library').innerHTML = ''; return; }
+    const rows = S.sets.map((s, i) => {
+      if (!setMatches(s, S.filter)) return '';
+      const r = s.report;
+      if (!r) return `<tr data-i="${i}" class="${i === S.sel ? 'sel' : ''}"><td>${esc(s.path)}</td><td colspan="5">${esc(s.error)}</td></tr>`;
+      const warn = r.issues.filter((x) => x.level !== 'info').length;
+      return `<tr data-i="${i}" class="${i === S.sel ? 'sel' : ''}"><td>${esc(s.path)}</td><td>${esc(r.version.creator.replace('Ableton ', ''))}</td><td class="n">${fmt(r.tempo, 0)}</td><td class="n">${r.stats.tracks}</td><td>${esc(r.plugins.map((p) => p.name).join(', '))}</td><td>${warn ? `<span class="tag warn">${plural(warn, 'warning')}</span>` : '<span class="tag ok">OK</span>'}</td></tr>`;
+    }).join('');
+    $('library').innerHTML = `<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${plural(S.sets.length, 'set')}</h2>
+      <div class="btns"><input type="text" id="libSearch" placeholder="Find a set, track, plug-in or sample" value="${esc(S.filter)}" style="min-width:min(320px,100%)"><button id="libCsv">Save as CSV</button></div></div>
+      <div class="scroll"><table class="stack"><thead><tr><th>Set</th><th>Live</th><th class="n">BPM</th><th class="n">Tracks</th><th>Plug-ins</th><th>Checks</th></tr></thead><tbody>${rows}</tbody></table></div><div class="status" id="libStatus"></div></div>`;
+  }
+
+  function laneHtml(t, hot) {
+    const devs = t.devices.map((d) => d.name + (d.children.length ? ` (${d.children.map((c) => c.name).join(', ')})` : '')).join(' / ');
+    const role = t.role ? A.ROLE_BY_ID[t.role].label : '';
+    const kind = { midi: 'MIDI', audio: 'Audio', group: 'Group', return: 'Return', main: 'Main' }[t.kind];
+    const clips = t.sessionClips + t.arrangementClips;
+    const cls = ['lane', t.groupId ? 'in' : '', t.kind === 'return' || t.kind === 'main' ? 'ret' : '', hot ? 'hot' : ''].join(' ');
+    return `<div class="${cls}"><div class="sw" style="background:${esc(t.color || '#7b7b7b')}"></div>
+      <div class="nm">${esc(t.name)}<small>${kind}${role ? ' · ' + esc(role) : ''}${clips ? ' · ' + plural(clips, 'clip') : ''}${t.frozen ? ' · frozen' : ''}${t.muted ? ' · muted' : ''}</small></div>
+      <div class="dv">${esc(devs) || '<span style="opacity:.6">No devices</span>'}</div><div class="db">${sign(t.volumeDb)} dB</div></div>`;
+  }
+
+  function currentPlan() {
+    const s = S.sets[S.sel];
+    if (!s || !s.report) return [];
+    return A.planOrganise(s.report, S.opts);
+  }
+
+  function renderSetView() {
+    const s = S.sets[S.sel];
+    if (!s) { $('setView').innerHTML = ''; return; }
+    if (!s.report) { $('setView').innerHTML = `<div class="panel"><h2>${esc(s.name)}</h2><p>${esc(s.error)}</p></div>`; return; }
+    const r = s.report;
+    const lanes = r.tracks.map((t) => laneHtml(t, t.kind !== 'main' && t.volumeDb > 3.05)).join('') + (r.main ? laneHtml(r.main, r.main.volumeDb > 0.05) : '');
+    const issues = r.issues.length ? r.issues.map((i) => `<li class="${i.level}">${esc(i.msg)}${i.items.length ? `<details><summary>Show ${plural(i.items.length, 'item')}</summary>${i.items.map(esc).join('<br>')}</details>` : ''}</li>`).join('') : '<li class="ok">Nothing to flag.</li>';
+    const plan = currentPlan();
+    const canWrite = !r.version.major || r.version.major >= 10;
+    const chg = plan.map((c) => {
+      const bits = [];
+      if (c.to.name != null) bits.push(`rename to <b>${esc(c.to.name)}</b>`);
+      if (c.to.color != null) bits.push(`colour <span class="dot" style="background:${esc(c.from.color != null ? A.PALETTE[c.from.color] : 'transparent')}"></span>to<span class="dot" style="background:${A.PALETTE[c.to.color]}"></span>${esc(A.ROLE_BY_ID[c.role] ? A.ROLE_BY_ID[c.role].label : '')}`);
+      if (c.to.clipColor != null) bits.push('clips to match');
+      return `<label class="chg"><input type="checkbox" data-c="${esc(c.id)}" ${S.off.has(c.id) ? '' : 'checked'}><span><b>${esc(c.from.name)}</b>: ${bits.join(', ')}</span></label>`;
+    }).join('');
+    const statusTag = { found: ['ok', 'In project'], 'found-elsewhere': ['warn', 'Found in folder, moved'], missing: ['error', 'Missing'], outside: ['warn', 'Outside project'], library: ['', 'Library'] };
+    const locTag = { project: ['ok', 'In project'], external: ['warn', 'Outside project'], library: ['', 'Live library'], 'user-library': ['', 'User Library'], unknown: ['', 'Unknown'] };
+    const files = r.files.map((f) => {
+      const [cls, label] = f.status ? statusTag[f.status] : locTag[f.location];
+      return `<tr><td>${esc(f.fileName)}</td><td><span class="tag ${cls}">${label}</span></td><td>${esc(f.tracks.join(', '))}</td><td style="word-break:break-all">${esc(f.path || f.relativePath)}</td></tr>`;
+    }).join('');
+    const plugins = r.plugins.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.format)}</td><td>${esc(p.vendor)}</td><td class="n">${p.count}</td><td>${esc(p.tracks.join(', '))}</td></tr>`).join('');
+    $('setView').innerHTML = `
+      ${S.example ? '<p class="sample">Example set, made up to show the tool. Drop your own sets above to replace it.</p>' : ''}
+      <div class="grid">
+        <div class="panel">
+          <h2>${esc(s.name.replace(/\.als$/i, ''))}</h2>
+          <div class="facts">
+            <div><b>${fmt(r.tempo, r.tempo % 1 ? 2 : 0)}</b><span>BPM${r.timeSignature ? ', ' + r.timeSignature.label : ''}</span></div>
+            <div><b>${r.stats.tracks}</b><span>${r.stats.midi} MIDI, ${r.stats.audio} audio${r.stats.groups ? ', ' + plural(r.stats.groups, 'group') : ''}</span></div>
+            <div><b>${r.stats.returns}</b><span>returns</span></div>
+            <div><b>${r.stats.plugins}</b><span>plug-in instances</span></div>
+            <div><b>${r.stats.files}</b><span>samples</span></div>
+            <div><b>${esc(r.version.creator.replace('Ableton Live ', 'Live '))}</b><span>${r.key && r.key.root ? 'key ' + esc(r.key.root + ' ' + r.key.scale) : 'saved with'}</span></div>
+          </div>
+          <div class="lanes">${lanes}</div>
+        </div>
+        <div>
+          <div class="panel"><h2>Checks</h2><ul class="issues">${issues}</ul>
+            ${s.checkedFolder ? '' : '<p class="note">Drop the whole project folder to check for missing samples as well.</p>'}</div>
+          <div class="panel"><h2>Organise</h2>
+            <label class="chk"><input type="checkbox" id="oColor" ${S.opts.colorTracks ? 'checked' : ''}> Colour tracks by role</label>
+            <label class="chk"><input type="checkbox" id="oKeep" ${S.opts.keepExistingColors ? 'checked' : ''}> Only colour tracks that have no colour yet</label>
+            <label class="chk"><input type="checkbox" id="oClips" ${S.opts.colorClips ? 'checked' : ''}> Make clips match their track</label>
+            <label class="chk"><input type="checkbox" id="oName" ${S.opts.renameDefaults ? 'checked' : ''}> Name "1-Audio" style tracks after their clip or instrument</label>
+            <div style="margin:10px 0">${chg || '<p class="note">Nothing to change with these options.</p>'}</div>
+            ${canWrite ? `<button class="primary" id="oSave" ${plan.length ? '' : 'disabled'}>Save organised copy</button>` : '<p class="note">Re-save this set in Live 10 or later to organise it.</p>'}
+            <div class="status" id="oStatus"></div>
+          </div>
+        </div>
+      </div>
+      ${plugins ? `<div class="panel"><h2>Plug-ins</h2><div class="scroll"><table class="stack"><thead><tr><th>Plug-in</th><th>Format</th><th>Maker</th><th class="n">Uses</th><th>Tracks</th></tr></thead><tbody>${plugins}</tbody></table></div></div>` : ''}
+      ${files ? `<div class="panel"><h2>Samples</h2><div class="scroll"><table class="stack"><thead><tr><th>File</th><th>Where</th><th>Tracks</th><th>Path</th></tr></thead><tbody>${files}</tbody></table></div></div>` : ''}`;
+  }
+
+  function renderSets() { renderLibrary(); renderSetView(); }
+
+  $('library').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-i]');
+    if (tr) { S.sel = +tr.dataset.i; S.off = new Set(); renderSets(); return; }
+    if (e.target.id === 'libCsv') {
+      const q = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+      const rows = [['Set', 'Live', 'Tempo', 'Time signature', 'Tracks', 'MIDI', 'Audio', 'Returns', 'Clips', 'Plug-ins', 'Samples outside project', 'Missing samples', 'Warnings'].map(q).join(',')];
+      for (const s of S.sets) if (s.report) { const r = s.report; rows.push([s.path, r.version.creator, r.tempo, r.timeSignature && r.timeSignature.label, r.stats.tracks, r.stats.midi, r.stats.audio, r.stats.returns, r.stats.clips, r.plugins.map((p) => p.name).join('; '), r.files.filter((f) => f.location === 'external').length, r.files.filter((f) => f.status === 'missing').length, r.issues.filter((i) => i.level !== 'info').length].map(q).join(',')); }
+      saveFile('Live sets.csv', rows.join('\n') + '\n', $('libStatus'));
+    }
+  });
+  $('library').addEventListener('input', (e) => {
+    if (e.target.id !== 'libSearch') return;
+    S.filter = e.target.value;
+    const pos = e.target.selectionStart;
+    renderLibrary();
+    const el = $('libSearch'); el.focus(); el.setSelectionRange(pos, pos);
+  });
+  $('setView').addEventListener('change', (e) => {
+    const t = e.target;
+    const map = { oColor: 'colorTracks', oKeep: 'keepExistingColors', oClips: 'colorClips', oName: 'renameDefaults' };
+    if (map[t.id]) { S.opts[map[t.id]] = t.checked; renderSetView(); return; }
+    if (t.dataset.c) { if (t.checked) S.off.delete(t.dataset.c); else S.off.add(t.dataset.c); }
+  });
+  $('setView').addEventListener('click', async (e) => {
+    if (e.target.id !== 'oSave') return;
+    const s = S.sets[S.sel];
+    const st = $('oStatus');
+    try {
+      const doc = parseXml(s.text);
+      const plan = currentPlan().filter((c) => !S.off.has(c.id));
+      A.applyOrganise(doc, plan);
+      const problems = A.validate(doc);
+      if (problems.length) throw new Error(problems.join(' '));
+      const out = await gzip(new TextEncoder().encode(A.serialize(doc, XMLSerializer)));
+      await saveFile(s.name.replace(/\.als$/i, '') + ' (organised).als', out, st);
+    } catch (err) { st.textContent = 'Could not save: ' + err.message; }
+  });
+  dropZone('setDrop', loadSets);
+  $('setFiles').addEventListener('change', (e) => loadSets(picked(e.target)));
+  $('setFolder').addEventListener('change', (e) => loadSets(picked(e.target)));
+
+  // ------------------------------------------------------------ loudness
+  const Q = { files: [], target: 'spotify', mix: '', example: true };
+  let worker = null, jobId = 0;
+  const pending = new Map();
+  function getWorker() {
+    if (worker) return worker;
+    const src = $('loudness-src').textContent + `
+      onmessage = (e) => {
+        const { id, buf, channels, sampleRate } = e.data;
+        try {
+          let audio = null;
+          if (buf) { audio = SessionTools.loudness.decode(new Uint8Array(buf)); if (!audio) { postMessage({ id, needsDecode: true }); return; } }
+          else audio = { sampleRate, channels, bits: null };
+          postMessage({ id, metrics: SessionTools.loudness.analyse(audio) });
+        } catch (err) { postMessage({ id, error: err.message }); }
+      };`;
+    worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    worker.onmessage = (e) => { const p = pending.get(e.data.id); pending.delete(e.data.id); if (p) p(e.data); };
+    return worker;
+  }
+  const run = (msg, transfer) => new Promise((res) => { const id = ++jobId; pending.set(id, res); getWorker().postMessage(Object.assign({ id }, msg), transfer || []); });
+
+  async function measure(file) {
+    const buf = await file.arrayBuffer();
+    const copy = buf.slice(0);
+    let r = await run({ buf }, [buf]);
+    if (r.needsDecode) {
+      try {
+        const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, 48000, 48000);
+        const ab = await ctx.decodeAudioData(copy);
+        const channels = []; for (let c = 0; c < ab.numberOfChannels; c++) channels.push(ab.getChannelData(c).slice());
+        r = await run({ channels, sampleRate: ab.sampleRate }, channels.map((c) => c.buffer));
+        if (r.metrics) r.metrics.note = 'Decoded by the browser at ' + ab.sampleRate + ' Hz';
+      } catch (e) { r = { error: 'This browser cannot read this file. Export WAV or AIFF from Live.' }; }
+    }
+    return r;
+  }
+
+  async function loadAudio(entries) {
+    const files = entries.filter((e) => /\.(wav|aif|aiff|aifc|mp3|flac|m4a|ogg)$/i.test(e.path));
+    if (!files.length) { $('loudView').innerHTML = '<div class="panel">No audio files in what you dropped.</div>'; return; }
+    if (Q.example) { Q.files = []; Q.example = false; Q.mix = ''; }
+    for (const f of files) Q.files.push({ name: f.path.split('/').pop(), pending: true });
+    renderLoud();
+    let i = Q.files.length - files.length;
+    for (const f of files) {
+      const r = await measure(f.file);
+      Object.assign(Q.files[i++], { pending: false, metrics: r.metrics || null, error: r.error || null });
+      renderLoud();
+    }
+  }
+
+  function renderTargets() {
+    $('target').innerHTML = Object.entries(L.TARGETS).map(([k, t]) => `<option value="${k}" ${k === Q.target ? 'selected' : ''}>${esc(t.label)}${t.lufs != null ? ` (${t.lufs} LUFS)` : ''}</option>`).join('');
+  }
+
+  function renderLoud() {
+    const done = Q.files.filter((f) => f.metrics);
+    const a = L.assess(done, Q.target, Q.mix || null);
+    $('mixPick').innerHTML = `<option value="">Pick automatically</option>` + done.map((f) => `<option ${f.name === Q.mix ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
+    const mix = done.find((f) => f.name === a.mix);
+    let head = '';
+    if (mix) {
+      const m = mix.metrics, t = a.target;
+      const lo = -30, hi = -4, pos = (v) => Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100));
+      head = `<div class="panel"><div class="big"><div><b>${fmt(m.integrated)}</b> <span style="font-size:20px">LUFS</span></div>
+        <div><div style="font-weight:600">${esc(mix.name)}</div><div style="color:var(--dim)">${t.lufs != null ? `${sign(a.gain)} dB to reach ${esc(t.label)}` : esc(t.label)}${a.headroomAfterGain != null && a.headroomAfterGain < 0 ? `, which would push the peak ${fmt(-a.headroomAfterGain)} dB over the ceiling` : ''}</div>
+        <div style="color:var(--dim)">True peak ${fmt(m.truePeak)} dBTP · range ${fmt(m.range)} LU · loudest 3 s ${fmt(m.shortTermMax)} LUFS</div></div></div>
+        <div class="meter"><i style="width:${pos(m.integrated)}%"></i>${t.lufs != null ? `<u style="left:${pos(t.lufs)}%" title="Target"></u>` : ''}</div>
+        <div class="scale">${[-30, -23, -16, -9, -4].map((v) => `<span style="left:${pos(v)}%">${v}</span>`).join('')}</div></div>`;
+    }
+    const rows = Q.files.map((f) => {
+      if (f.pending) return `<tr><td>${esc(f.name)}</td><td colspan="7">Measuring...</td></tr>`;
+      if (f.error) return `<tr><td>${esc(f.name)}</td><td colspan="7">${esc(f.error)}</td></tr>`;
+      const m = f.metrics;
+      return `<tr><td>${esc(f.name)}${f.name === a.mix ? ' <span class="tag ok">mixdown</span>' : ''}</td><td class="n">${fmt(m.integrated)}</td><td class="n">${fmt(m.shortTermMax)}</td><td class="n">${fmt(m.range)}</td><td class="n">${fmt(m.truePeak)}</td><td class="n">${m.plr == null ? '' : fmt(m.plr)}</td><td class="n">${m.correlation == null ? 'mono' : fmt(m.correlation, 2)}</td><td class="n">${fmt(m.seconds, 1)} s, ${(m.sampleRate / 1000).toFixed(1)} kHz</td></tr>`;
+    }).join('');
+    const notes = a.notes.map((n) => `<li class="${n.level}">${esc(n.msg)}</li>`).join('');
+    const max = a.balance.length ? Math.max(...a.balance.map((b) => b.share)) : 1;
+    const bal = a.balance.map((b) => `<div class="bar"><span>${esc(b.name)}</span><div><i style="width:${(b.share / max) * 100}%"></i></div><span style="text-align:right">${Math.round(b.share * 100)}%</span></div>`).join('');
+    $('loudView').innerHTML = `${Q.example ? '<p class="sample">Example files, synthesised in your browser to show the tool. Drop your own exports above to replace them.</p>' : ''}${head}
+      <div class="grid"><div class="panel"><h2>Files</h2><div class="scroll"><table class="stack"><thead><tr><th>File</th><th class="n">LUFS</th><th class="n">Max 3 s</th><th class="n">Range</th><th class="n">dBTP</th><th class="n">PLR</th><th class="n">Stereo</th><th class="n">Length</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${bal ? `<h3 style="margin-top:18px">Stem balance</h3><p class="note" style="margin:0 0 8px">Each stem's share of the summed loudness.</p>${bal}` : ''}</div>
+      <div class="panel"><h2>Checks</h2><ul class="issues">${notes || '<li class="ok">Nothing to flag.</li>'}</ul></div></div>`;
+  }
+  $('target').addEventListener('change', (e) => { Q.target = e.target.value; renderLoud(); });
+  $('mixPick').addEventListener('change', (e) => { Q.mix = e.target.value; renderLoud(); });
+  dropZone('audDrop', loadAudio);
+  $('audFiles').addEventListener('change', (e) => loadAudio(picked(e.target)));
+  $('audFolder').addEventListener('change', (e) => loadAudio(picked(e.target)));
+
+  // A short synthesised example: drums, bass and pad stems and their mix.
+  async function exampleAudio() {
+    const fs = 44100, sec = 12, n = fs * sec, bpm = 124, beat = 60 / bpm;
+    const mk = () => [new Float32Array(n), new Float32Array(n)];
+    const drums = mk(), bass = mk(), pad = mk(), mix = mk();
+    for (let i = 0; i < n; i++) {
+      const t = i / fs, tb = t % beat, bar = Math.floor(t / beat);
+      const kick = Math.exp(-tb * 18) * Math.sin(2 * Math.PI * (50 + 120 * Math.exp(-tb * 40)) * tb) * 0.9;
+      const hat = ((t + beat / 2) % beat) < 0.03 ? (Math.random() * 2 - 1) * 0.18 * Math.exp(-((t + beat / 2) % beat) * 120) : 0;
+      drums[0][i] = kick + hat; drums[1][i] = kick + hat * 0.8;
+      const note = [41, 41, 44, 39][Math.floor(bar / 4) % 4], f = 440 * 2 ** ((note - 69) / 12);
+      const b = Math.sin(2 * Math.PI * f * t) * 0.35 * (1 - Math.exp(-tb * 30)) * (0.6 + 0.4 * Math.exp(-tb * 3));
+      bass[0][i] = b; bass[1][i] = b;
+      const p = [60, 63, 67].reduce((s, m) => s + Math.sin(2 * Math.PI * 440 * 2 ** ((m - 69) / 12) * t + m), 0) * 0.06;
+      pad[0][i] = p * (1 + 0.3 * Math.sin(t * 1.3)); pad[1][i] = p * (1 - 0.3 * Math.sin(t * 1.3));
+      for (const c of [0, 1]) mix[c][i] = Math.tanh((drums[c][i] + bass[c][i] + pad[c][i]) * 1.6) * 0.98;
+    }
+    const files = [['Night Drive - Mixdown.wav', mix], ['Drums.wav', drums], ['Bass.wav', bass], ['Pad.wav', pad]];
+    Q.files = files.map(([name]) => ({ name, pending: true }));
+    renderLoud();
+    for (let k = 0; k < files.length; k++) {
+      const r = await run({ channels: files[k][1], sampleRate: fs });
+      if (!Q.example) return;
+      Object.assign(Q.files[k], { pending: false, metrics: r.metrics, error: r.error || null });
+      renderLoud();
+    }
+  }
+
+  // ------------------------------------------------------------ templates
+  const T = { base: null, recipe: 'beat', tempo: 140, num: 4, den: 4, tracks: [], returns: [], markers: [], keep: false };
+  function applyRecipe(id) {
+    const r = A.TEMPLATE_RECIPES[id];
+    T.recipe = id; T.tempo = r.tempo; T.num = r.sig[0]; T.den = r.sig[1];
+    T.tracks = r.tracks.map((t) => Object.assign({}, t));
+    T.returns = r.returns.slice();
+    T.markers = r.locators.map((m) => m.slice());
+    renderTpl();
+  }
+  function setBase(name, text) {
+    const report = A.inspect(parseXml(text));
+    T.base = { name, text, report };
+    renderTpl();
+  }
+  function renderTpl() {
+    $('recipes').innerHTML = Object.entries(A.TEMPLATE_RECIPES).map(([k, r]) => `<button data-r="${k}" aria-pressed="${k === T.recipe}">${esc(r.label)}</button>`).join('');
+    $('tplTempo').value = T.tempo; $('tplNum').value = T.num; $('tplDen').value = String(T.den);
+    const roleOpts = (sel) => A.ROLES.map((r) => `<option value="${r.id}" ${r.id === sel ? 'selected' : ''}>${esc(r.label)}</option>`).join('');
+    $('tplTracks').innerHTML = T.tracks.map((t, i) => `<div class="trk"><div class="sw" style="background:${A.PALETTE[A.ROLE_BY_ID[t.role] ? A.ROLE_BY_ID[t.role].color : 55]}"></div>
+      <input type="text" id="tn${i}" data-i="${i}" data-k="name" value="${esc(t.name)}" aria-label="Track name">
+      <select id="tt${i}" data-i="${i}" data-k="type" aria-label="Track type"><option value="midi" ${t.type === 'midi' ? 'selected' : ''}>MIDI</option><option value="audio" ${t.type === 'audio' ? 'selected' : ''}>Audio</option></select>
+      <select id="tr${i}" class="role" data-i="${i}" data-k="role" aria-label="Role and colour">${roleOpts(t.role)}</select>
+      <button data-del="${i}" aria-label="Remove ${esc(t.name)}">×</button></div>`).join('');
+    const nRet = T.base ? T.base.report.stats.returns : 0;
+    $('tplReturns').innerHTML = Array.from({ length: nRet }, (_, i) => `<div style="margin-bottom:6px"><input type="text" id="rt${i}" data-ret="${i}" value="${esc(T.returns[i] || (T.base.report.tracks.filter((t) => t.kind === 'return')[i] || {}).name || '')}" style="width:100%" aria-label="Return ${i + 1} name"></div>`).join('');
+    $('tplReturnNote').textContent = T.base ? `The starting set has ${plural(nRet, 'return')}; they keep their devices.` : '';
+    $('tplMarkers').innerHTML = T.markers.map((m, i) => `<div class="mk"><input type="text" id="mn${i}" data-m="${i}" data-k="0" value="${esc(m[0])}" aria-label="Marker name"><input type="number" id="mb${i}" data-m="${i}" data-k="1" value="${m[1]}" min="1" aria-label="Bar"><button data-mdel="${i}" aria-label="Remove marker">×</button></div>`).join('') || '<p class="note">No markers.</p>';
+    $('tplKeep').checked = T.keep;
+    const b = T.base;
+    $('tplBaseText').innerHTML = b ? `Starting from <b>${esc(b.name)}</b> (${esc(b.report.version.creator)}, ${plural(b.report.stats.midi, 'MIDI track')}, ${plural(b.report.stats.audio, 'audio track')}). Its tracks are replaced; returns, the Main track, scenes and settings carry over. Drop another set to change it.` : 'Drop the set to start from.';
+  }
+  $('recipes').addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (b) applyRecipe(b.dataset.r); });
+  $('tplTracks').addEventListener('input', (e) => {
+    const t = e.target; if (t.dataset.i == null) return;
+    T.tracks[+t.dataset.i][t.dataset.k] = t.value;
+    if (t.dataset.k === 'role') renderTpl();
+  });
+  $('tplTracks').addEventListener('change', (e) => { if (e.target.dataset.k === 'type') T.tracks[+e.target.dataset.i].type = e.target.value; });
+  $('tplTracks').addEventListener('click', (e) => { const b = e.target.closest('[data-del]'); if (b) { T.tracks.splice(+b.dataset.del, 1); renderTpl(); } });
+  $('addMidi').addEventListener('click', () => { T.tracks.push({ name: 'MIDI ' + (T.tracks.length + 1), type: 'midi', role: 'synth' }); renderTpl(); });
+  $('addAudio').addEventListener('click', () => { T.tracks.push({ name: 'Audio ' + (T.tracks.length + 1), type: 'audio', role: 'vocals' }); renderTpl(); });
+  $('tplReturns').addEventListener('input', (e) => { if (e.target.dataset.ret != null) T.returns[+e.target.dataset.ret] = e.target.value; });
+  $('tplMarkers').addEventListener('input', (e) => { const t = e.target; if (t.dataset.m != null) T.markers[+t.dataset.m][+t.dataset.k] = t.dataset.k === '1' ? Math.max(1, +t.value || 1) : t.value; });
+  $('tplMarkers').addEventListener('click', (e) => { const b = e.target.closest('[data-mdel]'); if (b) { T.markers.splice(+b.dataset.mdel, 1); renderTpl(); } });
+  $('addMarker').addEventListener('click', () => { const last = T.markers[T.markers.length - 1]; T.markers.push(['Section', last ? +last[1] + 8 : 1]); renderTpl(); });
+  $('tplTempo').addEventListener('input', (e) => { T.tempo = +e.target.value; });
+  $('tplNum').addEventListener('input', (e) => { T.num = Math.max(1, Math.min(99, +e.target.value || 4)); });
+  $('tplDen').addEventListener('change', (e) => { T.den = +e.target.value; });
+  $('tplKeep').addEventListener('change', (e) => { T.keep = e.target.checked; });
+  $('tplBuild').addEventListener('click', async () => {
+    const st = $('tplStatus');
+    if (!T.base) { st.textContent = 'Drop a starting set first.'; return; }
+    if (!T.tracks.length) { st.textContent = 'Add at least one track.'; return; }
+    try {
+      const doc = parseXml(T.base.text);
+      A.buildTemplate(doc, { tempo: T.tempo, sig: [T.num, T.den], tracks: T.tracks, returns: T.returns, locators: T.markers.filter((m) => m[0]), keepDevices: T.keep });
+      const problems = A.validate(doc);
+      if (problems.length) throw new Error(problems.join(' '));
+      const out = await gzip(new TextEncoder().encode(A.serialize(doc, XMLSerializer)));
+      await saveFile(`${A.TEMPLATE_RECIPES[T.recipe] ? A.TEMPLATE_RECIPES[T.recipe].label : 'My'} template.als`, out, st);
+    } catch (err) { st.textContent = 'Could not build it: ' + err.message; }
+  });
+  async function tplLoad(entries) {
+    const e = entries.find((x) => /\.als$/i.test(x.path));
+    if (!e) { $('tplStatus').textContent = 'That was not a Live Set.'; return; }
+    try { setBase(e.path.split('/').pop(), await readSetText(e.file)); $('tplStatus').textContent = ''; }
+    catch (err) { $('tplStatus').textContent = err.message; }
+  }
+  dropZone('tplDrop', tplLoad);
+  $('tplFile').addEventListener('change', (e) => tplLoad(picked(e.target)));
+
+  // ------------------------------------------------------------ start
+  route();
+  renderTargets();
+  applyRecipe('beat');
+  if (ST.sampleSet) {
+    try {
+      const report = A.inspect(parseXml(ST.sampleSet));
+      S.sets = [{ name: 'Night Drive.als', path: 'Night Drive.als', text: ST.sampleSet, report }];
+      setBase('Night Drive.als (example)', ST.sampleSet);
+    } catch (e) { /* no example */ }
+  }
+  renderSets();
+  exampleAudio();
+}
+</script>
+</body>
+</html>
