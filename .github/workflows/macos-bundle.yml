@@ -1,0 +1,202 @@
+# One macOS installer for every plug-in in plugins/<name>.
+#
+# Builds each plug-in (universal VST3 + AU) with scripts/macos/build-plugin.sh, then combines
+# them into OlAudio-Plugins-<version>-macOS.pkg with scripts/macos/build-bundle.sh: one
+# installer with a choice per plug-in and format. Uploaded as the "OlAudio-Plugins-macOS"
+# artifact; a pushed tag v<version> also attaches it to a GitHub release.
+#
+# Signing and notarization use repository secrets (see docs/macos.md, Signing):
+#   MACOS_CERTIFICATES_P12, MACOS_CERTIFICATES_PASSWORD, APPLE_ID, APPLE_APP_PASSWORD, APPLE_TEAM_ID
+# Without them the bundles are ad-hoc signed and the .pkg is unsigned, with a warning.
+#
+# Runs: on a v* tag, on a manual run (all plug-ins or a list), on a push to main that changes
+# this file or scripts/macos/ (all plug-ins), and on pull requests that change those (a few
+# plug-ins only, to test the packaging without tying up the Mac runners).
+
+name: macOS installer (all plug-ins)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: ['scripts/macos/**', '.github/workflows/macos-bundle.yml']
+  pull_request:
+    paths: ['scripts/macos/**', '.github/workflows/macos-bundle.yml']
+  workflow_dispatch:
+    inputs:
+      plugins:
+        description: 'Plug-in folder names separated by spaces, or "all"'
+        default: all
+      version:
+        description: 'Installer version (default: the date, e.g. 2026.12.17)'
+        default: ''
+      validate:
+        description: 'Run auval and pluginval on every plug-in (slower)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # for attaching the installer to a release on a tag
+
+concurrency:
+  group: macos-bundle-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      plugins: ${{ steps.pick.outputs.plugins }}
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT: ${{ github.event.inputs.plugins }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          all=$(for d in plugins/*/; do [ -f "$d/CMakeLists.txt" ] && grep -q juce_add_plugin "$d/CMakeLists.txt" && basename "$d"; done)
+          case "$EVENT" in
+            workflow_dispatch)
+              if [ "$INPUT" = all ] || [ -z "$INPUT" ]; then picked="$all"; else picked="$INPUT"; fi ;;
+            pull_request)
+              # A plug-in with AU in FORMATS, one that adds AU in CMake, and a MIDI-output instrument.
+              picked="formant-space acoustic-body chord-engine" ;;
+            *)
+              picked="$all" ;;
+          esac
+          for p in $picked; do [ -f "plugins/$p/CMakeLists.txt" ] || { echo "::error::No plugins/$p"; exit 1; }; done
+          if [ "$REF_TYPE" = tag ]; then version="${REF_NAME#v}"
+          elif [ -n "$INPUT_VERSION" ]; then version="$INPUT_VERSION"
+          else version="$(date -u +%Y.%m.%d)"; fi
+          json=$(printf '%s\n' $picked | jq -R . | jq -sc 'map(select(length>0))')
+          echo "Building $(echo "$json" | jq length) plug-ins, version $version: $json"
+          echo "plugins=$json" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    name: ${{ matrix.plugin }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 4   # leave a Mac runner free for the per-PR macOS checks
+      matrix:
+        plugin: ${{ fromJSON(needs.plan.outputs.plugins) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Import signing certificate
+        env:
+          MACOS_CERTIFICATES_P12: ${{ secrets.MACOS_CERTIFICATES_P12 }}
+          MACOS_CERTIFICATES_PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD }}
+        run: bash scripts/macos/import-certs.sh
+
+      - name: Build and package
+        env:
+          EXPORT_COMPONENTS: '1'
+          SKIP_VALIDATION: ${{ github.event.inputs.validate == 'true' && '0' || '1' }}
+        run: bash scripts/macos/build-plugin.sh "${{ matrix.plugin }}"
+
+      - name: Upload components
+        uses: actions/upload-artifact@v4
+        with:
+          name: components-${{ matrix.plugin }}
+          path: dist/${{ matrix.plugin }}/components/
+          if-no-files-found: error
+          retention-days: 7
+
+  bundle:
+    needs: [plan, build]
+    # Still build the installer if some plug-ins failed; the summary lists what's missing.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: components-*
+          path: components
+
+      - name: Check which plug-ins built
+        env:
+          PLANNED: ${{ needs.plan.outputs.plugins }}
+        run: |
+          mkdir -p components
+          missing=""
+          for p in $(echo "$PLANNED" | jq -r '.[]'); do
+            if [ -f "components/components-$p/meta.env" ]; then echo "ok: $p"; else missing="$missing $p"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::Not in the installer because their build failed:$missing"
+            echo "MISSING=$missing" >> "$GITHUB_ENV"
+          fi
+          ls components/*/meta.env >/dev/null 2>&1 || { echo "::error::No plug-in built"; exit 1; }
+
+      - name: Import signing certificate
+        env:
+          MACOS_CERTIFICATES_P12: ${{ secrets.MACOS_CERTIFICATES_P12 }}
+          MACOS_CERTIFICATES_PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD }}
+        run: bash scripts/macos/import-certs.sh
+
+      - name: Build the installer
+        run: bash scripts/macos/build-bundle.sh components "${{ needs.plan.outputs.version }}" dist/bundle
+
+      - name: Notarize
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash scripts/macos/notarize.sh dist/bundle/OlAudio-Plugins-*-macOS.pkg
+
+      - name: Test install
+        run: |
+          sudo installer -pkg dist/bundle/OlAudio-Plugins-*-macOS.pkg -target /
+          n=0
+          while IFS=$'\t' read -r plugin product version formats; do
+            test -d "/Library/Audio/Plug-Ins/VST3/$product.vst3" || { echo "::error::$product.vst3 was not installed"; exit 1; }
+            case "$formats" in *AU*) test -d "/Library/Audio/Plug-Ins/Components/$product.component" || { echo "::error::$product.component was not installed"; exit 1; } ;; esac
+            n=$((n+1))
+          done < dist/bundle/plugins.txt
+          echo "Installed $n plug-ins"
+
+      - name: Summary
+        run: |
+          PKG=$(ls dist/bundle/OlAudio-Plugins-*-macOS.pkg)
+          {
+            echo "## $(basename "$PKG") ($(du -h "$PKG" | cut -f1))"
+            echo
+            if pkgutil --check-signature "$PKG" | grep -q 'Developer ID Installer'; then
+              if xcrun stapler validate "$PKG" >/dev/null 2>&1; then echo "Signed and notarized."; else echo "Signed, **not notarized** (Apple ID secrets missing)."; fi
+            else
+              echo "**Unsigned**: add the signing secrets in docs/macos.md to stop Gatekeeper warnings."
+            fi
+            echo
+            [ -n "${MISSING:-}" ] && echo "**Left out (build failed):**$MISSING" && echo
+            echo "| Plug-in | Version | Formats |"
+            echo "|---|---|---|"
+            awk -F'\t' '{print "| " $2 " | " $3 " | " $4 " |"}' dist/bundle/plugins.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: OlAudio-Plugins-macOS
+          path: dist/bundle/
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "OlAudio Plug-ins $TAG" --notes "All OlAudio plug-ins for macOS (universal VST3 + AU) in one installer."
+          gh release upload "$TAG" dist/bundle/OlAudio-Plugins-*-macOS.pkg dist/bundle/uninstall.command --clobber
