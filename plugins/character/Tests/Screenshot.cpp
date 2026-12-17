@@ -39,6 +39,15 @@ int main(int argc, char** argv)
     for (int i = 0; i < proc.getNumPrograms(); ++i)
         if (proc.getProgramName(i).startsWith("Resonant Mids")) proc.applyFactoryPreset(i);
     render(proc, *ed, out.getChildFile("multiband.png"));
+    // wave 2 colour units
+    const char* colourShots[][2] = { { "Cassette Memories", "tape.png" }, { "Two Stage Tube Crunch", "tube.png" }, { "Console N Channel", "console.png" },
+                                     { "Inflate Band Split", "inflator.png" }, { "Crushed Drum Bus", "destroy.png" }, { "Analog Multiband", "analog-multiband.png" } };
+    for (auto& shot : colourShots)
+    {
+        for (int i = 0; i < proc.getNumPrograms(); ++i)
+            if (proc.getProgramName(i).startsWith(shot[0])) proc.applyFactoryPreset(i);
+        render(proc, *ed, out.getChildFile(shot[1]));
+    }
     ed.reset();
     return 0;
 }

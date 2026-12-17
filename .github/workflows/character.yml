@@ -2,9 +2,9 @@ name: Character
 
 on:
   push:
-    paths: ['plugins/character/**', '.github/workflows/character.yml']
+    paths: ['plugins/character/**', 'shared/analog/**', '.github/workflows/character.yml']
   pull_request:
-    paths: ['plugins/character/**', '.github/workflows/character.yml']
+    paths: ['plugins/character/**', 'shared/analog/**', '.github/workflows/character.yml']
   workflow_dispatch:
 
 jobs:
@@ -30,7 +30,7 @@ jobs:
       - name: Build plug-in and engine tests
         run: cmake --build build-ch --config Release --target Character_VST3 character_engine_test --parallel
 
-      - name: Engine tests (oversampling, crossovers, styles, auto gain, mid/side, fuzz, presets)
+      - name: Engine tests (oversampling, crossovers, styles, colour units, tape, alignment, presets)
         shell: bash
         run: |
           T=$(find build-ch -type f \( -name character_engine_test -o -name character_engine_test.exe \) | head -n 1)
@@ -146,13 +146,13 @@ jobs:
           mkdir -p "$ROOT/vst3" "$ROOT/au"
           cp -R "build-mac/Character_artefacts/Release/VST3/Character.vst3" "$ROOT/vst3/"
           cp -R "build-mac/Character_artefacts/Release/AU/Character.component" "$ROOT/au/"
-          pkgbuild --root "$ROOT/vst3" --identifier com.olaudio.character.vst3 --version 1.0.0 \
+          pkgbuild --root "$ROOT/vst3" --identifier com.olaudio.character.vst3 --version 1.1.0 \
             --install-location /Library/Audio/Plug-Ins/VST3 Character-VST3.pkg
-          pkgbuild --root "$ROOT/au" --identifier com.olaudio.character.au --version 1.0.0 \
+          pkgbuild --root "$ROOT/au" --identifier com.olaudio.character.au --version 1.1.0 \
             --install-location /Library/Audio/Plug-Ins/Components Character-AU.pkg
-          productbuild --package Character-VST3.pkg --package Character-AU.pkg Character-1.0.0-macOS.pkg
+          productbuild --package Character-VST3.pkg --package Character-AU.pkg Character-1.1.0-macOS.pkg
           mkdir -p mac-out
-          mv Character-1.0.0-macOS.pkg mac-out/
+          mv Character-1.1.0-macOS.pkg mac-out/
           (cd build-mac/Character_artefacts/Release && zip -qry "$GITHUB_WORKSPACE/mac-out/Character-macOS-VST3-AU.zip" VST3/Character.vst3 AU/Character.component)
 
       - name: Upload macOS build

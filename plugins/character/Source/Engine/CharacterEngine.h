@@ -1,12 +1,15 @@
 // Character: analog-style saturation, single band or up to four bands. Pure C++ engine.
 #pragma once
 #include <atomic>
+#include "ColourStage.h"
 #include "Dsp.h"
 #include "Params.h"
+#include "analog/Hysteresis.h"
 
 namespace ch
 {
-enum Curve { C_Tanh, C_Knee, C_BiasTanh, C_Pentode, C_Cubic, C_Diode, C_Fuzz, C_Rectify, C_Fold, C_Crush, C_Smooth };
+enum Curve { C_Tanh, C_Knee, C_BiasTanh, C_Pentode, C_Cubic, C_Diode, C_Fuzz, C_Rectify, C_Fold, C_Crush, C_Smooth,
+             C_Hyst, C_Triode, C_Inflate, C_Germanium, C_Muff, C_Octave, C_Destroy };
 
 struct StyleDef
 {
@@ -46,6 +49,7 @@ struct EngineParams
         float driveDb = 6, tone = 0, feedback = 0, dynamics = 0, lfo = 0, mix = 1, levelDb = 0;
         int stereo = 0; bool mute = false, solo = false;
     } band[kMaxBands];
+    ColourParams colour;
 
     static EngineParams fromValues(const float* v); // v indexed like paramDefs()
 };
@@ -63,7 +67,7 @@ public:
     // process stereo in place (pass the same pointer twice for mono)
     void process(float* left, float* right, int numSamples);
 
-    int getLatency() const { return Oversampler::latencyFor(activeQuality); }
+    int getLatency() const { return Oversampler::latencyFor(activeQuality) + colour.latency(); }
     static int latencyForQuality(int q) { return Oversampler::latencyFor(q); }
 
     // metering (read from any thread)
@@ -71,14 +75,20 @@ public:
     std::atomic<float> bandDriveDb[kMaxBands];
     std::atomic<float> bandLevel[kMaxBands];
     std::atomic<float> lfoValue { 0 };
+    std::atomic<float> colourLevel { 0 };   // how much the colour unit is changing the signal (peak)
+
+    // the per-band tape style's hysteresis settings and its small-signal gain
+    static const analog::HysteresisParams& tapeStyleHysteresis();
+    static float tapeStyleInvGain();
 
 private:
     struct ChanState
     {
         OnePole hfPre, hfPost, lfPre, lfPost, postLp, toneLp;
         Biquad fbBp;
-        float sagEnv = 0, fbY = 0;
-        void reset() { hfPre.reset(); hfPost.reset(); lfPre.reset(); lfPost.reset(); postLp.reset(); toneLp.reset(); fbBp.reset(); sagEnv = 0; fbY = 0; }
+        analog::Hysteresis hyst;
+        float sagEnv = 0, fbY = 0, holdPhase = 1, holdVal = 0;
+        void reset() { hfPre.reset(); hfPost.reset(); lfPre.reset(); lfPost.reset(); postLp.reset(); toneLp.reset(); fbBp.reset(); hyst.reset(); sagEnv = 0; fbY = 0; holdPhase = 1; holdVal = 0; }
     };
     struct BandState
     {
@@ -103,6 +113,8 @@ private:
     Crossover xo[2];
     Biquad lowCut[2], highCut[2];
     OnePole dcBlock[2];
+    ColourStage colour;
+    analog::FracDelay dryDelay[2];
     BandState bands[kMaxBands];
     float sXover[3] { 200, 1500, 6000 };
     int configuredBands = 0;

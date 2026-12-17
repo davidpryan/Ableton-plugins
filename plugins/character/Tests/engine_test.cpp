@@ -269,6 +269,258 @@ static void testSilenceStaysSilent()
     }
 }
 
+
+// ------------------------------------------------------------------ wave 2: colour stage
+static EngineParams colourBase(int type)
+{
+    auto p = base();
+    p.band[0].driveDb = 0; p.band[0].style = S_Smooth; // near-transparent band so the colour unit is what we hear
+    p.colour.type = type;
+    return p;
+}
+
+static void testColourLatency()
+{
+    for (int t = 0; t < kNumColourTypes; ++t)
+        for (int pre = 0; pre < 2; ++pre)
+        {
+            CharacterEngine e;
+            auto p = colourBase(t); p.colour.pre = pre == 1; p.colour.driveDb = -12; p.colour.destroy.crush = 0; p.colour.inflator.effect = 0;
+            p.colour.console.crosstalk = 0; p.colour.console.variance = 0;
+            e.setParams(p); e.prepare(48000, 256);
+            const int expected = Oversampler::latencyFor(2) + (t == CT_Tape ? (int) std::lround(0.004 * 48000) : 0);
+            CHECK(e.getLatency() == expected, "colour %s reports latency %d expected %d", colourTypeNames()[(size_t) t].c_str(), e.getLatency(), expected);
+            // a 1 kHz tone at low level must come out at the reported latency, at about the same level, for any mix
+            for (float mix : { 1.0f, 0.5f })
+            {
+                CharacterEngine e2; p.mix = mix; e2.setParams(p); e2.prepare(48000, 256);
+                auto l = sine(1000, 48000, 24000, 0.05f), r = l;
+                run(e2, l, r);
+                const double a = goertzel(l, 12000, 9600, 1000, 48000);
+                CHECK(std::abs(gainToDb((float) (a / 0.05))) < 1.5, "colour %s pre %d mix %.1f: 1 kHz level %.2f dB", colourTypeNames()[(size_t) t].c_str(), pre, mix, gainToDb((float) (a / 0.05)));
+                // alignment: on noise, the output correlates best with the input shifted by the latency
+                CharacterEngine e3; e3.setParams(p); e3.prepare(48000, 256);
+                std::mt19937 rng(7); std::normal_distribution<float> nd(0, 0.03f);
+                l.assign(24000, 0.0f); for (auto& v : l) v = nd(rng);
+                r = l; const auto in = l;
+                run(e3, l, r);
+                double best = -1; int bestLag = -1;
+                for (int lag = 0; lag < 400; ++lag)
+                {
+                    double c = 0;
+                    for (int i = 12000; i < 14000; ++i) c += (double) l[(size_t) i] * in[(size_t) (i - lag)];
+                    if (c > best) { best = c; bestLag = lag; }
+                }
+                CHECK(std::abs(bestLag - expected) <= 2, "colour %s pre %d mix %.1f: aligned at %d, latency %d", colourTypeNames()[(size_t) t].c_str(), pre, mix, bestLag, expected);
+            }
+        }
+}
+
+static void testColourHarmonicsAndSafety()
+{
+    for (int t = 1; t < kNumColourTypes; ++t)
+    {
+        for (double fs : { 44100.0, 96000.0 })
+            for (int q = 0; q < 4; ++q)
+            {
+                CharacterEngine e;
+                auto p = colourBase(t); p.colour.driveDb = 18; p.qualityLog2 = q;
+                p.colour.tape.wow = 0.5f; p.colour.tape.flutter = 0.5f; p.colour.destroy.bits = 6; p.colour.destroy.rateHz = 8000;
+                e.setParams(p); e.prepare(fs, 256);
+                auto l = sine(200, fs, (size_t) fs, 0.5f), r = sine(300, fs, (size_t) fs, 0.5f);
+                run(e, l, r);
+                bool finite = true; float pk = 0;
+                for (size_t i = 0; i < l.size(); ++i) { finite &= std::isfinite(l[i]) && std::isfinite(r[i]); pk = std::max(pk, std::max(std::abs(l[i]), std::abs(r[i]))); }
+                const size_t st = (size_t) (fs * 0.5), n = (size_t) (fs * 0.4);
+                const double f1 = goertzel(l, st, n, 200, fs);
+                double h = 0; for (int k = 2; k <= 5; ++k) h += std::pow(goertzel(l, st, n, 200.0 * k, fs), 2);
+                const double thd = std::sqrt(h) / std::max(f1, 1e-9);
+                CHECK(finite, "colour %s fs %.0f q %d not finite", colourTypeNames()[(size_t) t].c_str(), fs, q);
+                CHECK(pk < 4.0f, "colour %s fs %.0f q %d peak %.2f", colourTypeNames()[(size_t) t].c_str(), fs, q, pk);
+                CHECK(thd > 0.01, "colour %s fs %.0f q %d THD %.4f too low", colourTypeNames()[(size_t) t].c_str(), fs, q, thd);
+                CHECK(f1 > 0.05, "colour %s fs %.0f q %d fundamental %.3f", colourTypeNames()[(size_t) t].c_str(), fs, q, f1);
+                if (fs == 44100.0 && q == 2) std::printf("  %-9s THD %6.2f%%  fund %.3f  peak %.2f\n", colourTypeNames()[(size_t) t].c_str(), thd * 100, f1, pk);
+            }
+    }
+    // silence in, silence out (noise controls at zero)
+    for (int t = 1; t < kNumColourTypes; ++t)
+    {
+        CharacterEngine e;
+        auto p = colourBase(t); p.colour.driveDb = 24; p.colour.destroy.starve = 1; p.colour.destroy.bits = 4;
+        e.setParams(p); e.prepare(48000, 256);
+        std::vector<float> l(48000, 0.0f), r = l;
+        run(e, l, r);
+        CHECK(rms(l, 24000, 24000) < 1e-4, "colour %s makes noise on silence (%g)", colourTypeNames()[(size_t) t].c_str(), rms(l, 24000, 24000));
+    }
+}
+
+static double levelAt(CharacterEngine& e, double f, float amp, double fs = 48000)
+{
+    auto l = sine(f, fs, (size_t) fs, amp), r = l;
+    run(e, l, r);
+    return goertzel(l, (size_t) (fs * 0.5), (size_t) (fs * 0.4), f, fs) / amp;
+}
+
+static void testTapeVoicing()
+{
+    auto make = [](int machine, int speed)
+    {
+        auto p = colourBase(CT_Tape); p.colour.driveDb = -12; p.colour.tape.machine = machine; p.colour.tape.speed = speed;
+        return p;
+    };
+    // head bump: the studio machine at 15 ips lifts ~70 Hz relative to 1 kHz
+    {
+        CharacterEngine a, b; a.setParams(make(0, 2)); a.prepare(48000, 256); b.setParams(make(0, 2)); b.prepare(48000, 256);
+        const double bump = gainToDb((float) levelAt(a, 70, 0.05f)), mid = gainToDb((float) levelAt(b, 1000, 0.05f));
+        CHECK(bump - mid > 0.8, "tape head bump %.2f dB vs 1 kHz %.2f dB", bump, mid);
+    }
+    // gap loss: 3.75 ips is much darker than 30 ips at 10 kHz
+    {
+        CharacterEngine a, b; a.setParams(make(0, 0)); a.prepare(48000, 256); b.setParams(make(0, 3)); b.prepare(48000, 256);
+        const double slow = gainToDb((float) levelAt(a, 10000, 0.05f)), fast = gainToDb((float) levelAt(b, 10000, 0.05f));
+        CHECK(fast - slow > 3.0, "tape speed: 10 kHz at 30 ips %.2f dB vs 3.75 ips %.2f dB", fast, slow);
+    }
+    // the cassette is darker than the studio machine
+    {
+        CharacterEngine a, b; a.setParams(make(3, 2)); a.prepare(48000, 256); b.setParams(make(0, 2)); b.prepare(48000, 256);
+        const double cas = gainToDb((float) levelAt(a, 12000, 0.05f)), stu = gainToDb((float) levelAt(b, 12000, 0.05f));
+        CHECK(stu - cas > 3.0, "cassette 12 kHz %.2f dB vs studio %.2f dB", cas, stu);
+    }
+    // under-biasing distorts more than over-biasing
+    {
+        auto pu = make(0, 2), po = make(0, 2);
+        pu.colour.driveDb = po.colour.driveDb = 6; pu.colour.tape.bias = -1; po.colour.tape.bias = 1;
+        double thd[2];
+        for (int i = 0; i < 2; ++i)
+        {
+            CharacterEngine e; e.setParams(i == 0 ? pu : po); e.prepare(48000, 256);
+            auto l = sine(200, 48000, 48000, 0.5f), r = l; run(e, l, r);
+            const double f1 = goertzel(l, 24000, 19200, 200, 48000);
+            double h = 0; for (int k = 2; k <= 5; ++k) h += std::pow(goertzel(l, 24000, 19200, 200.0 * k, 48000), 2);
+            thd[i] = std::sqrt(h) / f1;
+        }
+        CHECK(thd[0] > thd[1] * 1.2, "tape under-bias THD %.4f vs over-bias %.4f", thd[0], thd[1]);
+    }
+    // wow moves the pitch: zero-crossing intervals of a 1 kHz tone spread out
+    {
+        double spread[2];
+        for (int i = 0; i < 2; ++i)
+        {
+            auto p = make(0, 2); p.colour.tape.wow = i == 0 ? 0.0f : 1.0f;
+            CharacterEngine e; e.setParams(p); e.prepare(48000, 256);
+            auto l = sine(1000, 48000, 96000, 0.05f), r = l; run(e, l, r);
+            std::vector<double> zc;
+            for (size_t k = 9600; k + 1 < l.size(); ++k)
+                if (l[k] <= 0 && l[k + 1] > 0) zc.push_back((double) k + l[k] / (l[k] - l[k + 1]));
+            double mn = 1e9, mx = 0;
+            for (size_t k = 1; k < zc.size(); ++k) { const double d = zc[k] - zc[k - 1]; mn = std::min(mn, d); mx = std::max(mx, d); }
+            spread[i] = mx - mn;
+        }
+        CHECK(spread[1] > 0.1 && spread[1] > spread[0] * 5, "wow period spread %.3f vs %.3f samples", spread[1], spread[0]);
+    }
+    // noise adds hiss, zero noise stays silent
+    {
+        auto p = make(3, 0); p.colour.tape.noise = 1.0f;
+        CharacterEngine e; e.setParams(p); e.prepare(48000, 256);
+        std::vector<float> l(48000, 0.0f), r = l; run(e, l, r);
+        const double n = rms(l, 24000, 24000);
+        CHECK(n > 1e-4 && n < 0.02, "cassette hiss level %g", n);
+    }
+}
+
+static void testTubeConsoleInflatorDestroy()
+{
+    // tubes: strong second harmonic from the asymmetric triode
+    {
+        auto p = colourBase(CT_Tube); p.colour.driveDb = 6;
+        CharacterEngine e; e.setParams(p); e.prepare(48000, 256);
+        auto l = sine(200, 48000, 48000, 0.5f), r = l; run(e, l, r);
+        const double f1 = goertzel(l, 24000, 19200, 200, 48000), h2 = goertzel(l, 24000, 19200, 400, 48000);
+        CHECK(h2 / f1 > 0.01, "tube 2nd harmonic %.4f", h2 / f1);
+    }
+    // console crosstalk leaks a left-only signal into the right channel, rising with frequency
+    {
+        auto p = colourBase(CT_Console); p.colour.console.crosstalk = 1.0f; p.colour.driveDb = -6;
+        CharacterEngine e; e.setParams(p); e.prepare(48000, 256);
+        auto l = sine(5000, 48000, 48000, 0.3f); std::vector<float> r(l.size(), 0.0f); run(e, l, r);
+        const double leak = goertzel(r, 24000, 19200, 5000, 48000) / 0.3;
+        CHECK(leak > 0.003 && leak < 0.05, "console crosstalk leak %.5f", leak);
+        p.colour.console.crosstalk = 0;
+        CharacterEngine e2; e2.setParams(p); e2.prepare(48000, 256);
+        auto l2 = sine(5000, 48000, 48000, 0.3f); std::vector<float> r2(l2.size(), 0.0f); run(e2, l2, r2);
+        CHECK(rms(r2, 24000, 24000) < 1e-5, "console crosstalk off still leaks %g", rms(r2, 24000, 24000));
+    }
+    // console models differ: the E desk's slew limiting and the N desk's iron give different spectra
+    {
+        double h3[2];
+        for (int m = 0; m < 2; ++m)
+        {
+            auto p = colourBase(CT_Console); p.colour.console.model = m == 0 ? 0 : 1; p.colour.driveDb = 18;
+            CharacterEngine e; e.setParams(p); e.prepare(48000, 256);
+            auto l = sine(100, 48000, 48000, 0.5f), r = l; run(e, l, r);
+            h3[m] = goertzel(l, 24000, 19200, 300, 48000);
+        }
+        CHECK(std::abs(gainToDb((float) h3[0]) - gainToDb((float) h3[1])) > 1.0, "console N and E sound the same (%g %g)", h3[0], h3[1]);
+    }
+    // inflator at 0 % effect is transparent, with or without the band split; at 100 % it is louder at low level
+    for (int split = 0; split < 2; ++split)
+    {
+        auto p = colourBase(CT_Inflator); p.colour.inflator.effect = 0; p.colour.inflator.split = split == 1;
+        CharacterEngine e; e.setParams(p); e.prepare(48000, 256);
+        CharacterEngine ref; ref.setParams(colourBase(CT_Off)); ref.prepare(48000, 256);
+        const double g0 = levelAt(e, 1000, 0.25f) / levelAt(ref, 1000, 0.25f);
+        CHECK(std::abs(gainToDb((float) g0)) < 0.1, "inflator off (split %d) changes level by %.2f dB", split, gainToDb((float) g0));
+        p.colour.inflator.effect = 1;
+        CharacterEngine e2; e2.setParams(p); e2.prepare(48000, 256);
+        const double g1 = levelAt(e2, 1000, 0.1f);
+        CHECK(gainToDb((float) g1) > 2.0, "inflator 100 %% (split %d) only %.2f dB louder", split, gainToDb((float) g1));
+    }
+    // destroy: sample-rate reduction folds a 1 kHz tone into an image near rate - 1 kHz
+    {
+        auto p = colourBase(CT_Destroy); p.colour.destroy.crush = 0; p.colour.destroy.rateHz = 3000; p.colour.driveDb = -6;
+        CharacterEngine e; e.setParams(p); e.prepare(48000, 256);
+        auto l = sine(1000, 48000, 48000, 0.3f), r = l; run(e, l, r);
+        const double img = goertzel(l, 24000, 19200, 2000, 48000);
+        CHECK(img > 0.02, "destroy rate reduction image %.4f", img);
+        // bit reduction to 3 bits raises the error floor
+        p.colour.destroy.rateHz = 48000; p.colour.destroy.bits = 3;
+        CharacterEngine e2; e2.setParams(p); e2.prepare(48000, 256);
+        auto l2 = sine(1000, 48000, 48000, 0.3f), r2 = l2; run(e2, l2, r2);
+        const double f1 = goertzel(l2, 24000, 19200, 1000, 48000);
+        double h = 0; for (int k = 2; k <= 9; ++k) h += std::pow(goertzel(l2, 24000, 19200, 1000.0 * k, 48000), 2);
+        CHECK(std::sqrt(h) / f1 > 0.03, "destroy 3-bit distortion %.4f", std::sqrt(h) / f1);
+    }
+}
+
+static void testColourSwitchingIsSmooth()
+{
+    CharacterEngine e;
+    auto p = colourBase(CT_Off); p.colour.driveDb = 0;
+    e.setParams(p); e.prepare(48000, 128);
+    auto l = sine(150, 48000, 48000 * 4, 0.3f), r = l;
+    float maxStep = 0; bool finite = true; int maxAt = 0;
+    float prev = 0;
+    int k = 0;
+    for (size_t i = 0; i < l.size(); i += 128)
+    {
+        if (i % 9600 == 0)
+        {
+            p.colour.type = (k++ * 2 + 1) % kNumColourTypes; // walk through every type, including off and tape
+            p.colour.pre = (k & 2) != 0;
+            e.setParams(p);
+        }
+        e.process(l.data() + i, r.data() + i, 128);
+        for (size_t j = i; j < i + 128; ++j)
+        {
+            finite &= std::isfinite(l[j]);
+            if (j > 4800 && std::abs(l[j] - prev) > maxStep) { maxStep = std::abs(l[j] - prev); maxAt = (int) j; }
+            prev = l[j];
+        }
+    }
+    CHECK(finite, "switching colour types produced non-finite output");
+    CHECK(maxStep < 0.03f, "switching colour types clicks: largest step %.3f at %d", maxStep, maxAt);
+}
+
 int main()
 {
     std::printf("oversampler latency\n"); testOversamplerLatency();
@@ -281,6 +533,11 @@ int main()
     std::printf("auto gain\n"); testAutoGain();
     std::printf("silence\n"); testSilenceStaysSilent();
     std::printf("fuzz and presets\n"); testFuzzAndPresets();
+    std::printf("colour latency and alignment\n"); testColourLatency();
+    std::printf("colour units\n"); testColourHarmonicsAndSafety();
+    std::printf("tape voicing\n"); testTapeVoicing();
+    std::printf("tube, console, inflator, destroy\n"); testTubeConsoleInflatorDestroy();
+    std::printf("colour switching\n"); testColourSwitchingIsSmooth();
     if (failures) { std::printf("%d FAILURES\n", failures); return 1; }
     std::printf("ALL PASSED\n");
     return 0;
