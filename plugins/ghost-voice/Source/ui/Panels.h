@@ -58,6 +58,46 @@ private:
     Knob drive, lowCut, highCut, reverb, reverbSize, mix, output;
 };
 
+// Wave 2: hyperpop chain
+class HyperPanel : public juce::Component
+{
+public:
+    explicit HyperPanel (GhostVoiceProcessor&);
+    void resized() override;
+    void paint (juce::Graphics&) override;
+private:
+    Knob hyper, crush, shine, smash;
+    GhostToggle snap;
+};
+
+// Wave 2: pitch-riser swells
+class RiserPanel : public juce::Component
+{
+public:
+    explicit RiserPanel (GhostVoiceProcessor&);
+    void resized() override;
+    void paint (juce::Graphics&) override;
+    void tick (float phase) { if (std::abs (phase - shownPhase) > 0.001f) { shownPhase = phase; repaint(); } }
+private:
+    GhostToggle rise;
+    Segmented len;
+    Knob depth, curve, swell;
+    float shownPhase = 0.0f;
+};
+
+// Wave 2: harmonizer mode controls
+class HarmonizerPanel : public juce::Component
+{
+public:
+    explicit HarmonizerPanel (GhostVoiceProcessor&);
+    void resized() override;
+    void paint (juce::Graphics&) override;
+private:
+    LabelledCombo chord;
+    GhostToggle leadSnap;
+    Knob h1l, h2l, harmFormant, width;
+};
+
 class MorphPanel : public juce::Component
 {
 public:

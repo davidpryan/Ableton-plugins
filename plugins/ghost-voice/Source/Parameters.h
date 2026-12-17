@@ -55,13 +55,32 @@ namespace pid
     // --- Morph (Manipulator style A/B morphing) ---
     inline constexpr const char* morph      = "morph";       // 0..100 % (A -> B)
     inline constexpr const char* morphOn    = "morphOn";     // bool
+
+    // --- Wave 2: Harmonizer mode ---
+    inline constexpr const char* harmChord  = "harmChord";   // chord shape for the two harmony voices (Custom = Layers tab intervals)
+    inline constexpr const char* harmLeadSnap = "harmLeadSnap"; // bool, lead snaps to Key/Scale in Harmonizer mode
+    inline constexpr const char* harmFormant = "harmFormant"; // -12..+12 st, formant offset for the harmony voices
+
+    // --- Wave 2: Hyper chain (hyperpop vocal finish) ---
+    inline constexpr const char* hyper      = "hyper";       // 0..100 % master amount (0 = bypass)
+    inline constexpr const char* hyperCrush = "hyperCrush";  // 0..100 % sample-rate + bit reduction
+    inline constexpr const char* hyperShine = "hyperShine";  // 0..100 % saturated top-end exciter
+    inline constexpr const char* hyperSmash = "hyperSmash";  // 0..100 % hard compression / clip
+    inline constexpr const char* hyperSnap  = "hyperSnap";   // bool, hard-tune: Retune = 0 in Quantize and Harmonizer
+
+    // --- Wave 2: Pitch riser swells ---
+    inline constexpr const char* riser      = "riser";       // bool, hold to sweep up (release to drop back)
+    inline constexpr const char* riserLen   = "riserLen";    // ramp length, 1 beat .. 8 bars
+    inline constexpr const char* riserDepth = "riserDepth";  // -24..+24 st reached at the top
+    inline constexpr const char* riserCurve = "riserCurve";  // -100..+100 % (fast start .. late jump)
+    inline constexpr const char* riserSwell = "riserSwell";  // 0..100 % reverb, drive, hyper and harmonies opening up
 } // namespace pid
 
-enum class Mode { Transpose = 0, Quantize, Robot, Midi };
+enum class Mode { Transpose = 0, Quantize, Robot, Midi, Harmonizer };
 
 inline const juce::StringArray& modeNames()
 {
-    static const juce::StringArray s { "Transpose", "Quantize", "Robot", "MIDI" };
+    static const juce::StringArray s { "Transpose", "Quantize", "Robot", "MIDI", "Harmonizer" };
     return s;
 }
 inline const juce::StringArray& keyNames()
@@ -91,6 +110,29 @@ inline const juce::StringArray& freezeLenNames()
 inline float freezeLenBeats (int index)
 {
     static const float b[] = { 0.125f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f };
+    return b[juce::jlimit (0, 5, index)];
+}
+
+inline const juce::StringArray& harmChordNames()
+{
+    static const juce::StringArray s { "Custom", "Triad Up", "Triad Down", "Open Triad", "Fifths", "Sixths", "Octaves", "Sixth Stack" };
+    return s;
+}
+// Scale-step intervals for the two harmony voices of each chord (index 0 = Custom, unused).
+inline void harmChordSteps (int chord, int& h1, int& h2)
+{
+    static const int t[][2] = { { 2, 4 }, { 2, 4 }, { -2, -4 }, { 2, -3 }, { 4, -3 }, { 5, -2 }, { 7, -7 }, { 2, 5 } };
+    const int i = juce::jlimit (0, 7, chord);
+    h1 = t[i][0]; h2 = t[i][1];
+}
+inline const juce::StringArray& riserLenNames()
+{
+    static const juce::StringArray s { "1 Beat", "2 Beats", "1 Bar", "2 Bars", "4 Bars", "8 Bars" };
+    return s;
+}
+inline float riserLenBeats (int index)
+{
+    static const float b[] = { 1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 32.0f };
     return b[juce::jlimit (0, 5, index)];
 }
 

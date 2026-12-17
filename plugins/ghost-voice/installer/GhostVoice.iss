@@ -11,7 +11,7 @@
 ; ---------------------------------------------------------------------------
 
 #define MyAppName      "Ghost Voice"
-#define MyAppVersion   "1.0.0"
+#define MyAppVersion   "1.1.0"
 #define MyAppPublisher "OlAudio"
 #define MyAppURL       "https://github.com/davidpryan/Ableton-plugins"
 #define MyBundleName   "Ghost Voice.vst3"

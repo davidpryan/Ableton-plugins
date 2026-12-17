@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(GhostVoice VERSION 1.0.0 LANGUAGES C CXX)
+project(GhostVoice VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,7 +45,9 @@ if(GV_BUILD_PLUGIN)
         PLUGIN_MANUFACTURER_CODE Olau
         PLUGIN_CODE Ghvo
         FORMATS AU VST3 Standalone
+        AU_MAIN_TYPE kAudioUnitType_Effect
         PRODUCT_NAME "Ghost Voice"
+        VERSION ${PROJECT_VERSION}
         IS_SYNTH FALSE
         NEEDS_MIDI_INPUT TRUE
         NEEDS_MIDI_OUTPUT FALSE

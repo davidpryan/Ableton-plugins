@@ -4,6 +4,7 @@
 #                         validate with pluginval (strictness 10), build the
 #                         Inno Setup installer, upload artifacts.
 # Job 2 (ubuntu-latest):  build and run the DSP tests only (no JUCE plug-in).
+# macOS (universal VST3 + AU, unsigned) is built by the shared .github/workflows/macos.yml.
 #
 # Only runs when the Ghost Voice plug-in or this workflow file changes.
 

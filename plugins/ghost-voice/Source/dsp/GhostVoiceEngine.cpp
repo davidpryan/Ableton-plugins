@@ -1,4 +1,5 @@
 #include "GhostVoiceEngine.h"
+#include "HyperChain.h"
 #include "PitchTracker.h"
 #include "Scales.h"
 
@@ -222,6 +223,13 @@ struct GhostVoiceEngine::Impl
     AdaaTanh shL, shR;
     std::array<float, kDispersionStages> apL {}, apR {};
     FdnReverb reverb;
+    HyperChain hyperChain;
+
+    // Riser state (wave 2)
+    float riserPhase = 0.0f;      // raw 0..1 ramp position
+    float riserShaped = 0.0f;     // after the curve
+    bool  riserWasOn = false;
+
     float lastRevSize = -1.0f;
     float lastDrive = -1.0f, driveGain = 1.0f, driveMakeup = 1.0f;
     float dcL = 0.0f, dcR = 0.0f;
@@ -302,6 +310,7 @@ struct GhostVoiceEngine::Impl
         smLow.setTime (0.03f, sr);  smHigh.setTime (0.03f, sr); smRev.setTime (0.03f, sr);
         smBend.setTime (0.05f, sr);
         reverb.prepare (sr);
+        hyperChain.prepare (sr);
         reset();
     }
 
@@ -330,6 +339,8 @@ struct GhostVoiceEngine::Impl
         shL = {}; shR = {};
         apL.fill (0.0f); apR.fill (0.0f);
         reverb.reset();
+        hyperChain.reset();
+        riserPhase = riserShaped = 0.0f; riserWasOn = false;
         dcL = dcR = 0.0f;
         smMix.z = p.mix; smOut.z = std::pow (10.0f, p.outputDb / 20.0f);
         smDrive.z = p.drive; smLow.z = p.lowCutHz; smHigh.z = p.highCutHz;
@@ -448,6 +459,30 @@ struct GhostVoiceEngine::Impl
     }
 
     // ------------------------------------------------------------------ pitch control
+    // Pitch knob plus the riser sweep.
+    float pitchEff() const { return p.pitchSemis + p.riserDepth * riserShaped; }
+    float swellAmt() const { return p.riserSwell * riserShaped; }
+
+    // Advance the riser by one sample (called once per sample in process()).
+    void advanceRiser()
+    {
+        if (p.riserOn)
+        {
+            if (! riserWasOn) riserPhase = 0.0f;
+            const double secs = std::max (0.05, (double) p.riserBeats * 60.0 / std::max (20.0, bpm));
+            riserPhase = std::min (1.0f, riserPhase + (float) (1.0 / (secs * sr)));
+        }
+        else if (riserPhase > 0.0f)
+        {
+            riserPhase = std::max (0.0f, riserPhase - (float) (1.0 / (0.08 * sr)));
+        }
+        riserWasOn = p.riserOn;
+        if (riserPhase <= 0.0f) { riserShaped = 0.0f; return; }
+        const float k = std::clamp (p.riserCurve, -1.0f, 1.0f);
+        const float e = k >= 0.0f ? 1.0f + 2.0f * k : 1.0f / (1.0f + 2.0f * -k);
+        riserShaped = std::pow (riserPhase, e);
+    }
+
     const Scale& scale() const { return scaleTable()[(size_t) std::clamp (p.scale, 0, 10)]; }
 
     int leadMidiNote() const
@@ -468,15 +503,22 @@ struct GhostVoiceEngine::Impl
 
         switch (p.mode)
         {
+            case 4: // Harmonizer: lead optionally snapped, harmonies built on it
+                if (! p.harmLeadSnap)
+                {
+                    if (update) corrState = pitchEff();
+                    return inMidi + pitchEff();
+                }
+                [[fallthrough]];
             case 1: // Quantize
             {
-                float desired = quantizeToScale (inMidi + p.pitchSemis, p.key, scale());
+                float desired = quantizeToScale (inMidi + pitchEff(), p.key, scale());
                 if (update) smooth (corrState, desired - inMidi, p.retuneMs);
                 return inMidi + corrState;
             }
             case 2: // Robot
             {
-                float target = (float) p.robotNote + p.pitchSemis;
+                float target = (float) p.robotNote + pitchEff();
                 if (! glideInit) { glideNote = target; glideInit = true; }
                 if (update) smooth (glideNote, target, p.glideMs);
                 return glideNote;
@@ -486,7 +528,7 @@ struct GhostVoiceEngine::Impl
                 int note = leadMidiNote();
                 if (note >= 0)
                 {
-                    float target = (float) note + p.pitchSemis + bendSemis;
+                    float target = (float) note + pitchEff() + bendSemis;
                     if (! glideInit) { glideNote = target; glideInit = true; }
                     if (update)
                     {
@@ -495,12 +537,12 @@ struct GhostVoiceEngine::Impl
                     }
                     return inMidi + corrState;
                 }
-                if (update) smooth (corrState, p.pitchSemis, p.retuneMs);
+                if (update) smooth (corrState, pitchEff(), p.retuneMs);
                 return inMidi + corrState;
             }
             default: // Transpose
-                if (update) corrState = p.pitchSemis;
-                return inMidi + p.pitchSemis;
+                if (update) corrState = pitchEff();
+                return inMidi + pitchEff();
         }
     }
 
@@ -510,7 +552,7 @@ struct GhostVoiceEngine::Impl
         if (p.mode == 3 && numHeld > 1)
         {
             int extra = voiceIndex == 3 ? 2 : 3; // second-newest, third-newest
-            if (numHeld >= extra) return (float) held[(size_t) (numHeld - extra)] + p.pitchSemis + bendSemis;
+            if (numHeld >= extra) return (float) held[(size_t) (numHeld - extra)] + pitchEff() + bendSemis;
         }
         const int steps = voiceIndex == 3 ? p.harm1 : p.harm2;
         const Scale& s = scale();
@@ -530,6 +572,7 @@ struct GhostVoiceEngine::Impl
             case 4:
             {
                 float lvl = v == 3 ? p.harm1Level : p.harm2Level;
+                lvl = std::max (lvl, 0.8f * swellAmt());
                 if (p.mode == 3 && numHeld >= (v == 3 ? 2 : 3)) lvl = std::max (lvl, 0.75f);
                 return lvl;
             }
@@ -589,6 +632,7 @@ struct GhostVoiceEngine::Impl
             Ts = std::clamp ((float) sr / targetHz, 2.0f, 4.0f * (float) Tmax);
             if (p.link) fr *= Ta / Ts;
             if (vi > 0) fr *= std::exp2 (v.formantDrift * p.humanize / 12.0f);
+            if (vi >= 3) fr *= std::exp2 (p.harmFormantSemis / 12.0f);
 
             if (vi == 0)
             {
@@ -723,6 +767,9 @@ struct GhostVoiceEngine::Impl
 
         for (int i = 0; i < num; ++i)
         {
+            advanceRiser();
+            if ((n & 63) == 0) updateVoiceRouting();
+
             const float xl = L[i];
             const float xr = R ? R[i] : xl;
             const float mono = 0.5f * (xl + xr);
@@ -774,7 +821,8 @@ struct GhostVoiceEngine::Impl
             }
 
             // --- Drive
-            const float drive = smDrive.process (p.drive);
+            const float sw = swellAmt();
+            const float drive = smDrive.process (p.drive + (1.0f - p.drive) * 0.45f * sw);
             if (drive > 1.0e-4f)
             {
                 if (drive != lastDrive)   // pow/tanh only while the (smoothed) amount moves
@@ -795,6 +843,13 @@ struct GhostVoiceEngine::Impl
                 shL.x1 = 0.0f; shR.x1 = 0.0f;
             }
 
+            // --- Hyper chain (wave 2): crush, shine, smash
+            {
+                const float hy = p.hyper + (1.0f - p.hyper) * 0.6f * sw;
+                hyperChain.setTargets (hy, p.hyperCrush, p.hyperShine, p.hyperSmash);
+                if (hyperChain.isActive()) hyperChain.process (wl, wr);
+            }
+
             // --- Filters (coefficients every 16 samples)
             const float lowHz = smLow.process (p.lowCutHz);
             const float highHz = smHigh.process (p.highCutHz);
@@ -808,8 +863,9 @@ struct GhostVoiceEngine::Impl
             if (highHz < 19900.0f) { wl = lpL.process (wl, hp); wr = lpR.process (wr, hp); }
 
             // --- Reverb
-            const float rev = smRev.process (p.reverb);
-            if (rev > 1.0e-4f || p.reverb > 0.0f)
+            const float revTarget = p.reverb + (1.0f - p.reverb) * 0.7f * sw;
+            const float rev = smRev.process (revTarget);
+            if (rev > 1.0e-4f || revTarget > 0.0f)
             {
                 float rl, rr;
                 reverb.process (0.5f * (wl + wr), rl, rr);
@@ -831,6 +887,7 @@ struct GhostVoiceEngine::Impl
             if (R) R[i] = orr;
             ++n;
         }
+        tele.riserPhase = riserShaped;
     }
 };
 
