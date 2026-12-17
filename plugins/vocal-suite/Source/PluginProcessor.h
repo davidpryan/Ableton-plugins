@@ -18,6 +18,8 @@ struct UiTelemetry
     std::atomic<float> targetHz { 0.0f };
     std::atomic<float> compGrDb { 0.0f };
     std::atomic<float> essGrDb { 0.0f };
+    std::atomic<float> riderDb { 0.0f };       // current rider gain, + lifts / - lowers
+    std::atomic<int> chordMask { 0 };          // pitch classes of the MIDI harmony chord
 };
 
 class VocalSuiteProcessor : public juce::AudioProcessor

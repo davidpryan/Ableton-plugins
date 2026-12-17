@@ -330,6 +330,37 @@ private:
     float level = 0.0f; int clip = 0;
 };
 
+// Centre-zero bar for the vocal rider's gain: up = lifting the voice, down = lowering it
+class RideBar : public juce::Component
+{
+public:
+    explicit RideBar (juce::Colour c) : colour (c) {}
+    void push (float db)
+    {
+        const float n = juce::jlimit (-1.0f, 1.0f, db / 12.0f);
+        shown += (n - shown) * 0.3f;
+        value = db;
+        repaint();
+    }
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        auto label = r.removeFromBottom (14);
+        g.setFont (font (10.5f)); g.setColour (col::dim);
+        g.drawText (std::abs (value) < 0.05f ? juce::String ("RIDE") : juce::String (value, 1), label.toNearestInt(), juce::Justification::centred);
+        r = r.reduced (r.getWidth() * 0.3f, 0);
+        g.setColour (col::bg0); g.fillRoundedRectangle (r, 3.0f);
+        const float cy = r.getCentreY(), half = r.getHeight() * 0.5f;
+        g.setColour (colour);
+        if (shown >= 0.0f) g.fillRect (r.getX(), cy - half * shown, r.getWidth(), half * shown);
+        else g.fillRect (r.getX(), cy, r.getWidth(), -half * shown);
+        g.setColour (col::edge); g.drawHorizontalLine ((int) cy, r.getX(), r.getRight());
+    }
+private:
+    juce::Colour colour;
+    float shown = 0.0f, value = 0.0f;
+};
+
 // ---------------------------------------------------------------- preset bar
 class PresetBar : public juce::Component
 {
@@ -453,6 +484,17 @@ public:
           plate (a, pid::plate, "Plate", col::space), decay (a, pid::decay, "Decay", col::space),
           preDelay (a, pid::preDelay, "Pre-delay", col::space), duck (a, pid::duck, "Duck", col::space),
           mixK (a, pid::mix, "Mix", col::out), outK (a, pid::output, "Output", col::out),
+          riderOn (a, pid::riderOn, "RIDER", col::chain), riderTarget (a, pid::riderTarget, "Target", col::chain),
+          riderRange (a, pid::riderRange, "Range", col::chain), riderSpeed (a, pid::riderSpeed, "Speed", col::chain),
+          riderGate (a, pid::riderGate, "Gate", col::chain),
+          harmSource (a, pid::harmSource, col::halo), harmVoicing (a, pid::harmVoicing, "Voicing"),
+          h3l (a, pid::harm3Level, "Level 3", col::halo), h4l (a, pid::harm4Level, "Level 4", col::halo),
+          adlib (a, pid::adlib, "Ad-lib", col::space), adlibStyle (a, pid::adlibStyle, "Style"),
+          adlibTone (a, pid::adlibTone, "Tone", col::space), adlibGrit (a, pid::adlibGrit, "Grit", col::space),
+          adlibThrow (a, pid::adlibThrow, "Throw"), adlibFb (a, pid::adlibFb, "Repeats", col::space),
+          adlibWidth (a, pid::adlibWidth, "Width", col::space), adlibDuck (a, pid::adlibDuck, "Duck", col::space),
+          sheen (a, pid::sheen, "Sheen", col::out), sheenFreq (a, pid::sheenFreq, "From", col::out),
+          sheenShimmer (a, pid::sheenShimmer, "Shimmer", col::out), rideBar (col::chain),
           grComp ("COMP", col::chain, true), grEss ("ESS", col::chain, true),
           inMeter ("IN", col::out, false), outMeter ("OUT", col::out, false)
     {
@@ -462,6 +504,10 @@ public:
                  &h1, &h1l, &h2, &h2l, &humanize, &width, &dbl, &spread, &drift,
                  &input, &lowCut, &comp, &compGain, &limit, &deess, &essFreq, &warmth, &mud, &presence, &air,
                  &delayMix, &delayTime, &delayFb, &plate, &decay, &preDelay, &duck, &mixK, &outK,
+                 &riderOn, &riderTarget, &riderRange, &riderSpeed, &riderGate, &rideBar,
+                 &harmSource, &harmVoicing, &h3l, &h4l,
+                 &adlib, &adlibStyle, &adlibTone, &adlibGrit, &adlibThrow, &adlibFb, &adlibWidth, &adlibDuck,
+                 &sheen, &sheenFreq, &sheenShimmer,
                  &grComp, &grEss, &inMeter, &outMeter })
             addAndMakeVisible (*c);
         addAndMakeVisible (helpTitle); addAndMakeVisible (helpBody);
@@ -492,6 +538,17 @@ public:
         drawCard (g, chainCard, "VOICE CHAIN", col::chain);
         drawCard (g, spaceCard, "SPACE", col::space);
         drawCard (g, outCard, "OUTPUT", col::out);
+        drawCard (g, riderCard, "VOCAL RIDER", col::chain);
+        drawCard (g, midiCard, "MIDI HARMONY", col::halo);
+        drawCard (g, adlibCard, "AD-LIB CHAIN", col::space);
+        drawCard (g, sheenCard, "SHEEN", col::out);
+        g.setFont (font (12.0f)); g.setColour (col::dim);
+        g.drawText ("Voices 1 and 2 use Harm 1 / Harm 2 levels in HALO", midiNote, juce::Justification::centredLeft);
+        g.setFont (font (11.0f)); g.setColour (col::dim);
+        auto cl = chordLabel;
+        g.drawText ("CHORD", cl.removeFromTop (14), juce::Justification::centredLeft);
+        g.setFont (font (22.0f, true)); g.setColour (chordText.isEmpty() ? col::faint : col::halo);
+        g.drawText (chordText.isEmpty() ? juce::String ("play MIDI notes") : chordText, cl, juce::Justification::centredLeft);
         g.setFont (font (11.0f)); g.setColour (col::dim);
         g.drawText ("DOUBLES", haloCard.getX() + 20, haloCard.getY() + 108, 90, 14, juce::Justification::centredLeft);
         g.setColour (col::dim);
@@ -510,7 +567,11 @@ public:
         chainCard = { m, 270, 1000 - 2 * m, 146 };
         spaceCard = { m, 424, 700, 150 };
         outCard   = { m + 700 + 12, 424, 1000 - 2 * m - 700 - 12, 150 };
-        helpArea  = { m + 6, 584, 1000 - 2 * m - 12, 56 };
+        riderCard = { m, 582, 330, 140 };
+        midiCard  = { m + 330 + 12, 582, 1000 - 2 * m - 330 - 12, 140 };
+        adlibCard = { m, 730, 700, 140 };
+        sheenCard = { m + 700 + 12, 730, 1000 - 2 * m - 700 - 12, 140 };
+        helpArea  = { m + 6, 880, 1000 - 2 * m - 12, 56 };
 
         // TUNE
         auto t = tuneCard.reduced (14, 0).withTrimmedTop (32);
@@ -559,6 +620,36 @@ public:
         mixK.setBounds (o.removeFromLeft (70)); outK.setBounds (o.removeFromLeft (70));
         outMeter.setBounds (o.removeFromRight (34)); inMeter.setBounds (o.removeFromRight (34));
 
+        // RIDER
+        auto rd = riderCard.reduced (14, 0).withTrimmedTop (32);
+        riderOn.setBounds (riderCard.getRight() - 14 - 76, riderCard.getY() + 5, 76, 22);
+        auto rr = rd.removeFromTop (92);
+        rideBar.setBounds (rr.removeFromRight (34));
+        for (auto* k : { &riderTarget, &riderRange, &riderSpeed, &riderGate }) k->setBounds (rr.removeFromLeft (66));
+
+        // MIDI HARMONY
+        auto md = midiCard.reduced (14, 0).withTrimmedTop (32);
+        auto mr1 = md.removeFromTop (26);
+        harmSource.setBounds (mr1.removeFromLeft (170)); mr1.removeFromLeft (10);
+        midiNote = mr1.removeFromLeft (380).translated (0, 0);
+        md.removeFromTop (2);
+        auto mr2 = md.removeFromTop (80);
+        for (auto* k : { &h3l, &h4l }) k->setBounds (mr2.removeFromLeft (70));
+        harmVoicing.setBounds (mr2.removeFromLeft (130).withTrimmedTop (10).withHeight (44)); mr2.removeFromLeft (20);
+        chordLabel = mr2.removeFromLeft (300);
+
+        // AD-LIB
+        auto ad = adlibCard.reduced (14, 0).withTrimmedTop (32).removeFromTop (92);
+        adlib.setBounds (ad.removeFromLeft (70));
+        adlibStyle.setBounds (ad.removeFromLeft (94).withTrimmedTop (16).withHeight (44)); ad.removeFromLeft (8);
+        for (auto* k : { &adlibTone, &adlibGrit }) k->setBounds (ad.removeFromLeft (70));
+        adlibThrow.setBounds (ad.removeFromLeft (94).withTrimmedTop (16).withHeight (44)); ad.removeFromLeft (8);
+        for (auto* k : { &adlibFb, &adlibWidth, &adlibDuck }) k->setBounds (ad.removeFromLeft (70));
+
+        // SHEEN
+        auto sh = sheenCard.reduced (14, 0).withTrimmedTop (32).removeFromTop (92);
+        for (auto* k : { &sheen, &sheenFreq, &sheenShimmer }) k->setBounds (sh.removeFromLeft (72));
+
         helpTitle.setBounds (helpArea.removeFromTop (20));
         helpBody.setBounds (helpArea);
     }
@@ -571,7 +662,7 @@ private:
         if (id.isEmpty())
         {
             helpTitle.setText ("Hover over any control to see what it does", juce::dontSendNotification);
-            helpBody.setText ("Vocal Suite chains pitch correction, harmonies and doubles, a close-mic vocal chain, and delay and plate space. Double-click a knob to reset it.", juce::dontSendNotification);
+            helpBody.setText ("Vocal Suite chains pitch correction, MIDI chord harmony and doubles, a vocal rider, a close-mic vocal chain, ad-lib and sheen chains, and delay and plate space. Double-click a knob to reset it.", juce::dontSendNotification);
         }
         else
         {
@@ -591,7 +682,18 @@ private:
         key.setEnabled (! midi); scale.setEnabled (! midi);
         key.setAlpha (midi ? 0.4f : 1.0f); scale.setAlpha (midi ? 0.4f : 1.0f);
         latch.setVisible (midi); range.setVisible (! midi);
+        rideBar.push (proc.apvts.getRawParameterValue (pid::riderOn)->load() > 0.5f ? proc.telemetry.riderDb.load() : 0.0f);
+        updateChordText (proc.telemetry.chordMask.load());
         presetBar.refresh();
+    }
+
+    void updateChordText (int mask)
+    {
+        static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        juce::String t;
+        for (int i = 0; i < 12; ++i)
+            if ((mask >> i) & 1) t << (t.isEmpty() ? "" : "  ") << names[i];
+        if (t != chordText) { chordText = t; repaint (chordLabel.expanded (0, 20)); }
     }
 
     VocalSuiteProcessor& proc;
@@ -603,10 +705,17 @@ private:
     Knob input, lowCut, comp, compGain; Toggle limit; Knob deess, essFreq, warmth, mud, presence, air;
     Knob delayMix; Choice delayTime; Knob delayFb, plate, decay, preDelay, duck;
     Knob mixK, outK;
+    Toggle riderOn; Knob riderTarget, riderRange, riderSpeed, riderGate;
+    Segmented harmSource; Choice harmVoicing; Knob h3l, h4l;
+    Knob adlib; Choice adlibStyle; Knob adlibTone, adlibGrit; Choice adlibThrow; Knob adlibFb, adlibWidth, adlibDuck;
+    Knob sheen, sheenFreq, sheenShimmer;
+    RideBar rideBar;
     MeterBar grComp, grEss, inMeter, outMeter;
     juce::Label helpTitle, helpBody;
     juce::String lastHelp { "?" };
     juce::Rectangle<int> tuneCard, haloCard, chainCard, spaceCard, outCard, helpArea, plateLabel, delayLabel;
+    juce::Rectangle<int> riderCard, midiCard, adlibCard, sheenCard, midiNote, chordLabel;
+    juce::String chordText;
 };
 
 VocalSuiteEditor::VocalSuiteEditor (VocalSuiteProcessor& p)

@@ -59,6 +59,31 @@ namespace pid
     inline constexpr const char* duck       = "duck";
 
     inline constexpr const char* output     = "output";      // -24..+12 dB
+
+    // --- Wave 2: vocal rider, MIDI harmony engine, ad-lib and sheen chains (appended, never reordered) ---
+    inline constexpr const char* riderOn     = "riderOn";
+    inline constexpr const char* riderTarget = "riderTarget"; // -30..-10 dB
+    inline constexpr const char* riderRange  = "riderRange";  // 0..15 dB
+    inline constexpr const char* riderSpeed  = "riderSpeed";  // 0..100 %
+    inline constexpr const char* riderGate   = "riderGate";   // -70..-30 dB
+
+    inline constexpr const char* harmSource  = "harmSource";  // Scale, MIDI Chord
+    inline constexpr const char* harmVoicing = "harmVoicing"; // Above, Below, Spread, Closest
+    inline constexpr const char* harm3Level  = "harm3Level";
+    inline constexpr const char* harm4Level  = "harm4Level";
+
+    inline constexpr const char* adlib       = "adlib";       // 0..100 % bus level
+    inline constexpr const char* adlibStyle  = "adlibStyle";  // Phone, Radio, Bright, Dark
+    inline constexpr const char* adlibTone   = "adlibTone";
+    inline constexpr const char* adlibGrit   = "adlibGrit";
+    inline constexpr const char* adlibThrow  = "adlibThrow";  // delay note value
+    inline constexpr const char* adlibFb     = "adlibFb";
+    inline constexpr const char* adlibWidth  = "adlibWidth";
+    inline constexpr const char* adlibDuck   = "adlibDuck";
+
+    inline constexpr const char* sheen        = "sheen";
+    inline constexpr const char* sheenFreq    = "sheenFreq";   // 2..12 kHz
+    inline constexpr const char* sheenShimmer = "sheenShimmer";
 } // namespace pid
 
 inline const juce::StringArray& keyNames()
@@ -76,6 +101,9 @@ inline const juce::StringArray& scaleNames()
 }
 inline const juce::StringArray& modeNames()  { static const juce::StringArray s { "Scale", "MIDI" }; return s; }
 inline const juce::StringArray& rangeNames() { static const juce::StringArray s { "Low", "Mid", "High", "Wide" }; return s; }
+inline const juce::StringArray& harmSourceNames()  { static const juce::StringArray s { "Scale", "MIDI Chord" }; return s; }
+inline const juce::StringArray& harmVoicingNames() { static const juce::StringArray s { "Above", "Below", "Spread", "Closest" }; return s; }
+inline const juce::StringArray& adlibStyleNames()  { static const juce::StringArray s { "Phone", "Radio", "Bright", "Dark" }; return s; }
 inline const juce::StringArray& delayNames() { static const juce::StringArray s { "1/16", "1/8", "1/8 dotted", "1/4" }; return s; }
 inline float delayBeats (int index)
 {

@@ -40,6 +40,11 @@ struct EngineParams
     float harm1Level = 0.0f, harm2Level = 0.0f;
     float humanize = 0.3f, width = 0.6f;  // 0..1
 
+    // MIDI chord harmony: held MIDI notes become the harmony targets (voices 3, 4 then 1, 2)
+    bool  chordHarm = false;
+    int   chordVoicing = 0;               // 0 above, 1 below, 2 spread, 3 closest
+    float harm3Level = 0.0f, harm4Level = 0.0f;
+
     float alpha = 0.0f;          // -1..1
     float bend = 0.0f;           // 0..1
     float harmonics = 0.0f;      // -1..1
@@ -60,6 +65,7 @@ struct EngineTelemetry
     bool  voiced = false;
     int   midiNote = -1;
     bool  frozen = false;
+    int   chordMask = 0;         // bit n = pitch class n is in the held chord
 };
 
 class PitchEngine
