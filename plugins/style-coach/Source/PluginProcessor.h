@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "HostPrograms.h"
 #include "Params.h"
 #include "PresetManager.h"
 #include "ReferenceTrack.h"
@@ -26,10 +27,10 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    int getNumPrograms() override { return programs.getNum(); }
+    int getCurrentProgram() override { return programs.getCurrent(); }
+    void setCurrentProgram (int i) override { programs.select (i); }
+    const juce::String getProgramName (int i) override { return programs.getName (i); }
     void changeProgramName (int, const juce::String&) override {}
     juce::AudioProcessorParameter* getBypassParameter() const override { return apvts.getParameter (sc::kParamDefs[sc::pBypass].id); }
     void getStateInformation (juce::MemoryBlock&) override;
@@ -115,6 +116,9 @@ private:
 
     sc::Biquad listenLp[2][2], listenHp[2][2], listenBandLp[2][2], listenBandHp[2][2];
     int lastListen = 0;
+
+    HostPrograms programs;   // last member: destroyed first
+
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StyleCoachProcessor)
 };

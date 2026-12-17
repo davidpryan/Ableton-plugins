@@ -97,6 +97,11 @@ GrooveLabProcessor::GrooveLabProcessor()
       apvts(*this, &undo, "GrooveLab", createLayout()),
       presets(apvts, &undo)
 {
+    // Factory presets as host programs (Live's preset menu, Push, Ableton preset pack)
+    programs.count = [this] { return presets.getNumFactory(); };
+    programs.name  = [this] (int i) { return presets.getNames()[i]; };
+    programs.load  = [this] (int i) { presets.loadIndex (i); };
+    programs.currentIndex = [this] { return presets.getCurrentIndex(); };
     using namespace ids;
     auto g = [this](const juce::String& id) { return apvts.getRawParameterValue(id); };
     P.mode = g(mode); P.style = g(style); P.density = g(density); P.variation = g(variation); P.swing = g(swing);

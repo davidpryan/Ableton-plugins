@@ -91,6 +91,11 @@ HatRollerProcessor::HatRollerProcessor()
       apvts(*this, &undo, "HatRoller", createLayout()),
       presets(apvts, &undo)
 {
+    // Factory presets as host programs (Live's preset menu, Push, Ableton preset pack)
+    programs.count = [this] { return presets.getNumFactory(); };
+    programs.name  = [this] (int i) { return presets.getNames()[i]; };
+    programs.load  = [this] (int i) { presets.loadIndex (i); };
+    programs.currentIndex = [this] { return presets.getCurrentIndex(); };
     using namespace ids;
     pTrigger = apvts.getRawParameterValue(triggerMode);
     pBase = apvts.getRawParameterValue(baseNote);

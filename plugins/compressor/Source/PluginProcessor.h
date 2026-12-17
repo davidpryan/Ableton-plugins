@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "HostPrograms.h"
 #include <atomic>
 #include "ParamLayout.h"
 #include "PresetManager.h"
@@ -31,10 +32,10 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    int getNumPrograms() override { return programs.getNum(); }
+    int getCurrentProgram() override { return programs.getCurrent(); }
+    void setCurrentProgram (int i) override { programs.select (i); }
+    const juce::String getProgramName (int i) override { return programs.getName (i); }
     void changeProgramName (int, const juce::String&) override {}
     juce::AudioProcessorParameter* getBypassParameter() const override { return apvts.getParameter (cmp::kParamDefs[cmp::bypass].id); }
     void getStateInformation (juce::MemoryBlock&) override;
@@ -76,6 +77,9 @@ private:
 
     juce::ValueTree otherSlot;
     bool slotB = false;
+
+    HostPrograms programs;   // last member: destroyed first
+
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CompressorProcessor)
 };

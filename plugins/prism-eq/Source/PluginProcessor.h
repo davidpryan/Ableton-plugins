@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "HostPrograms.h"
 #include <thread>
 #include "Params.h"
 #include "DSP/EqEngine.h"
@@ -26,10 +27,10 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    int getNumPrograms() override { return programs.getNum(); }
+    int getCurrentProgram() override { return programs.getCurrent(); }
+    void setCurrentProgram (int i) override { programs.select (i); }
+    const juce::String getProgramName (int i) override { return programs.getName (i); }
     void changeProgramName (int, const juce::String&) override {}
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
@@ -114,6 +115,9 @@ private:
 
     std::thread worker;
     std::atomic<bool> quitWorker { false };
+
+    HostPrograms programs;   // last member: destroyed first
+
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PrismEqProcessor)
 };

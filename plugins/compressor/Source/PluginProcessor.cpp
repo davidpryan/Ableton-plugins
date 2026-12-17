@@ -11,6 +11,17 @@ CompressorProcessor::CompressorProcessor()
       apvts (*this, &undoManager, "COMPRESSOR", createParameterLayout()),
       presets (apvts)
 {
+    // Factory presets as host programs (Live's preset menu, Push, Ableton preset pack)
+    programs.count = [this] { return (int) presets.factory().size(); };
+    programs.name  = [this] (int i) { return presets.factory()[(size_t) i].name; };
+    programs.load  = [this] (int i) { presets.apply (presets.factory()[(size_t) i]); };
+    programs.currentIndex = [this]
+    {
+        const auto& f = presets.factory();
+        for (size_t i = 0; i < f.size(); ++i)
+            if (f[i].name == presets.currentName) return (int) i;
+        return -1;
+    };
     for (int i = 0; i < kNumParams; ++i) raw[(size_t) i] = apvts.getRawParameterValue (kParamDefs[i].id);
     for (auto& a : mInPk) a = 0.f;
     for (auto& a : mOutPk) a = 0.f;

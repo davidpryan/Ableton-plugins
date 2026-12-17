@@ -118,6 +118,11 @@ SubSwellProcessor::SubSwellProcessor()
       apvts(*this, &undo, "SubSwell", createLayout()),
       presets(apvts, &undo)
 {
+    // Factory presets as host programs (Live's preset menu, Push, Ableton preset pack)
+    programs.count = [this] { return presets.getNumFactory(); };
+    programs.name  = [this] (int i) { return presets.getNames()[i]; };
+    programs.load  = [this] (int i) { presets.loadIndex (i); };
+    programs.currentIndex = [this] { return presets.getCurrentIndex(); };
     for (int i = 0; i < 16; ++i) {
         stepPtr[(size_t) i] = apvts.getRawParameterValue(stepId(i));
         sqOnPtr[(size_t) i] = apvts.getRawParameterValue(seqId(ids::seqOnPrefix, i));

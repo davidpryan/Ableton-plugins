@@ -91,6 +91,11 @@ DriftProcessor::DriftProcessor()
       presets(apvts, *this, &undo),
       events(std::make_unique<dg::EventList>())
 {
+    // Factory presets as host programs (Live's preset menu, Push, Ableton preset pack)
+    programs.count = [this] { return presets.getNumFactory(); };
+    programs.name  = [this] (int i) { return presets.getNames()[i]; };
+    programs.load  = [this] (int i) { presets.loadIndex (i); };
+    programs.currentIndex = [this] { return presets.getCurrentIndex(); };
     using namespace ids;
     for (int i = 0; i < dg::kNumLoops; ++i)
         for (int k = 0; k < kNumKeys; ++k)
