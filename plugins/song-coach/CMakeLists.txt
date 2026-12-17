@@ -38,7 +38,7 @@ endif()
 juce_add_plugin(SongCoach
     COMPANY_NAME "SongCoach"
     PRODUCT_NAME "Song Coach"
-    FORMATS VST3 Standalone
+    FORMATS AU VST3 Standalone
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT TRUE

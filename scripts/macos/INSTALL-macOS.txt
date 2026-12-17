@@ -1,0 +1,39 @@
+Installing on macOS (Apple Silicon or Intel, macOS 11 or later)
+==================================================================
+
+These builds are not signed with an Apple Developer ID, so macOS Gatekeeper
+will warn you the first time. They are universal binaries (arm64 + x86_64),
+ad-hoc signed, and contain both a VST3 and an Audio Unit (AU).
+
+Option A: the .pkg installer (recommended)
+------------------------------------------
+1. Double-click the .pkg. macOS says it "cannot be opened" or "Apple could not
+   verify" it. Click Done (not Move to Trash).
+2. Open System Settings > Privacy & Security, scroll down to the message about
+   the .pkg, and click "Open Anyway". Enter your password.
+   (Or, in Terminal:  xattr -d com.apple.quarantine ~/Downloads/<name>.pkg
+    and then double-click the .pkg again.)
+3. Run the installer. It puts the plug-in in:
+     /Library/Audio/Plug-Ins/VST3/<Name>.vst3
+     /Library/Audio/Plug-Ins/Components/<Name>.component
+
+Option B: copy the bundles by hand (from the .zip)
+--------------------------------------------------
+1. Copy <Name>.vst3 to       ~/Library/Audio/Plug-Ins/VST3/
+   Copy <Name>.component to  ~/Library/Audio/Plug-Ins/Components/
+2. Remove the download quarantine flag in Terminal, or Live will refuse to load them:
+     xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/<Name>.vst3
+     xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/<Name>.component
+
+In Ableton Live
+---------------
+Live > Settings > Plug-Ins: turn on "Use Audio Units v2" and/or
+"Use VST3 Plug-In System Folders", then click Rescan. If the AU doesn't show,
+log out and back in (or run: killall -9 AudioComponentRegistrar) and rescan.
+
+MIDI plug-ins (Chord Engine, Groove Lab, Hat Roller, Riff and Step, Song Coach,
+Stack Roll): Live cannot take MIDI out of Audio Units, so use the VST3 of these.
+
+Uninstall
+---------
+Delete the .vst3 and .component from the folders above.

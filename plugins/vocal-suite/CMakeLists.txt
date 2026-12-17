@@ -45,7 +45,7 @@ if(VS_BUILD_PLUGIN)
         BUNDLE_ID com.olaudio.vocalsuite
         PLUGIN_MANUFACTURER_CODE Olau
         PLUGIN_CODE Vsut
-        FORMATS VST3 Standalone
+        FORMATS AU VST3 Standalone
         PRODUCT_NAME "Vocal Suite"
         IS_SYNTH FALSE
         NEEDS_MIDI_INPUT TRUE
