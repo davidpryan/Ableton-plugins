@@ -32,8 +32,22 @@ glide, saturation, and a Kickstart-style ducker that keeps the sub out of the ki
 - Six curve shapes (Pump, Linear, Pluck, Swell, Gate, S-Curve) plus a **drawable Custom curve** (drag the dots)
 - The ducker position follows the host's beat position, so it stays locked after loops, jumps and tempo changes
 
+**808 glide sequencer (1.1, drill style)**
+- Press **GLIDE SEQ** (top bar) for a 16-step pattern page. Switch the sequencer on, hold a key (the **root**), and the
+  pattern plays the 808 for you: every step is the root plus a semitone offset (-24 to +24)
+- Per step: **on**, **note** (drag in the grid, double-click to reset), **slide** and **accent**
+- A **slide** step glides in from the last played note, even across rests (the note is held until then, no retrigger), at
+  the **Slide time** (0-1 s): the long swooping 808 slides of drill, UK drill and Brooklyn drill
+- Step length 1/32, 1/16, 1/8, 1/16T or 1/8T; 1 to 16 steps; **Gate** sets how long unslid notes ring; **Accent** sets how hard accented steps hit
+- Runs from the host transport and stays locked after loops and jumps; **Run while stopped** previews it on its own clock
+- Releasing the key silences it; changing the held key transposes the whole pattern
+- 11 **Drill** factory presets (Slide Classic, UK Drill Bounce, Chicago Triplet, Brooklyn Double Slide, Minor Crawl, ...)
+- Off by default and bit-identical to 1.0 when off; all parameters are new, so saved Live sets load unchanged
+
+![Glide sequencer](docs/glide-seq.png)
+
 **Everything else**
-- 44 factory presets (808, Dirty, Slide, Sub, Kick, Swell, Duck), user presets in `Documents/SubSwell/Presets`
+- 55 factory presets (808, Dirty, Slide, Sub, Kick, Swell, Duck, Drill), user presets in `Documents/SubSwell/Presets`
   (they keep a drawn duck curve), A/B compare, undo/redo
 - Help text for every control in the status bar, resizable UI
 - Sustain pedal, pitch wheel and All Notes Off supported
@@ -54,7 +68,7 @@ cmake --build build --config Release
 ```
 Engine tests (no JUCE): `cmake -S plugins/sub-swell -B build-tests -DSS_BUILD_TESTS=ON -DSS_TESTS_ONLY=ON`.
 A headless processor smoke test is available with `-DSS_PROCESSOR_TEST=ON` (target `SubSwellProcessorTest`);
-set `SS_SCREENSHOT=path.png` when running it to write a picture of the UI.
+set `SS_SCREENSHOT=path.png` (and `SS_SCREENSHOT_SEQ=path.png` for the glide sequencer page) when running it to write pictures of the UI.
 Set the environment variable `JUCE_DIR` to use a local JUCE checkout instead of fetching JUCE 8.0.12.
 Installer: Inno Setup script in `installer/`.
 

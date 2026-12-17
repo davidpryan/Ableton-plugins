@@ -29,10 +29,14 @@ juce::String dbTxt(float v, int) { return juce::String(v, 1) + " dB"; }
 juce::String hzTxt(float v, int) { return v >= 1000.f ? juce::String(v / 1000.f, 1) + " kHz" : juce::String(juce::roundToInt(v)) + " Hz"; }
 const float kGrid[5] = { 0.25f, 0.5f, 1.f, 2.f, 4.f };
 const char* kGridNames[5] = { "1/16", "1/8", "1/4", "1/2", "1 bar" };
+const float kSeqGrid[5] = { 0.125f, 0.25f, 0.5f, 1.f / 6.f, 1.f / 3.f };
+const char* kSeqGridNames[5] = { "1/32", "1/16", "1/8", "1/16T", "1/8T" };
 }
 
 float SubSwellProcessor::gridBeats(int i) { return kGrid[juce::jlimit(0, 4, i)]; }
 const char* SubSwellProcessor::gridName(int i) { return kGridNames[juce::jlimit(0, 4, i)]; }
+float SubSwellProcessor::seqGridBeats(int i) { return kSeqGrid[juce::jlimit(0, 4, i)]; }
+const char* SubSwellProcessor::seqGridName(int i) { return kSeqGridNames[juce::jlimit(0, 4, i)]; }
 
 juce::AudioProcessorValueTreeState::ParameterLayout SubSwellProcessor::createLayout() {
     using namespace ids;
@@ -85,6 +89,26 @@ juce::AudioProcessorValueTreeState::ParameterLayout SubSwellProcessor::createLay
                                      [](int v, int) { return v < 0 ? juce::String("Any") : juce::MidiMessage::getMidiNoteName(v, true, true, 3); })));
     for (int i = 0; i < 16; ++i)
         L.add(std::make_unique<Bool>(pid(stepId(i)), "Duck Step " + juce::String(i + 1), i < 4));
+
+    // ---- 808 glide sequencer ----
+    juce::StringArray seqGrids;
+    for (int i = 0; i < 5; ++i) seqGrids.add(kSeqGridNames[i]);
+    L.add(std::make_unique<Bool>(pid(seqOn), "Glide Seq On", false));
+    L.add(std::make_unique<Choice>(pid(seqGrid), "Glide Seq Step", seqGrids, 1));
+    L.add(std::make_unique<Int>(pid(seqSteps), "Glide Seq Steps", 1, 16, 16));
+    L.add(fp(seqGate, "Glide Seq Gate", 0.05f, 1.f, 0.6f, pct));
+    L.add(fpc(seqSlide, "Glide Seq Slide Time", 0.f, 1000.f, 180.f, 180.f, msTxt));
+    L.add(fp(seqAccent, "Glide Seq Accent", 0.f, 1.f, 1.f, pct));
+    L.add(std::make_unique<Bool>(pid(seqPreview), "Glide Seq Preview (run while stopped)", false));
+    // default pattern: a classic drill figure on the root with an octave slide and a minor-third slide
+    const int defNote[16] = { 0, 0, 0, 12, 0, 0, 3, 0, 0, 0, 0, 7, 5, 3, 0, -5 };
+    const unsigned defOn = 0xBFDB, defSlide = 0x8100, defAcc = 0x0049;
+    for (int i = 0; i < 16; ++i) {
+        L.add(std::make_unique<Bool>(pid(seqId(seqOnPrefix, i)), "Glide Seq Step " + juce::String(i + 1) + " On", ((defOn >> i) & 1u) != 0));
+        L.add(std::make_unique<Int>(pid(seqId(seqNotePrefix, i)), "Glide Seq Step " + juce::String(i + 1) + " Note", -24, 24, defNote[i]));
+        L.add(std::make_unique<Bool>(pid(seqId(seqSlidePrefix, i)), "Glide Seq Step " + juce::String(i + 1) + " Slide", ((defSlide >> i) & 1u) != 0));
+        L.add(std::make_unique<Bool>(pid(seqId(seqAccPrefix, i)), "Glide Seq Step " + juce::String(i + 1) + " Accent", ((defAcc >> i) & 1u) != 0));
+    }
     return L;
 }
 
@@ -94,7 +118,13 @@ SubSwellProcessor::SubSwellProcessor()
       apvts(*this, &undo, "SubSwell", createLayout()),
       presets(apvts, &undo)
 {
-    for (int i = 0; i < 16; ++i) stepPtr[(size_t) i] = apvts.getRawParameterValue(stepId(i));
+    for (int i = 0; i < 16; ++i) {
+        stepPtr[(size_t) i] = apvts.getRawParameterValue(stepId(i));
+        sqOnPtr[(size_t) i] = apvts.getRawParameterValue(seqId(ids::seqOnPrefix, i));
+        sqNotePtr[(size_t) i] = apvts.getRawParameterValue(seqId(ids::seqNotePrefix, i));
+        sqSlidePtr[(size_t) i] = apvts.getRawParameterValue(seqId(ids::seqSlidePrefix, i));
+        sqAccPtr[(size_t) i] = apvts.getRawParameterValue(seqId(ids::seqAccPrefix, i));
+    }
     float pts[ss::kCurvePoints];
     ss::shapePoints(ss::Pump, pts);
     for (int i = 0; i < ss::kCurvePoints; ++i) custom[(size_t) i].store(pts[i]);
@@ -177,6 +207,19 @@ void SubSwellProcessor::fillParams(ss::Params& p) const {
     p.duckLen = raw(duckLen); p.duckAttackMs = raw(duckAttack);
     p.duckMidiChannel = juce::roundToInt(raw(duckMidiCh));
     p.duckFreeRun = raw(duckPreview) > 0.5f;
+    p.seqOn = raw(seqOn) > 0.5f;
+    p.seqStepBeats = seqGridBeats(juce::roundToInt(raw(seqGrid)));
+    p.seqSteps = juce::roundToInt(raw(seqSteps));
+    p.seqGate = raw(seqGate); p.seqSlideMs = raw(seqSlide); p.seqAccent = raw(seqAccent);
+    p.seqPreview = raw(seqPreview) > 0.5f;
+    uint32_t on = 0, sl = 0, ac = 0;
+    for (int i = 0; i < 16; ++i) {
+        if (sqOnPtr[(size_t) i]->load() > 0.5f) on |= (1u << i);
+        if (sqSlidePtr[(size_t) i]->load() > 0.5f) sl |= (1u << i);
+        if (sqAccPtr[(size_t) i]->load() > 0.5f) ac |= (1u << i);
+        p.seqNote[i] = (int8_t) juce::jlimit(-24, 24, juce::roundToInt(sqNotePtr[(size_t) i]->load()));
+    }
+    p.seqOnMask = on; p.seqSlideMask = sl; p.seqAccMask = ac;
 }
 
 void SubSwellProcessor::refreshTable() {

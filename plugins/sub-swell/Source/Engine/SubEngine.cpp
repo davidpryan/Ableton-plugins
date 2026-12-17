@@ -112,6 +112,7 @@ void SubEngine::reset() {
     lpHzSm = P.toneHz; hpHzSm = P.hpHz;
     levelSm = std::pow(10.f, P.levelDb / 20.f);
     midiDuckT = 1e9; duckSm = 1.f; freePpq = 0.0; playing = false;
+    seqFreePpq = 0.0; seqLastIdx = -1000000000LL; seqVoice = false; seqTiedNext = false; seqPlayStep.store(-1);
     duckPos.store(1.f); duckGainOut.store(1.f); level.store(0.f); currentNote.store(-1.f);
     scopeWrite.store(0);
     for (auto& s : scope) s.store(0.f);
@@ -137,6 +138,7 @@ void SubEngine::noteOn(int note, float vel) {
     held.erase(std::remove(held.begin(), held.end(), note), held.end());
     deferred.erase(std::remove(deferred.begin(), deferred.end(), note), deferred.end());
     held.push_back(note);
+    if (P.seqOn) return;   // the sequencer owns the voice; the key only sets the root
     targetNote = note;
     velocity = clampf(vel, 0.f, 1.f);
     gate = true;
@@ -159,6 +161,10 @@ void SubEngine::noteOff(int note) {
         return;
     }
     held.erase(it);
+    if (P.seqOn) {
+        if (held.empty()) seqRelease();
+        return;
+    }
     if (!held.empty()) {
         targetNote = held.back();
     } else {
@@ -177,8 +183,53 @@ void SubEngine::sustainPedal(bool down) {
     }
 }
 
+void SubEngine::seqRelease() {
+    seqVoice = false; seqTiedNext = false;
+    gate = false;
+    if (stage != Idle) stage = Release;
+    seqPlayStep.store(-1, std::memory_order_relaxed);
+}
+
+// One sequencer step boundary: play, slide into, or rest.
+void SubEngine::seqTrigger(long long idx) {
+    const int n = std::max(1, std::min(P.seqSteps, kSeqSteps));
+    const int s = (int) (((idx % n) + n) % n);
+    if (held.empty()) { seqRelease(); return; }
+    const int root = held.back();
+    // a slide step glides in from the last played note, even across rests, so that note is held until then
+    auto nextOnIsSlide = [&] {
+        for (int k = 1; k < n; ++k) {
+            const int j = (s + k) % n;
+            if ((P.seqOnMask >> j) & 1u) return ((P.seqSlideMask >> j) & 1u) != 0u;
+        }
+        return false;
+    };
+    if (!((P.seqOnMask >> s) & 1u)) {            // rest
+        if (seqVoice && nextOnIsSlide()) { seqTiedNext = true; return; }
+        seqRelease();
+        return;
+    }
+    const int note = std::max(0, std::min(127, root + (int) P.seqNote[s]));
+    const bool slide = ((P.seqSlideMask >> s) & 1u) && seqVoice && n > 1;
+    const bool acc = (P.seqAccMask >> s) & 1u;
+    seqTiedNext = nextOnIsSlide();
+    targetNote = note;
+    seqPlayStep.store(s, std::memory_order_relaxed);
+    gate = true; seqVoice = true;
+    if (slide) {                                 // glide into the new pitch, envelope keeps ringing
+        if (acc) velocity = clampf(P.seqAccent, 0.f, 1.f);
+        if (stage == Idle || stage == Release) { stage = Attack; pitchT = 0.f; clickEnv = 1.f; }
+        return;
+    }
+    curNote = (float) note;
+    velocity = clampf(acc ? P.seqAccent : P.seqNormal, 0.f, 1.f);
+    if (P.phaseReset && env < 1e-3f) phase = 0.0;
+    stage = Attack; pitchT = 0.f; clickEnv = 1.f;
+}
+
 void SubEngine::allNotesOff() {
     held.clear(); deferred.clear(); pedal = false; gate = false;
+    seqVoice = false; seqTiedNext = false;
     if (stage != Idle) stage = Release;
 }
 
@@ -231,8 +282,17 @@ void SubEngine::process(float* out, int numSamples) {
     const float atkSamples = std::max(1.f, P.attackMs * 0.001f * sr_f);
     const float decCoef = std::exp(-4.6f / std::max(1.f, P.decayMs * 0.001f * sr_f));
     const float relCoef = std::exp(-4.6f / std::max(1.f, P.releaseMs * 0.001f * sr_f));
-    const float glideCoef = (P.glideMs < 0.5f) ? 1.f : 1.f - std::exp(-4.6f / (P.glideMs * 0.001f * sr_f));
-    const bool gliding = P.glideMode != GlideOff;
+    const float glideMsEff = P.seqOn ? P.seqSlideMs : P.glideMs;
+    const float glideCoef = (glideMsEff < 0.5f) ? 1.f : 1.f - std::exp(-4.6f / (glideMsEff * 0.001f * sr_f));
+    const bool gliding = P.seqOn || P.glideMode != GlideOff;
+    const bool seqRuns = P.seqOn && (playing || P.seqPreview);
+    const double seqStep = std::max(0.03125, (double) P.seqStepBeats);
+    const double seqGateFrac = clampf(P.seqGate, 0.05f, 1.f);
+    double seqPpq = playing ? transportPpq : seqFreePpq;
+    if (!P.seqOn || (!playing && !P.seqPreview)) {
+        if (seqVoice) seqRelease();
+        seqLastIdx = -1000000000LL;
+    }
     const float sus = clampf(P.sustain, 0.f, 1.f);
     const float vGain = (1.f - P.velLevel) + P.velLevel * velocity;
     const float punchBase = P.pitchAmt * ((1.f - P.velPunch) + P.velPunch * velocity);
@@ -266,6 +326,15 @@ void SubEngine::process(float* out, int numSamples) {
         lpHzSm += (clampf(P.toneHz, 20.f, 20000.f) - lpHzSm) * smCoef;
         hpHzSm += (clampf(P.hpHz, 5.f, 200.f) - hpHzSm) * smCoef;
         levelSm += (targetLevel - levelSm) * smCoef;
+
+        // ---- glide sequencer ----
+        if (seqRuns) {
+            const double sp = seqPpq / seqStep;
+            const long long idx = (long long) std::floor(sp);
+            if (idx != seqLastIdx) { seqLastIdx = idx; seqTrigger(idx); }
+            if (seqVoice && !seqTiedNext && (sp - (double) idx) >= seqGateFrac) seqRelease();
+            seqPpq += beatsPerSample;
+        }
 
         // ---- pitch ----
         curNote = gliding ? curNote + ((float) targetNote - curNote) * glideCoef : (float) targetNote;
@@ -390,6 +459,7 @@ void SubEngine::process(float* out, int numSamples) {
             scopeW = (scopeW + 1) % kScope;
         }
     }
+    if (seqRuns && !playing) seqFreePpq = seqPpq; else if (!playing) seqFreePpq = 0.0;
     if (playing) transportPpq = ppq;
     else if (P.duckFreeRun) freePpq = ppq;
     else freePpq = 0.0;
