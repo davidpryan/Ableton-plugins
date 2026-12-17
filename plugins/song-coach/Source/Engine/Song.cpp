@@ -23,7 +23,7 @@ const int kBars[] = { 1, 2, 4, 8, 16 };
 
 const char* kChordStyles[] = { "Sustain", "Pop stabs", "Arp up", "Offbeat", "8th pulse", "Strum", "Ballad arp", "Piano comp" };
 const char* kMelodyStyles[] = { "Hook", "Flowing 8ths", "Sparse", "Driving 16ths", "Arp-like", "Call and response" };
-const char* kBassStyles[] = { "Root sustain", "Root 8ths", "Root and fifth", "Octave pump", "Walking", "Syncopated", "808 sub" };
+const char* kBassStyles[] = { "Root sustain", "Root 8ths", "Root and fifth", "Octave pump", "Walking", "Syncopated", "808 sub", "Walking jazz", "Root-fifth country" };
 const char* kDrumStyles[] = { "Pop rock", "Four on floor", "Trap", "Boom bap", "Lo-fi", "Half-time", "Breakbeat", "Ballad" };
 const char* kContours[] = { "Arch", "Rise", "Fall", "Wave", "Flat" };
 
@@ -64,13 +64,13 @@ int progForSection(int kind) {
 const char* progName(int p) { static const char* n[] = { "Verse", "Chorus", "Bridge" }; return n[std::clamp(p, 0, 2)]; }
 const char* partName(int p) { static const char* n[] = { "Chords", "Melody", "Bass", "Drums" }; return n[std::clamp(p, 0, 3)]; }
 int numStyles(int part) {
-    switch (part) { case PartChords: return 8; case PartMelody: return 6; case PartBass: return 7; default: return 8; }
+    switch (part) { case PartChords: return 8; case PartMelody: return 6; case PartBass: return 9; default: return 8; }
 }
 const char* styleName(int part, int i) {
     switch (part) {
         case PartChords: return kChordStyles[std::clamp(i, 0, 7)];
         case PartMelody: return kMelodyStyles[std::clamp(i, 0, 5)];
-        case PartBass:   return kBassStyles[std::clamp(i, 0, 6)];
+        case PartBass:   return kBassStyles[std::clamp(i, 0, 8)];
         default:         return kDrumStyles[std::clamp(i, 0, 7)];
     }
 }
@@ -304,6 +304,52 @@ void renderBass(const Ctx& c, std::vector<Note>& out) {
                     const int p = (st != first && rng.chance(ps.variation * 0.3f)) ? base + fifth : base;
                     add((double) st * 0.25 - sp.start, 0.4, p, st == first ? 100.f : 86.f);
                 }
+                break;
+            }
+            case 7: {                                            // walking jazz: chord tones, scale steps, approach into the next root
+                const int nextRoot = placeRoot(mod12(c.s.keyRoot + nx->off), 36 + 12 * ps.octave);
+                const int nIdx = (int) std::lround(L);
+                int prev = base;
+                for (int b = 0; b < std::max(1, nIdx); ++b) {
+                    const double t = (double) b;
+                    int p = base;
+                    const bool last = (b == nIdx - 1) && nIdx > 1;
+                    if (b == 0) p = base;
+                    else if (last) {
+                        // approach: half step or scale step from above or below the next root
+                        const int fromAbove = prev >= nextRoot ? 1 : -1;               // approach from the side we are on
+                        int a = nextRoot + fromAbove;
+                        if (rng.chance(0.5f * (1.f - ps.variation) + 0.15f)) a = snapToScale(nextRoot + fromAbove * 2, c.s.keyRoot, c.s.scale);
+                        p = a;
+                    } else {
+                        const int cands[] = { base + third, base + fifth, base + fifth + 2, base + 12, base + (iv.size() > 3 ? iv[3] : 10) };
+                        int best = cands[0], bestScore = -1000;
+                        for (int ci = 0; ci < 5; ++ci) {
+                            int cand = cands[ci];
+                            if (cand > base + 12) cand -= 12;
+                            cand = snapToScale(cand, c.s.keyRoot, c.s.scale);
+                            int score = -std::abs(cand - prev);                       // stepwise
+                            if (b == nIdx - 2) score -= std::abs(cand - nextRoot) / 2;  // head toward the next root
+                            if (cand == prev) score -= 20;
+                            if (std::abs(cand - prev) > 7) score -= 8;
+                            score += rng.i(3);
+                            if (score > bestScore) { bestScore = score; best = cand; }
+                        }
+                        p = best;
+                    }
+                    prev = p;
+                    add(t, 0.97, p, b == 0 ? 96.f : 84.f);
+                }
+                break;
+            }
+            case 8: {                                            // root-fifth country: root on 1, low fifth on 3, bar by bar
+                const int lowFifth = base + fifth - 12;
+                for (double t = 0; t < L - 1e-9; t += 2.0) {
+                    const bool one = std::fmod(t, 4.0) < 1e-6;
+                    add(t, 1.85, one ? base : lowFifth, one ? 98.f : 86.f);
+                    if (ps.density > 0.65f && L - t > 1.9) add(t + 1.5, 0.4, one ? base : lowFifth, 72.f);
+                }
+                if (ps.variation > 0.5f && L >= 4) add(L - 0.5, 0.4, nx->off == sp.off ? base + 2 : placeRoot(mod12(c.s.keyRoot + nx->off), base - 6), 80.f);
                 break;
             }
             default:                                             // 808 sub

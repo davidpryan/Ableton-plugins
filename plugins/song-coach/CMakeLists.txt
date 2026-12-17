@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SongCoach VERSION 1.0.0 LANGUAGES C CXX)
+project(SongCoach VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,7 @@ option(SONG_BUILD_TESTS "Build the JUCE-free engine test executable (Tests/engin
 option(SONG_TESTS_ONLY  "With SONG_BUILD_TESTS: skip fetching JUCE and the plug-in" OFF)
 
 if(SONG_BUILD_TESTS)
-    add_executable(song_engine_test Tests/engine_test.cpp Source/Engine/Theory.cpp Source/Engine/Coach.cpp Source/Engine/Song.cpp)
+    add_executable(song_engine_test Tests/engine_test.cpp Source/Engine/Theory.cpp Source/Engine/Coach.cpp Source/Engine/Song.cpp Source/Engine/Topline.cpp)
     target_include_directories(song_engine_test PRIVATE Source)
     enable_testing()
     add_test(NAME song_engine_test COMMAND song_engine_test)

@@ -63,6 +63,7 @@ std::unique_ptr<Page> makeCoachPage (Ctx&);
 std::unique_ptr<Page> makeSongPage (Ctx&);
 std::unique_ptr<Page> makePartsPage (Ctx&);
 std::unique_ptr<Page> makeLearnPage (Ctx&);
+std::unique_ptr<Page> makeCheckPage (Ctx&);
 
 juce::Colour functionColour (sc::Function);
 juce::String functionTag (sc::Function);

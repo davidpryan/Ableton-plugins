@@ -22,8 +22,9 @@ public:
         pages.push_back (makeCoachPage (ctx));
         pages.push_back (makeSongPage (ctx));
         pages.push_back (makePartsPage (ctx));
+        pages.push_back (makeCheckPage (ctx));
         pages.push_back (makeLearnPage (ctx));
-        const char* tabNames[] = { "COACH", "SONG", "PARTS", "LEARN" };
+        const char* tabNames[] = { "COACH", "SONG", "PARTS", "CHECK", "LEARN" };
         for (size_t i = 0; i < pages.size(); ++i)
         {
             addChildComponent (*pages[i]);
@@ -71,11 +72,12 @@ public:
         for (size_t i = 0; i < tabs.size(); ++i) describe (tabs[i], tabNames[i],
             i == 0 ? "Hear the chords of your key, detect the key of what you play, and see what to play next." :
             i == 1 ? "Arrange sections, edit the chord progressions, preview the song and drag MIDI into Live." :
-            i == 2 ? "Tune the chord, melody, bass and drum generators." : "Short lessons on keys, chords, cadences, melody, bass and rhythm.");
+            i == 2 ? "Tune the chord, melody, bass and drum generators." :
+            i == 3 ? "Topline coach and counterpoint checker: score the melody against the chords and check melody against bass." : "Short lessons on keys, chords, cadences, melody, bass and rhythm.");
 
         propsFile = std::make_unique<PropertiesFile> (propertyOptions().getDefaultFile(), propertyOptions());
         helpBar.setHelp ({}, defaultHelp());
-        showPage (jlimit (0, 3, propsFile->getIntValue ("lastPage", 0)));
+        showPage (jlimit (0, 4, propsFile->getIntValue ("lastPage", 0)));
         startTimerHz (30);
     }
 
@@ -130,7 +132,7 @@ public:
         keyBox.setBounds (x, 8, 62, 28);        x += 66;
         scaleBox.setBounds (x, 8, 128, 28);     x += 132;
         genreBox.setBounds (x, 8, 988 - x, 28);
-        for (size_t i = 0; i < tabs.size(); ++i) tabs[i].setBounds (12 + (int) i * 98, 46, 94, 30);
+        for (size_t i = 0; i < tabs.size(); ++i) tabs[i].setBounds (12 + (int) i * 78, 46, 75, 30);
         tempo.setBounds (410, 46, 118, 30);
         syncBox.setBounds (534, 46, 80, 30);
         playBtn.setBounds (620, 46, 64, 30);
@@ -247,7 +249,7 @@ private:
     Shared shared;
     Ctx ctx;
     std::vector<std::unique_ptr<Page>> pages;
-    std::array<TextButton, 4> tabs;
+    std::array<TextButton, 5> tabs;
     int current = 0, tick = 0;
 
     ChoiceCombo keyBox, scaleBox, genreBox, syncBox, loopBox;
