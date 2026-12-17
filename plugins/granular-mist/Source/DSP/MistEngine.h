@@ -24,6 +24,16 @@ enum GrainFilter { GFOff = 0, GFLowPass, GFBandPass, GFHighPass, NumGrainFilters
 
 enum Chord { ChordSingle = 0, ChordOctave, ChordFifth, ChordMajor, ChordMinor, ChordSus4, ChordMaj7, ChordMin7, NumChords };
 
+// ---- 1.1 (wave 2) ----
+/** Spectral bin effects, applied per FFT bin after freeze and before the resonator and tilt. */
+enum BinFx { BinOff = 0, BinScramble, BinDelay, BinComb, BinRobot, BinWhisper, BinCrush, NumBinFx };
+/** Order in which the fragment sequencer steps through the source fragments. */
+enum FragOrder { FragForward = 0, FragBackward, FragPingPong, FragRandom, FragShuffle, FragDrunk, NumFragOrders };
+/** Per-step pitch pattern of the fragment sequencer. */
+enum FragPitch { FPFlat = 0, FPOctaves, FPFifths, FPArpUp, FPArpDown, FPRandom, NumFragPitch };
+/** Where the spectral sampler gets its frames: captured from the live input, or analysed from the loaded sample file. */
+enum SpSource { SpLive = 0, SpFile = 1 };
+
 /** Note divisions used for tempo sync, in quarter notes. Index into this table from the plug-in. */
 inline constexpr int numSyncDivs = 12;
 inline constexpr double syncDivQuarters[numSyncDivs] = {
@@ -107,8 +117,40 @@ struct MistParams
     float drift = 0.2f;          // 0..1 gentle movement in the frozen spectrum
     float specGate = 0.0f;       // 0..1 removes quiet bins (spectral gate)
 
+    // ---- Spectral bin FX (1.1) ----
+    int   binFx = BinOff;
+    float binMix = 0.5f;         // 0..1 depth / wet of the bin effect
+    float binChar = 0.5f;        // 0..1 per effect: scramble range, delay time, comb spacing, smoothing, crush steps
+    float binMotion = 0.3f;      // 0..1 per effect: scramble rate, delay slope, comb sweep, crush frequency hold
+    float binFeedback = 0.3f;    // 0..0.9 spectral delay feedback
+
+    // ---- Spectral sampler (1.1) ----
+    bool  spCapture = false;     // live source: records spectral frames while on
+    int   spSource = SpLive;
+    bool  spPlay = false;        // replaces the input spectrum with the spectral sample
+    float spSpeed = 1.0f;        // -2..+2 playback speed (time stretch, pitch is independent)
+    float spStart = 0.0f;        // 0..1 loop start in the spectral sample
+    float spLength = 1.0f;       // 0..1 loop length (fraction of what is left after the start)
+    float spScatter = 0.0f;      // 0..1 random per-bin read offset (spectral smear)
+    float spCross = 0.0f;        // 0..1 imposes the live input's spectral envelope on the sample (cross-synthesis)
+
+    // ---- Cloud fragment sequencer (1.1) ----
+    bool  fragOn = false;
+    int   fragSteps = 8;         // 2..16 steps per pattern
+    int   fragDiv = 4;           // index into syncDivQuarters (step length)
+    int   fragOrder = FragForward;
+    int   fragSlices = 8;        // 2..16 fragments the source region is cut into
+    float fragRange = 0.5f;      // 0..1 region the fragments cover, from Position (live: x 4 s, sample: x file length)
+    int   fragPitch = FPFlat;
+    float fragPitchDepth = 1.0f; // 0..1 scales the step pitch pattern
+    float fragProb = 1.0f;       // 0..1 chance a step plays
+    float fragGate = 0.8f;       // 0.05..1 part of each step in which grains are spawned
+    float fragSwing = 0.0f;      // 0..1 delays every second step by up to half a step
+
     // ---- host ----
     double bpm = 120.0;
+    double ppq = 0.0;            // host position in quarter notes at the start of the block
+    bool   playing = false;      // host transport running (the fragment sequencer follows ppq, else it free-runs)
 };
 
 /** Snapshot of one live grain for the visualizer. pos is 0..1 on the same axis as the waveform overview. */
@@ -119,6 +161,11 @@ inline constexpr int overviewBins = 256;
 inline constexpr int spectrumBins = 128;
 inline constexpr int fftSize = 2048;
 inline constexpr double liveHistorySeconds = 4.0;   // span of Cloud's position control in live mode
+inline constexpr int maxSpFrames = 1200;            // spectral sampler length in hops (12.8 s at 48 kHz)
+inline constexpr int maxFragSteps = 16;
+
+/** Spectral sampler state for the display. */
+enum SpState { SpEmpty = 0, SpCapturing, SpAnalysing, SpReady };
 
 class MistEngine
 {
@@ -149,12 +196,24 @@ public:
     float getScanPosition() const { return scanPosViz.load (std::memory_order_relaxed); } // 0..1, sample mode
     int   getActiveGrainCount() const { return activeGrainsViz.load (std::memory_order_relaxed); }
 
+    // fragment sequencer: current step (-1 = off), the fragment it plays, and whether the step is sounding
+    int   getFragStep() const  { return fragStepViz.load (std::memory_order_relaxed); }
+    int   getFragSlice() const { return fragSliceViz.load (std::memory_order_relaxed); }
+    bool  getFragStepOn() const { return fragOnViz.load (std::memory_order_relaxed); }
+    // spectral sampler: fill (frames / maxSpFrames), playhead (0..1 of the filled length) and SpState
+    float getSpFill() const { return spFillViz.load (std::memory_order_relaxed); }
+    float getSpPlayhead() const { return spPosViz.load (std::memory_order_relaxed); }
+    int   getSpState() const { return spStateViz.load (std::memory_order_relaxed); }
+
     struct Impl;
 private:
     std::unique_ptr<Impl> impl;
     std::atomic<bool>  sampleLoaded { false };
     std::atomic<float> inPeak { 0 }, outPeak { 0 }, scanPosViz { 0 };
     std::atomic<int>   activeGrainsViz { 0 };
+    std::atomic<int>   fragStepViz { -1 }, fragSliceViz { -1 }, spStateViz { SpEmpty };
+    std::atomic<bool>  fragOnViz { false };
+    std::atomic<float> spFillViz { 0 }, spPosViz { 0 };
     friend struct Impl;
 };
 } // namespace mist

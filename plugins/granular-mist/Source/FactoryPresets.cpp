@@ -116,6 +116,39 @@ const std::vector<FactoryPreset>& getFactoryPresets()
               { {"grainSize",60}, {"density",80}, {"position",.5f}, {"spray",.4f}, {"pitch",12}, {"scan",1} },
               { {"grainSize",400}, {"density",20}, {"position",.8f}, {"spray",.2f}, {"pitch",-12}, {"scan",-.2f} },
               { {"grainSize",25}, {"density",150}, {"position",.3f}, {"spray",.9f}, {"pitchScatter",12}, {"reverseProb",.5f}, {"scan",0} });
+
+        // ------------------------------------------------------------------ 1.1: Spectral FX (bin effects, mode 2)
+        const char* SF = "Spectral FX";
+        add ("Bin Scatter", SF, { {"mode",2}, {"mix",.6f}, {"blur",.2f}, {"binFx",1}, {"binMix",.8f}, {"binChar",.5f}, {"binMotion",.55f}, {"reverb",.3f} });
+        add ("Spectral Echoes", SF, { {"mode",2}, {"mix",.55f}, {"blur",.05f}, {"binFx",2}, {"binMix",.6f}, {"binChar",.45f}, {"binMotion",.7f}, {"binFeedback",.6f}, {"reverb",.25f} });
+        add ("Moving Comb", SF, { {"mode",2}, {"mix",.7f}, {"blur",.1f}, {"binFx",3}, {"binMix",.85f}, {"binChar",.35f}, {"binMotion",.5f}, {"tilt",.1f}, {"reverb",.2f} });
+        add ("Robot Choir", SF, { {"mode",2}, {"mix",.65f}, {"blur",.15f}, {"binFx",4}, {"binMix",.9f}, {"binChar",.2f}, {"resonance",.4f}, {"resRoot",48}, {"resChord",3}, {"reverb",.3f} });
+        add ("Whisper Wash", SF, { {"mode",2}, {"mix",.6f}, {"blur",.5f}, {"binFx",5}, {"binMix",.85f}, {"binChar",.4f}, {"reverb",.4f}, {"reverbDecay",5} });
+        add ("Spectral Crush", SF, { {"mode",2}, {"mix",.6f}, {"blur",0}, {"binFx",6}, {"binMix",1}, {"binChar",.5f}, {"binMotion",.3f}, {"reverb",.1f} });
+        addM ("Bin Weather", SF, { {"mode",2}, {"mix",.6f}, {"blur",.1f}, {"binFx",2}, {"binMix",.6f}, {"reverb",.3f} },
+              { {"binChar",.15f}, {"binMotion",0}, {"binFeedback",.2f} },
+              { {"binChar",.8f}, {"binMotion",1}, {"binFeedback",.75f}, {"binMix",.8f} },
+              { {"binChar",.4f}, {"binMotion",.5f}, {"binFeedback",.5f}, {"specShift",12} },
+              { {"binChar",1}, {"binMotion",.3f}, {"binFeedback",.85f}, {"blur",.5f} });
+
+        // ------------------------------------------------------------------ 1.1: Fragments (fragment sequencer, mode 0)
+        const char* FR = "Fragments";
+        add ("Slice Shuffle", FR, { {"mode",0}, {"mix",.7f}, {"fragOn",1}, {"fragOrder",4}, {"fragSteps",16}, {"fragSlices",8}, {"fragRange",.5f}, {"fragSwing",.3f}, {"grainSize",110}, {"density",40}, {"spray",0}, {"jitter",.1f}, {"window",3}, {"spread",.3f}, {"reverb",.15f} });
+        add ("Octave Stairs", FR, { {"mode",0}, {"mix",.6f}, {"fragOn",1}, {"fragOrder",0}, {"fragPitch",1}, {"fragSteps",8}, {"fragSlices",4}, {"fragRange",.3f}, {"grainSize",90}, {"density",50}, {"spray",.02f}, {"window",3}, {"reverb",.25f} });
+        add ("Drunk Tape", FR, { {"mode",0}, {"mix",.6f}, {"fragOn",1}, {"fragOrder",5}, {"fragProb",.85f}, {"fragSwing",.55f}, {"fragSlices",12}, {"fragRange",.8f}, {"grainSize",140}, {"density",30}, {"spray",.03f}, {"grainDetune",20}, {"grainFilter",1}, {"grainCutoff",5000}, {"reverb",.2f} });
+        add ("Arp Fragments", FR, { {"mode",0}, {"mix",.6f}, {"fragOn",1}, {"fragOrder",2}, {"fragPitch",3}, {"fragSteps",8}, {"fragSlices",6}, {"fragRange",.4f}, {"fragGate",.6f}, {"grainSize",70}, {"density",60}, {"spray",0}, {"window",4}, {"spread",.6f}, {"reverb",.3f} });
+        add ("Stutter Chance", FR, { {"mode",0}, {"mix",.65f}, {"fragOn",1}, {"fragOrder",3}, {"fragDiv",2}, {"fragProb",.6f}, {"fragGate",.35f}, {"fragSteps",16}, {"fragSlices",16}, {"fragRange",.25f}, {"grainSize",40}, {"density",120}, {"spray",0}, {"window",4} });
+        add ("Fifth Chopper", FR, { {"mode",0}, {"mix",.6f}, {"fragOn",1}, {"fragOrder",1}, {"fragPitch",2}, {"fragDiv",6}, {"fragSteps",4}, {"fragSlices",4}, {"fragRange",.6f}, {"fragGate",.9f}, {"grainSize",200}, {"density",25}, {"spray",.02f}, {"window",1}, {"reverb",.35f} });
+        add ("Sample Slicer", FR, { {"mode",0}, {"source",1}, {"mix",.9f}, {"fragOn",1}, {"fragOrder",3}, {"fragSteps",16}, {"fragSlices",16}, {"fragRange",1}, {"position",0}, {"grainSize",100}, {"density",45}, {"spray",0}, {"jitter",0}, {"window",3}, {"reverb",.15f} });
+
+        // ------------------------------------------------------------------ 1.1: Spectral Sampler (mode 2; load a sample or capture the input)
+        const char* SS = "Spectral Sampler";
+        add ("Time Stretch Pad", SS, { {"mode",2}, {"mix",.9f}, {"spSource",1}, {"spPlay",1}, {"spSpeed",.25f}, {"blur",.3f}, {"reverb",.4f}, {"reverbDecay",6} });
+        add ("Frozen Moment", SS, { {"mode",2}, {"mix",.9f}, {"spSource",1}, {"spPlay",1}, {"spSpeed",0}, {"spStart",.3f}, {"spScatter",.15f}, {"blur",.4f}, {"reverb",.35f} });
+        add ("Spectral Reverse", SS, { {"mode",2}, {"mix",.9f}, {"spSource",1}, {"spPlay",1}, {"spSpeed",-1}, {"blur",.1f}, {"reverb",.3f} });
+        add ("Capture And Stretch", SS, { {"mode",2}, {"mix",.85f}, {"spSource",0}, {"spPlay",1}, {"spSpeed",.5f}, {"blur",.2f}, {"reverb",.35f} });
+        add ("Cross Voice", SS, { {"mode",2}, {"mix",.85f}, {"spSource",1}, {"spPlay",1}, {"spSpeed",.5f}, {"spCross",.85f}, {"blur",.1f}, {"reverb",.2f} });
+        add ("Scatter Cloud", SS, { {"mode",2}, {"mix",.9f}, {"spSource",1}, {"spPlay",1}, {"spSpeed",.1f}, {"spScatter",.7f}, {"binFx",5}, {"binMix",.3f}, {"blur",.3f}, {"reverb",.45f} });
         return p;
     }();
     return presets;

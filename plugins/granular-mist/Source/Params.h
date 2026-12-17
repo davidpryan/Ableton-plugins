@@ -71,12 +71,39 @@ namespace mist::ids
     inline constexpr const char* freezeFade = "freezeFade";
     inline constexpr const char* drift      = "drift";
     inline constexpr const char* specGate   = "specGate";
+    // --- 1.1: spectral bin FX ---
+    inline constexpr const char* binFx      = "binFx";
+    inline constexpr const char* binMix     = "binMix";
+    inline constexpr const char* binChar    = "binChar";
+    inline constexpr const char* binMotion  = "binMotion";
+    inline constexpr const char* binFeedback= "binFeedback";
+    // --- 1.1: spectral sampler ---
+    inline constexpr const char* spCapture  = "spCapture";
+    inline constexpr const char* spSource   = "spSource";
+    inline constexpr const char* spPlay     = "spPlay";
+    inline constexpr const char* spSpeed    = "spSpeed";
+    inline constexpr const char* spStart    = "spStart";
+    inline constexpr const char* spLength   = "spLength";
+    inline constexpr const char* spScatter  = "spScatter";
+    inline constexpr const char* spCross    = "spCross";
+    // --- 1.1: fragment sequencer (Cloud) ---
+    inline constexpr const char* fragOn     = "fragOn";
+    inline constexpr const char* fragSteps  = "fragSteps";
+    inline constexpr const char* fragDiv    = "fragDiv";
+    inline constexpr const char* fragOrder  = "fragOrder";
+    inline constexpr const char* fragSlices = "fragSlices";
+    inline constexpr const char* fragRange  = "fragRange";
+    inline constexpr const char* fragPitch  = "fragPitch";
+    inline constexpr const char* fragPitchDepth = "fragPitchDepth";
+    inline constexpr const char* fragProb   = "fragProb";
+    inline constexpr const char* fragGate   = "fragGate";
+    inline constexpr const char* fragSwing  = "fragSwing";
 }
 
 namespace mist
 {
     enum class Kind { Float, Choice, Bool, Int };
-    enum class Unit { None, Pct, PctWide, SignedPct, Ms, Sec, Hz, Db, St, SignedSt, Cents, PerSec, Mult, Note };
+    enum class Unit { None, Pct, PctWide, SignedPct, Ms, Sec, Hz, Db, St, SignedSt, Cents, PerSec, Mult, Note, Count };
 
     /** One host-visible parameter. Table-driven: layout, processor read-out and UI all derive from this. */
     struct ParamDef
@@ -93,7 +120,7 @@ namespace mist
         bool morphable = false;                                   // float params taking part in the XY morph
     };
 
-    constexpr int kMaxDefs = 80;
+    constexpr int kMaxDefs = 128;
     const std::vector<ParamDef>& paramDefs();
     int defIndex (const juce::String& id);          // -1 if unknown
 

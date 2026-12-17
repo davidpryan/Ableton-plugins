@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include <algorithm>
 #include <cmath>
 
 namespace col = mist::ui::col;
@@ -112,6 +113,24 @@ GranularMistAudioProcessorEditor::GranularMistAudioProcessorEditor (GranularMist
         addKnob (*fx, ids::grainRes, "Reson.", 2, 0);       addKnob (*fx, ids::grainDrive, "Drive", 3, 0);
         addKnob (*fx, ids::grainDetune, "Detune", 4, 0);
         addCombo (*fx, ids::grainFilter, "Filter", 0, 1, 2);
+        grainFxPanel = fx;
+
+        // 1.1: the fragment sequencer shares the slot of Grain FX; the FX / SEQ tabs switch between them
+        auto* fr = addPanel (pages[0], "Fragments", col::morph, 7, 2);
+        addKnob (*fr, ids::fragSteps, "Steps", 0, 0);   addKnob (*fr, ids::fragSlices, "Slices", 1, 0);
+        addKnob (*fr, ids::fragRange, "Range", 2, 0);   addKnob (*fr, ids::fragProb, "Chance", 3, 0);
+        addKnob (*fr, ids::fragGate, "Gate", 4, 0);     addKnob (*fr, ids::fragSwing, "Swing", 5, 0);
+        addKnob (*fr, ids::fragPitchDepth, "Depth", 6, 0);
+        addToggle (*fr, ids::fragOn, "On", 0, 1);
+        addCombo (*fr, ids::fragDiv, "Rate", 1, 1, 2);
+        addCombo (*fr, ids::fragOrder, "Order", 3, 1, 2);
+        addCombo (*fr, ids::fragPitch, "Pitch", 5, 1, 2);
+        fragPanel = fr;
+        fxTab = addButton ("FX", "Show the per-grain filter, drive and detune.");
+        seqTab = addButton ("SEQ", "Show the fragment sequencer: plays slices of the source in a tempo-synced pattern.");
+        fxTab->setClickingTogglesState (false); seqTab->setClickingTogglesState (false);
+        fxTab->onClick = [this] { cloudSeqView = false; setPageVisibility(); resized(); };
+        seqTab->onClick = [this] { cloudSeqView = true; setPageVisibility(); resized(); };
     }
     {
         auto* e = addPanel (pages[1], "Echo", col::modeColour (1), 8, 2);
@@ -126,15 +145,28 @@ GranularMistAudioProcessorEditor::GranularMistAudioProcessorEditor (GranularMist
         addKnob (*h, ids::echoPitch2, "Pitch", 0, 0); addKnob (*h, ids::echoPitch2Mix, "Mix", 1, 0);
     }
     {
-        auto* b = addPanel (pages[2], "Blur & Freeze", col::modeColour (2), 4, 1);
+        auto* b = addPanel (pages[2], "Blur & Freeze", col::modeColour (2), 2, 2);
         addKnob (*b, ids::blur, "Blur", 0, 0);   addKnob (*b, ids::freezeFade, "Fade", 1, 0);
-        addKnob (*b, ids::drift, "Drift", 2, 0); addKnob (*b, ids::specGate, "Gate", 3, 0);
-        auto* s = addPanel (pages[2], "Frequency", col::modeColour (2).brighter (0.2f), 2, 1);
-        addKnob (*s, ids::specShift, "Shift", 0, 0); addKnob (*s, ids::tilt, "Tilt", 1, 0);
-        auto* r = addPanel (pages[2], "Resonator", col::modeColour (2).brighter (0.4f), 4, 1);
-        addKnob (*r, ids::resonance, "Resonance", 0, 0); addKnob (*r, ids::resRoot, "Root", 1, 0);
+        addKnob (*b, ids::drift, "Drift", 0, 1); addKnob (*b, ids::specGate, "Gate", 1, 1);
+        auto* s = addPanel (pages[2], "Freq", col::modeColour (2).brighter (0.2f), 1, 2);
+        addKnob (*s, ids::specShift, "Shift", 0, 0); addKnob (*s, ids::tilt, "Tilt", 0, 1);
+        auto* r = addPanel (pages[2], "Resonator", col::modeColour (2).brighter (0.4f), 3, 2);
+        addKnob (*r, ids::resonance, "Amount", 0, 0); addKnob (*r, ids::resRoot, "Root", 1, 0);
         addKnob (*r, ids::resSharpness, "Sharpness", 2, 0);
-        addCombo (*r, ids::resChord, "Chord", 3, 0);
+        addCombo (*r, ids::resChord, "Chord", 0, 1, 2);
+        // 1.1
+        auto* bf = addPanel (pages[2], "Bin FX", col::morph, 3, 2);
+        addKnob (*bf, ids::binMix, "Mix", 0, 0); addKnob (*bf, ids::binChar, "Character", 1, 0);
+        addKnob (*bf, ids::binMotion, "Motion", 2, 0);
+        addCombo (*bf, ids::binFx, "Effect", 0, 1, 2);
+        addKnob (*bf, ids::binFeedback, "Feedback", 2, 1);
+        auto* sp = addPanel (pages[2], "Spectral Sampler", col::ice, 4, 2);
+        addKnob (*sp, ids::spSpeed, "Speed", 0, 0); addKnob (*sp, ids::spStart, "Start", 1, 0);
+        addKnob (*sp, ids::spLength, "Length", 2, 0); addKnob (*sp, ids::spScatter, "Scatter", 3, 0);
+        addCombo (*sp, ids::spSource, "Source", 0, 1);
+        addToggle (*sp, ids::spCapture, "Capture", 1, 1);
+        addToggle (*sp, ids::spPlay, "Play", 2, 1);
+        addKnob (*sp, ids::spCross, "Cross", 3, 1);
     }
 
     // ---------------- output strip ----------------
@@ -226,13 +258,32 @@ void GranularMistAudioProcessorEditor::setPage (int mode)
     mode = juce::jlimit (0, 2, mode);
     if (mode == currentPage) return;
     currentPage = mode;
-    for (int m = 0; m < 3; ++m)
-        for (auto* p : pages[m]) p->setVisible (m == mode);
+    setPageVisibility();
     laf.accent = col::modeColour (mode);
     resized();
     updateHeader();
     sendLookAndFeelChange();
     repaint();
+}
+
+std::vector<GranularMistAudioProcessorEditor::Panel*> GranularMistAudioProcessorEditor::visiblePanels() const
+{
+    std::vector<Panel*> v;
+    if (currentPage < 0) return v;
+    for (auto* p : pages[currentPage])
+        if (! ((p == grainFxPanel && cloudSeqView) || (p == fragPanel && ! cloudSeqView))) v.push_back (p);
+    return v;
+}
+
+void GranularMistAudioProcessorEditor::setPageVisibility()
+{
+    const auto vis = visiblePanels();
+    for (int m = 0; m < 3; ++m)
+        for (auto* p : pages[m]) p->setVisible (std::find (vis.begin(), vis.end(), p) != vis.end());
+    const bool cloud = currentPage == 0;
+    fxTab->setVisible (cloud); seqTab->setVisible (cloud);
+    fxTab->setToggleState (! cloudSeqView, juce::dontSendNotification);
+    seqTab->setToggleState (cloudSeqView, juce::dontSendNotification);
 }
 
 juce::Rectangle<int> GranularMistAudioProcessorEditor::sc (float x, float y, float w, float h) const
@@ -267,7 +318,7 @@ void GranularMistAudioProcessorEditor::resized()
     const auto pageArea = sc (10, 298, 980, 196);
     if (currentPage >= 0)
     {
-        auto& v = pages[currentPage];
+        const auto v = visiblePanels();
         const int gap = juce::roundToInt (8.0f * laf.scale);
         int total = 0;
         for (auto* p : v) total += p->weight();
@@ -282,6 +333,16 @@ void GranularMistAudioProcessorEditor::resized()
         }
     }
     outputPanel->setBounds (sc (10, 500, 980, 106));
+
+    // FX / SEQ tabs sit in the title strip of the Cloud page's right-hand panel
+    if (auto* right = cloudSeqView ? fragPanel : grainFxPanel)
+    {
+        const auto rb = right->getBounds();
+        const int tw = juce::roundToInt (40.0f * laf.scale), th = juce::roundToInt (18.0f * laf.scale);
+        seqTab->setBounds (rb.getRight() - tw - 6, rb.getY() + 3, tw, th);
+        fxTab->setBounds (rb.getRight() - 2 * tw - 9, rb.getY() + 3, tw, th);
+        fxTab->toFront (false); seqTab->toFront (false);
+    }
 }
 
 //==============================================================================

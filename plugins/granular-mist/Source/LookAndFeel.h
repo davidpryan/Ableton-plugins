@@ -248,7 +248,7 @@ public:
 
         g.setColour (col::text.withAlpha (alpha));
         g.setFont (juce::Font (juce::FontOptions (juce::jmin (h * 0.55f, 15.0f * scale))));
-        g.drawText (b.getButtonText(), r.withTrimmedLeft (pw + 8.0f), juce::Justification::centredLeft);
+        g.drawFittedText (b.getButtonText(), r.withTrimmedLeft (pw + 6.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.6f);
     }
 
     //==========================================================================
@@ -270,6 +270,7 @@ public:
     {
         l.setBounds (6, 1, box.getWidth() - box.getHeight(), box.getHeight() - 2);
         l.setFont (getComboBoxFont (box));
+        l.setMinimumHorizontalScale (0.6f);
     }
 
     void drawPopupMenuBackground (juce::Graphics& g, int w, int h) override

@@ -205,7 +205,11 @@ void GranularMistAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     fillParams (p);
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
+        {
             if (auto b = pos->getBpm()) p.bpm = *b;
+            if (auto q = pos->getPpqPosition()) p.ppq = *q;
+            p.playing = pos->getIsPlaying();
+        }
     if (p.bpm < 20.0 || p.bpm > 400.0) p.bpm = 120.0;
 
     if (p.mode != lastLatencyMode)
@@ -249,6 +253,7 @@ void GranularMistAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         engine.process (scratchIn[0].data(), scratchIn[1].data(), scratchOut[0].data(), scratchOut[1].data(), len, p);
         std::copy (scratchOut[0].begin(), scratchOut[0].begin() + len, mainOut.getWritePointer (0) + off);
         std::copy (scratchOut[1].begin(), scratchOut[1].begin() + len, mainOut.getWritePointer (1) + off);
+        p.ppq += (double) len * p.bpm / 60.0 / getSampleRate();   // next piece starts later in the song
     }
 }
 

@@ -49,6 +49,23 @@ double syncSeconds (int divIndex, double bpm)
     bpm = std::min (999.0, std::max (20.0, bpm));
     return syncDivQuarters[divIndex] * 60.0 / bpm;
 }
+/** Step pitch pattern of the fragment sequencer, in semitones before the depth scaling. */
+float fragStepPitch (int pattern, int step)
+{
+    static const float oct[4] = { 0, 12, 0, -12 }, fifth[4] = { 0, 7, 12, 7 }, up[4] = { 0, 4, 7, 12 }, down[4] = { 12, 7, 4, 0 };
+    static const float rnd[8] = { 0, 3, 5, 7, 10, 12, -5, -12 };
+    const int s4 = ((step % 4) + 4) % 4;
+    switch (pattern)
+    {
+        case FPOctaves: return oct[s4];
+        case FPFifths:  return fifth[s4];
+        case FPArpUp:   return up[s4];
+        case FPArpDown: return down[s4];
+        case FPRandom:  { uint32_t h = (uint32_t) (step + 1) * 2654435761u; h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12;
+                          return rnd[h % 8u]; }   // fixed per step, so the pattern repeats every cycle
+        default:        return 0.0f;
+    }
+}
 } // namespace
 
 //======================================================================================================
@@ -75,6 +92,16 @@ struct CloudEngine
     double scanPhase = 0;          // sample mode scan offset, 0..1
     float lastWetL = 0, lastWetR = 0;
     std::shared_ptr<const SampleData> sample;
+
+    // ---- fragment sequencer (1.1). Own RNG so the 1.0 grain sequence is unchanged while it is off. ----
+    Rng fragRng { 0xF7A6E11u };
+    double seqQ = 0;                       // sequencer clock in quarter notes (follows the host while it plays)
+    int64_t lastStepAbs = INT64_MIN;
+    int stepInPat = -1, curSlice = 0, drunkSlice = 0, permSlices = 0;
+    bool stepOn = false, gateOpen = false;
+    double stepElapsed = 0;                // samples since the current step began
+    float stepPitch = 0;
+    std::array<int, 16> perm {};
 
     void prepare (double sampleRate)
     {
@@ -110,6 +137,47 @@ struct CloudEngine
         histL.clear(); histR.clear();
         for (auto& g : grains) g.active = false;
         untilNext = 0; lastWetL = lastWetR = 0;
+        seqQ = 0; lastStepAbs = INT64_MIN; stepInPat = -1; curSlice = drunkSlice = 0; permSlices = 0;
+        stepOn = gateOpen = false; stepElapsed = 0; stepPitch = 0;
+    }
+
+    /** Called once per host block: follow the host song position while the transport runs. */
+    void syncClock (const MistParams& p) { if (p.playing && std::isfinite (p.ppq)) seqQ = p.ppq; }
+
+    void newStep (const MistParams& p, int64_t stepAbs)
+    {
+        const int steps = std::min (maxFragSteps, std::max (2, p.fragSteps));
+        const int slices = std::min (16, std::max (2, p.fragSlices));
+        int s = (int) (stepAbs % steps); if (s < 0) s += steps;
+        stepInPat = s;
+        switch (p.fragOrder)
+        {
+            case FragBackward: curSlice = slices - 1 - s % slices; break;
+            case FragPingPong: { const int period = 2 * (slices - 1); const int t = s % period; curSlice = t < slices ? t : period - t; } break;
+            case FragRandom:   curSlice = std::min (slices - 1, (int) (fragRng.uni() * (float) slices)); break;
+            case FragShuffle:
+                if (s == 0 || permSlices != slices)
+                {
+                    permSlices = slices;
+                    for (int i = 0; i < slices; ++i) perm[(size_t) i] = i;
+                    for (int i = slices - 1; i > 0; --i) std::swap (perm[(size_t) i], perm[(size_t) std::min (i, (int) (fragRng.uni() * (float) (i + 1)))]);
+                }
+                curSlice = perm[(size_t) (s % slices)];
+                break;
+            case FragDrunk:
+            {
+                const float r = fragRng.uni();
+                drunkSlice += r < 0.4f ? -1 : (r < 0.8f ? 1 : 0);
+                drunkSlice = ((drunkSlice % slices) + slices) % slices;
+                curSlice = drunkSlice;
+                break;
+            }
+            default: curSlice = s % slices; break;
+        }
+        stepOn = fragRng.uni() < clampf (p.fragProb, 0.0f, 1.0f) || p.fragProb >= 1.0f;
+        stepPitch = fragStepPitch (p.fragPitch, s) * clampf (p.fragPitchDepth, 0.0f, 1.0f);
+        stepElapsed = 0;
+        untilNext = 0;   // every sounding step starts with a grain
     }
 
     inline float win (int w, float x) const
@@ -128,7 +196,7 @@ struct CloudEngine
         return v[(size_t) i] + f * (v[(size_t) j] - v[(size_t) i]);
     }
 
-    void spawn (const MistParams& p, bool useSample)
+    void spawn (const MistParams& p, bool useSample, bool frag = false, bool freeze = false)
     {
         Grain* g = nullptr;
         for (auto& c : grains) if (! c.active) { g = &c; break; }
@@ -139,7 +207,7 @@ struct CloudEngine
         g->invLen = 1.0f / (float) g->len;
         g->t = 0;
 
-        float semis = p.pitch + p.pitchScatter * rng.bi();
+        float semis = p.pitch + p.pitchScatter * rng.bi() + (frag ? stepPitch : 0.0f);
         semis = quantizeSemis (clampf (semis, -36.0f, 36.0f), p.pitchQuant);
         semis += 0.01f * p.grainDetuneCents * rng.bi();
         double rate = std::pow (2.0, semis / 12.0);
@@ -172,12 +240,29 @@ struct CloudEngine
             rate *= ratio;
             double centre = std::fmod (p.position + scanPhase, 1.0); if (centre < 0) centre += 1.0;
             double pos = centre * fileLen + (double) p.spray * rng.bi() * 2.0 * sample->sampleRate;
+            if (frag)
+            {
+                // fragment start plus the time since the step began, so each step plays its slice forward
+                const int slices = std::min (16, std::max (2, p.fragSlices));
+                double c = std::fmod (p.position + scanPhase + clampf (p.fragRange, 0.0f, 1.0f) * (double) curSlice / slices, 1.0);
+                if (c < 0) c += 1.0;
+                pos = c * fileLen + stepElapsed / sr * sample->sampleRate + (double) p.spray * rng.bi() * 2.0 * sample->sampleRate;
+            }
             g->idx = pos; g->rate = g->reverse ? -rate : rate; g->fromSample = true;
         }
         else
         {
             const double w0 = (double) histL.w;
             double delay = (double) p.position * liveHistorySeconds * sr + (double) p.spray * rng.uni() * 2.0 * sr;
+            if (frag)
+            {
+                // live fragments: slice 0 is the oldest. A fixed delay plays the slice through in real time;
+                // while frozen the buffer stands still, so step forward through it instead.
+                const int slices = std::min (16, std::max (2, p.fragSlices));
+                const double back = (double) p.position + clampf (p.fragRange, 0.0f, 1.0f) * (1.0 - (double) curSlice / slices);
+                delay = back * liveHistorySeconds * sr + (double) p.spray * rng.uni() * 2.0 * sr;
+                if (freeze) delay = std::max (0.0, delay - stepElapsed);
+            }
             const double span = (double) g->len * rate;
             delay = std::min (delay, sr * 7.0);
             if (g->reverse) { g->idx = w0 - delay - 4.0; g->rate = -rate; }
@@ -212,9 +297,28 @@ struct CloudEngine
             }
             if (! active) continue;
 
-            if ((untilNext -= 1.0) <= 0.0)
+            bool spawnOk = true;
+            if (p.fragOn)
             {
-                spawn (p, useSample);
+                const double divQ = syncDivQuarters[std::min (numSyncDivs - 1, std::max (0, p.fragDiv))];
+                // steps come in pairs; swing moves the boundary inside each pair later (up to 75 / 25)
+                const double pairQ = 2.0 * divQ;
+                const double pairIdx = std::floor (seqQ / pairQ), inPair = seqQ - pairIdx * pairQ;
+                const double split = divQ * (1.0 + 0.5 * (double) clampf (p.fragSwing, 0.0f, 1.0f));
+                const bool odd = inPair >= split;
+                const int64_t stepAbs = (int64_t) pairIdx * 2 + (odd ? 1 : 0);
+                if (stepAbs != lastStepAbs) { lastStepAbs = stepAbs; newStep (p, stepAbs); }
+                const double frac = odd ? (inPair - split) / (pairQ - split) : inPair / split;
+                gateOpen = stepOn && frac < (double) clampf (p.fragGate, 0.05f, 1.0f);
+                spawnOk = gateOpen;
+                seqQ += std::min (999.0, std::max (20.0, p.bpm)) / 60.0 / sr;
+                stepElapsed += 1.0;
+            }
+
+            if (! spawnOk) { if (untilNext > 0.0) untilNext -= 1.0; }
+            else if ((untilNext -= 1.0) <= 0.0)
+            {
+                spawn (p, useSample, p.fragOn, freeze);
                 float j = clampf (p.timingJitter, 0.0f, 1.0f);
                 float u = std::max (1.0e-4f, 1.0f - rng.uni());
                 untilNext += interval * ((1.0f - j) + j * -std::log (u));
@@ -402,6 +506,26 @@ struct SpectralEngine
     float fz = 0;          // freeze crossfade 0..1
     std::array<float, spectrumBins> vizSpec {};
 
+    // ---- 1.1 spectral sampler: magnitude + instantaneous frequency per bin, per hop ----
+    std::vector<float> spMag[2], spOmega[2];     // maxSpFrames * B each
+    int spFrames = 0, spWrite = 0;
+    bool capturing = false, prevCapture = false;
+    const SampleData* fileSrc = nullptr;         // Cloud's loaded sample (owned there; swapped on the audio thread)
+    const SampleData* builtFrom = nullptr;       // file the store was analysed from (null: live capture or empty)
+    int fileFrame = 0; bool analysing = false;
+    std::vector<float> anaPhase[2];
+    std::vector<std::complex<float>> anaBuf;
+    double spPos = 0;
+    bool spActiveViz = false;
+    std::vector<float> envLive, envSamp, prefix;
+
+    // ---- 1.1 bin FX ----
+    Rng fxRng { 0x5EC7A1u };                     // own RNG so the 1.0 freeze drift sequence is unchanged
+    std::vector<int> perm; int permW = -1; float scrambleTimer = 0;
+    std::vector<std::complex<float>> dHist[2]; int dFrames = 2, dWrite = 0;
+    std::vector<float> binLogPos, fxMag, fxSmooth;
+    float combPhase = 0;
+
     void prepare (double sampleRate)
     {
         sr = sampleRate;
@@ -418,6 +542,19 @@ struct SpectralEngine
             c.buf.assign (N, {});
         }
         maskRoot = maskChord = -1; tiltCur = 99;
+
+        for (int c = 0; c < 2; ++c)
+        {
+            spMag[c].assign ((size_t) maxSpFrames * B, 0.0f); spOmega[c].assign ((size_t) maxSpFrames * B, 0.0f);
+            anaPhase[c].assign (B, 0.0f);
+        }
+        spFrames = spWrite = 0; capturing = false; prevCapture = false; builtFrom = nullptr; fileFrame = 0; analysing = false; spPos = 0;
+        anaBuf.assign (N, {});
+        envLive.assign (B, 0.0f); envSamp.assign (B, 0.0f); prefix.assign (B + 1, 0.0f);
+        perm.assign (B, 0); fxMag.assign (B, 0.0f); fxSmooth.assign (B, 0.0f); binLogPos.assign (B, 0.0f);
+        for (int k = 2; k < B; ++k) binLogPos[(size_t) k] = (float) (std::log2 ((double) k) / std::log2 ((double) (B - 1)));
+        dFrames = (int) std::ceil (1.5 * sr / H) + 2;
+        for (auto& d : dHist) d.assign ((size_t) dFrames * B, {});
         reset();
     }
     void reset()
@@ -430,6 +567,172 @@ struct SpectralEngine
             std::fill (c.driftGain.begin(), c.driftGain.end(), 1.0f);
         }
         hopCount = 0; wasFrozen = false; fz = 0;
+        // The spectral sample survives a reset (switching modes must not lose it); only prepare() clears it.
+        capturing = false;
+        for (auto& d : dHist) std::fill (d.begin(), d.end(), std::complex<float> {});
+        dWrite = 0; combPhase = 0; scrambleTimer = 0; permW = -1;
+    }
+
+    bool spAvailable (const MistParams& p) const
+    {
+        if (p.spSource == SpFile && fileSrc == nullptr) return false;
+        return spFrames >= 2;
+    }
+
+    /** Analyses up to `count` hops of the loaded file into the spectral sample, resampled to the engine rate. */
+    void analyseFile (int count)
+    {
+        const float expected = kTwoPi * (float) H / (float) N;
+        const auto& S = *fileSrc;
+        const double ratio = S.sampleRate / sr;
+        const int len = S.length();
+        for (int f = 0; f < count; ++f)
+        {
+            const double start = (double) fileFrame * H * ratio;
+            if (fileFrame >= maxSpFrames || start >= (double) len) { analysing = false; return; }
+            for (int c = 0; c < 2; ++c)
+            {
+                const auto& src = c == 0 ? S.L : S.R;
+                for (int i = 0; i < N; ++i)
+                {
+                    const double t = start + (double) i * ratio;
+                    const int i0 = (int) t; const float fr = (float) (t - (double) i0);
+                    float v = 0;
+                    if (i0 + 1 < len) v = src[(size_t) i0] + fr * (src[(size_t) i0 + 1] - src[(size_t) i0]);
+                    else if (i0 < len) v = src[(size_t) i0];
+                    anaBuf[(size_t) i] = { v * window[(size_t) i], 0.0f };
+                }
+                fft.transform (anaBuf.data(), false);
+                float* M = spMag[c].data() + (size_t) fileFrame * B;
+                float* O = spOmega[c].data() + (size_t) fileFrame * B;
+                for (int k = 0; k < B; ++k)
+                {
+                    const auto z = anaBuf[(size_t) k];
+                    const float ph = std::arg (z);
+                    float d = ph - anaPhase[c][(size_t) k] - expected * (float) k;
+                    d -= kTwoPi * std::round (d / kTwoPi);
+                    anaPhase[c][(size_t) k] = ph;
+                    M[k] = std::abs (z); O[k] = expected * (float) k + (fileFrame == 0 ? 0.0f : d);
+                }
+            }
+            spFrames = ++fileFrame;
+        }
+    }
+
+    /** Box-smooths src over +-w bins into dst. */
+    void smoothBins (const float* src, float* dst, int w)
+    {
+        prefix[0] = 0;
+        for (int k = 0; k < B; ++k) prefix[(size_t) k + 1] = prefix[(size_t) k] + src[k];
+        for (int k = 0; k < B; ++k)
+        {
+            const int a = std::max (0, k - w), b = std::min (B, k + w + 1);
+            dst[k] = std::max (0.0f, (prefix[(size_t) b] - prefix[(size_t) a]) / (float) (b - a));
+        }
+    }
+
+    void applyBinFx (int c, std::complex<float>* y, const MistParams& p, float hopSec)
+    {
+        const float mix = clampf (p.binMix, 0.0f, 1.0f), chr = clampf (p.binChar, 0.0f, 1.0f), mo = clampf (p.binMotion, 0.0f, 1.0f);
+        for (int k = 0; k < B; ++k) fxMag[(size_t) k] = std::abs (y[k]);
+        switch (p.binFx)
+        {
+            case BinScramble:
+            {
+                const int W = (int) std::lround (2.0 * std::pow (64.0, (double) chr));      // 2..128 bins per shuffle window
+                if (c == 0)
+                {
+                    const float rate = mo < 0.01f ? 0.0f : 0.1f * std::pow (200.0f, mo);     // 0.1..20 reshuffles per second
+                    scrambleTimer += hopSec * rate;
+                    if (W != permW || scrambleTimer >= 1.0f)
+                    {
+                        scrambleTimer -= std::floor (scrambleTimer); permW = W;
+                        for (int k = 0; k < B; ++k) perm[(size_t) k] = k;
+                        for (int a = 1; a < B - 1; a += W)
+                        {
+                            const int b = std::min (B - 1, a + W);
+                            for (int i = b - 1; i > a; --i)
+                                std::swap (perm[(size_t) i], perm[(size_t) (a + std::min (i - a, (int) (fxRng.uni() * (float) (i - a + 1))))]);
+                        }
+                    }
+                }
+                for (int k = 1; k < B - 1; ++k)
+                {
+                    const float m = fxMag[(size_t) k] + mix * (fxMag[(size_t) perm[(size_t) k]] - fxMag[(size_t) k]);
+                    y[k] = std::polar (m, std::arg (y[k]));
+                }
+                break;
+            }
+            case BinDelay:
+            {
+                const float T = 0.02f + 1.48f * chr, fb = clampf (p.binFeedback, 0.0f, 0.9f);
+                auto& hist = dHist[c];
+                for (int k = 0; k < B; ++k)
+                {
+                    const float dsec = T * ((1.0f - mo) + mo * binLogPos[(size_t) k]);
+                    const int d = std::min (dFrames - 1, std::max (1, (int) std::lround (dsec / hopSec)));
+                    const auto del = hist[(size_t) (((dWrite - d + dFrames) % dFrames) * B + k)];
+                    auto w = y[k] + fb * del;
+                    if (std::norm (w) < 1.0e-24f) w = {};
+                    hist[(size_t) (dWrite * B + k)] = w;
+                    y[k] = y[k] * (1.0f - mix) + del * mix;
+                }
+                if (c == 1) dWrite = (dWrite + 1) % dFrames;
+                break;
+            }
+            case BinComb:
+            {
+                const float S = 2.0f * std::pow (32.0f, chr);                               // 2..64 bins between teeth
+                if (c == 0) { combPhase += hopSec * 2.0f * mo * mo; combPhase -= std::floor (combPhase); }
+                for (int k = 0; k < B; ++k)
+                {
+                    float g = 0.5f + 0.5f * std::cos (kTwoPi * ((float) k / S + combPhase)); g *= g;
+                    y[k] *= (1.0f - mix) + mix * 2.0f * g;
+                }
+                break;
+            }
+            case BinRobot:
+            case BinWhisper:
+            {
+                // overlapping frames no longer add up coherently, so make up the lost level (measured on noise)
+                const float makeup = 1.0f + mix * (p.binFx == BinRobot ? 1.8f : 1.2f);
+                const float* m = fxMag.data();
+                if (chr > 0.01f) { smoothBins (fxMag.data(), fxSmooth.data(), 1 + (int) (chr * 32.0f)); m = fxSmooth.data(); }
+                for (int k = 1; k < B - 1; ++k)
+                {
+                    const float mag = fxMag[(size_t) k] + mix * (m[k] - fxMag[(size_t) k]);
+                    const float ph = std::arg (y[k]);
+                    float nph;
+                    if (p.binFx == BinRobot)
+                    {
+                        // phase pi*k puts every frame's impulse in the middle of the window: one pulse per hop (sr / 512 Hz buzz)
+                        float d = ((k & 1) ? kPi : 0.0f) - ph;
+                        d -= kTwoPi * std::round (d / kTwoPi);
+                        nph = ph + mix * d;
+                    }
+                    else nph = ph + mix * kPi * fxRng.bi();
+                    y[k] = std::polar (mag * makeup, nph);
+                }
+                break;
+            }
+            case BinCrush:
+            {
+                const float stepDb = 1.0f + 23.0f * chr;
+                const int hold = 1 + (int) (mo * 31.0f);
+                for (int a = 1; a < B - 1; a += hold)
+                {
+                    const int b = std::min (B - 1, a + hold);
+                    float avg = 0; for (int k = a; k < b; ++k) avg += fxMag[(size_t) k];
+                    avg /= (float) (b - a);
+                    float q = 0;
+                    if (avg > 1.0e-9f) q = std::pow (10.0f, std::round (20.0f * std::log10 (avg) / stepDb) * stepDb / 20.0f);
+                    for (int k = a; k < b; ++k)
+                        y[k] = std::polar (fxMag[(size_t) k] + mix * (q - fxMag[(size_t) k]), std::arg (y[k]));
+                }
+                break;
+            }
+            default: break;
+        }
     }
 
     void updateTables (const MistParams& p)
@@ -491,6 +794,34 @@ struct SpectralEngine
         const float gate = clampf (p.specGate, 0.0f, 1.0f);
         const float driftAmt = clampf (p.drift, 0.0f, 1.0f);
 
+        // ---- spectral sampler sources (1.1) ----
+        const bool spLive = p.spSource != SpFile;
+        if (spLive && p.spCapture && ! prevCapture) { capturing = true; spWrite = 0; spFrames = 0; spPos = 0; builtFrom = nullptr; analysing = false; }
+        if (! spLive || ! p.spCapture) capturing = false;
+        prevCapture = p.spCapture;
+        if (! spLive)
+        {
+            if (fileSrc != builtFrom)
+            {
+                builtFrom = fileSrc; fileFrame = 0; spFrames = 0; spPos = 0; analysing = fileSrc != nullptr;
+                for (auto& a : anaPhase) std::fill (a.begin(), a.end(), 0.0f);
+            }
+            if (analysing && fileSrc != nullptr) analyseFile (6);
+        }
+        const bool spActive = p.spPlay && spAvailable (p);
+        spActiveViz = spActive;
+        const bool synth = shifting || spActive;     // resynthesise phases instead of reusing the analysis phase
+        int spS0 = 0, spLen = 1;
+        if (spActive)
+        {
+            spS0 = std::min (spFrames - 1, std::max (0, (int) (clampf (p.spStart, 0.0f, 1.0f) * (float) (spFrames - 1))));
+            spLen = std::max (1, (int) std::lround (clampf (p.spLength, 0.0f, 1.0f) * (float) (spFrames - spS0)));
+            spLen = std::min (spLen, spFrames - spS0);
+            if (spPos < spS0 || spPos >= spS0 + spLen) spPos = spS0 + std::fmod (std::fmod (spPos - spS0, (double) spLen) + spLen, (double) spLen);
+        }
+        const float scatterFrames = clampf (p.spScatter, 0.0f, 1.0f) * 0.5f * (float) spLen;
+        const float cross = clampf (p.spCross, 0.0f, 1.0f);
+
         const bool capture = freezeNow && ! wasFrozen;
         wasFrozen = freezeNow;
         const float fadeStep = hopSec / std::max (0.01f, p.freezeFadeMs * 0.001f);
@@ -513,6 +844,39 @@ struct SpectralEngine
                 C.lastPhase[(size_t) k] = ph;
                 C.mag[(size_t) k] = m; C.omega[(size_t) k] = expected * (float) k + d;
                 maxMag = std::max (maxMag, m);
+            }
+            if (capturing && spWrite < maxSpFrames)
+            {
+                std::copy (C.mag.begin(), C.mag.end(), spMag[c].begin() + (ptrdiff_t) spWrite * B);
+                std::copy (C.omega.begin(), C.omega.end(), spOmega[c].begin() + (ptrdiff_t) spWrite * B);
+            }
+            if (spActive)
+            {
+                if (cross > 0.0f) smoothBins (C.mag.data(), envLive.data(), 12);
+                const float* M = spMag[c].data(); const float* O = spOmega[c].data();
+                maxMag = 0;
+                for (int k = 0; k < B; ++k)
+                {
+                    double x = spPos;
+                    if (scatterFrames > 0.0f) x += (double) (scatterFrames * fxRng.bi());
+                    x = spS0 + std::fmod (std::fmod (x - spS0, (double) spLen) + spLen, (double) spLen);
+                    int i0 = (int) x; const float fr = (float) (x - (double) i0);
+                    if (i0 >= spS0 + spLen) i0 = spS0;
+                    const int i1 = i0 + 1 < spS0 + spLen ? i0 + 1 : spS0;
+                    const float a = M[(size_t) (i0 * B + k)], b = M[(size_t) (i1 * B + k)];
+                    C.mag[(size_t) k] = a + fr * (b - a);
+                    C.omega[(size_t) k] = O[(size_t) ((fr < 0.5f ? i0 : i1) * B + k)];
+                }
+                if (cross > 0.0f)
+                {
+                    smoothBins (C.mag.data(), envSamp.data(), 12);
+                    for (int k = 0; k < B; ++k)
+                    {
+                        const float r = std::min (8.0f, envLive[(size_t) k] / (envSamp[(size_t) k] + 1.0e-9f));
+                        C.mag[(size_t) k] *= (1.0f - cross) + cross * r;
+                    }
+                }
+                for (int k = 0; k < B; ++k) maxMag = std::max (maxMag, C.mag[(size_t) k]);
             }
             if (gate > 0.001f && maxMag > 0)
             {
@@ -548,13 +912,13 @@ struct SpectralEngine
                 {
                     C.frozenMag[(size_t) k] = C.blurMag[(size_t) k];
                     C.frozenOmega[(size_t) k] = C.omega[(size_t) k];
-                    C.frozenPhase[(size_t) k] = shifting ? C.synthPhase[(size_t) k] : std::arg (C.buf[(size_t) k]);
+                    C.frozenPhase[(size_t) k] = synth ? C.synthPhase[(size_t) k] : std::arg (C.buf[(size_t) k]);
                     C.driftGain[(size_t) k] = 1.0f;
                 }
 
             for (int k = 0; k < B; ++k)
             {
-                float phLive = shifting ? C.synthPhase[(size_t) k] : std::arg (C.buf[(size_t) k]);
+                float phLive = synth ? C.synthPhase[(size_t) k] : std::arg (C.buf[(size_t) k]);
                 std::complex<float> live = std::polar (C.blurMag[(size_t) k], phLive);
                 std::complex<float> y = live;
                 if (fz > 0.0f)
@@ -567,6 +931,12 @@ struct SpectralEngine
                     std::complex<float> frz = std::polar (C.frozenMag[(size_t) k] * dg, fp);
                     y = live * (1.0f - fz) + frz * fz;
                 }
+                C.buf[(size_t) k] = y;
+            }
+            if (p.binFx > BinOff && p.binFx < NumBinFx) applyBinFx (c, C.buf.data(), p, hopSec);
+            for (int k = 0; k < B; ++k)
+            {
+                std::complex<float> y = C.buf[(size_t) k];
                 float g = tiltGain[(size_t) k] * ((1.0f - res) + res * resMask[(size_t) k] * maskBoost);
                 y *= g;
                 if (k == 0 || k == B - 1) y = { y.real(), 0.0f };
@@ -590,6 +960,16 @@ struct SpectralEngine
             const float olaScale = 1.0f / 1.5f;   // Hann analysis * Hann synthesis at 75% overlap sums to 1.5
             for (int i = 0; i < N; ++i)
                 C.out[(size_t) ((C.pos + i) % N)] += C.buf[(size_t) i].real() * window[(size_t) i] * olaScale;
+        }
+        if (capturing)
+        {
+            spFrames = ++spWrite;
+            if (spWrite >= maxSpFrames) capturing = false;
+        }
+        if (spActive)
+        {
+            spPos += (double) clampf (p.spSpeed, -2.0f, 2.0f);
+            spPos = spS0 + std::fmod (std::fmod (spPos - spS0, (double) spLen) + spLen, (double) spLen);
         }
     }
 
@@ -642,6 +1022,7 @@ struct MistEngine::Impl
     {
         sr = sampleRate; maxBlock = std::max (1, block);
         cloud.prepare (sr); echo.prepare (sr); spec.prepare (sr); reverb.prepare (sr);
+        spec.fileSrc = cloud.sample.get();
         for (auto& d : dry) d.allocate (fftSize + kSubBlock + 16);
         for (auto* s : { &inGain, &outGain, &wetG, &dryG, &revAmt, &widthS }) s->setLength (sr, 0.03);
         lowCutS.setLength (sr, 0.05); highCutS.setLength (sr, 0.05);
@@ -839,6 +1220,14 @@ struct MistEngine::Impl
         }
         vCount.store (c, std::memory_order_relaxed);
         owner.activeGrainsViz.store (curMode == Cloud ? cloud.activeCount() : c, std::memory_order_relaxed);
+        const bool fragViz = curMode == Cloud && p.fragOn && cloud.stepInPat >= 0;
+        owner.fragStepViz.store (fragViz ? cloud.stepInPat : -1, std::memory_order_relaxed);
+        owner.fragSliceViz.store (fragViz ? cloud.curSlice : -1, std::memory_order_relaxed);
+        owner.fragOnViz.store (fragViz && cloud.gateOpen, std::memory_order_relaxed);
+        owner.spFillViz.store ((float) spec.spFrames / (float) maxSpFrames, std::memory_order_relaxed);
+        owner.spPosViz.store (spec.spActiveViz && spec.spFrames > 0 ? (float) (spec.spPos / spec.spFrames) : -1.0f, std::memory_order_relaxed);
+        owner.spStateViz.store (spec.capturing ? SpCapturing : (spec.analysing && p.spSource == SpFile) ? SpAnalysing
+                                : spec.spAvailable (p) ? SpReady : SpEmpty, std::memory_order_relaxed);
         owner.scanPosViz.store ((float) std::fmod (std::fmod ((double) p.position + cloud.scanPhase, 1.0) + 1.0, 1.0), std::memory_order_relaxed);
         for (int j = 0; j < spectrumBins; ++j) specOv[(size_t) j].store (spec.vizSpec[(size_t) j], std::memory_order_relaxed);
 
@@ -865,6 +1254,7 @@ void MistEngine::reset() { impl->reset(); }
 
 void MistEngine::process (const float* inL, const float* inR, float* outL, float* outR, int n, const MistParams& p)
 {
+    impl->cloud.syncClock (p);
     int done = 0;
     while (done < n)
     {
@@ -880,6 +1270,7 @@ void MistEngine::setSample (std::shared_ptr<const SampleData> s)
     if (s && (s->length() < 16 || s->R.size() != s->L.size())) s = nullptr;
     impl->retired = std::move (impl->cloud.sample);
     impl->cloud.sample = std::move (s);
+    impl->spec.fileSrc = impl->cloud.sample.get();
     impl->cloud.scanPhase = 0;
     for (auto& g : impl->cloud.grains) if (g.fromSample) g.active = false;
     for (auto& a : impl->sampOv) a.store (0, std::memory_order_relaxed);

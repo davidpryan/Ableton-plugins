@@ -32,6 +32,7 @@ String formatValue (Unit u, float v)
         case Unit::PerSec:    return v < 10.0f ? String (v, 1) + " /s" : String (juce::roundToInt (v)) + " /s";
         case Unit::Mult:      return (v > 0.004f ? "+" : "") + String (v, 2) + "x";
         case Unit::Note:      return juce::MidiMessage::getMidiNoteName (juce::roundToInt (v), true, true, 3);
+        case Unit::Count:     return String (juce::roundToInt (v));
         case Unit::None:      break;
     }
     return String (v, 2);
@@ -178,6 +179,34 @@ const std::vector<ParamDef>& paramDefs()
         F (freezeFade, "Freeze Fade", Unit::Ms, 10, 4000, 300, 0, 300, &MistParams::freezeFadeMs);
         F (drift, "Drift", Unit::Pct, 0, 1, 0, 0, 0.2f, &MistParams::drift);
         F (specGate, "Gate", Unit::Pct, 0, 1, 0, 0, 0, &MistParams::specGate);
+
+        // ---- 1.1: appended so 1.0 sessions, automation and Live mappings keep their slots ----
+        C (binFx, "Bin FX", { "Off", "Scramble", "Spectral Delay", "Comb", "Robot", "Whisper", "Crush" }, 0, &MistParams::binFx);
+        F (binMix, "Bin Mix", Unit::Pct, 0, 1, 0, 0, 0.5f, &MistParams::binMix);
+        F (binChar, "Bin Character", Unit::Pct, 0, 1, 0, 0, 0.5f, &MistParams::binChar);
+        F (binMotion, "Bin Motion", Unit::Pct, 0, 1, 0, 0, 0.3f, &MistParams::binMotion);
+        F (binFeedback, "Bin Feedback", Unit::Pct, 0, 0.9f, 0, 0, 0.3f, &MistParams::binFeedback);
+
+        B (spCapture, "Spectral Capture", false, &MistParams::spCapture);
+        C (spSource, "Spectral Source", { "Live", "File" }, 0, &MistParams::spSource);
+        B (spPlay, "Spectral Play", false, &MistParams::spPlay);
+        F (spSpeed, "Spectral Speed", Unit::Mult, -2, 2, 0, 0, 1, &MistParams::spSpeed);
+        F (spStart, "Spectral Start", Unit::Pct, 0, 1, 0, 0, 0, &MistParams::spStart);
+        F (spLength, "Spectral Length", Unit::Pct, 0, 1, 0, 0, 1, &MistParams::spLength);
+        F (spScatter, "Spectral Scatter", Unit::Pct, 0, 1, 0, 0, 0, &MistParams::spScatter);
+        F (spCross, "Spectral Cross", Unit::Pct, 0, 1, 0, 0, 0, &MistParams::spCross);
+
+        B (fragOn, "Fragment Seq", false, &MistParams::fragOn);
+        I (fragSteps, "Fragment Steps", Unit::Count, 2, 16, 8, &MistParams::fragSteps);
+        C (fragDiv, "Fragment Rate", divNames(), 4, &MistParams::fragDiv);
+        C (fragOrder, "Fragment Order", { "Forward", "Backward", "Ping-Pong", "Random", "Shuffle", "Drunk" }, 0, &MistParams::fragOrder);
+        I (fragSlices, "Fragment Slices", Unit::Count, 2, 16, 8, &MistParams::fragSlices);
+        F (fragRange, "Fragment Range", Unit::Pct, 0, 1, 0, 0, 0.5f, &MistParams::fragRange);
+        C (fragPitch, "Fragment Pitch", { "Flat", "Octaves", "Fifths", "Arp Up", "Arp Down", "Random" }, 0, &MistParams::fragPitch);
+        F (fragPitchDepth, "Fragment Pitch Depth", Unit::Pct, 0, 1, 0, 0, 1, &MistParams::fragPitchDepth);
+        F (fragProb, "Fragment Probability", Unit::Pct, 0, 1, 0, 0, 1, &MistParams::fragProb);
+        F (fragGate, "Fragment Gate", Unit::Pct, 0.05f, 1, 0, 0, 0.8f, &MistParams::fragGate);
+        F (fragSwing, "Fragment Swing", Unit::Pct, 0, 1, 0, 0, 0, &MistParams::fragSwing);
         jassert ((int) d.size() <= kMaxDefs);
         return d;
     }();
@@ -297,6 +326,30 @@ String getParamHelp (const String& id)
         { ids::freezeFade, "How long the crossfade into and out of the frozen spectrum takes." },
         { ids::drift,      "Adds gentle movement to the frozen spectrum so a freeze does not sound static." },
         { ids::specGate,   "Removes quiet frequency bins. Higher values leave only the strongest partials." },
+        { ids::binFx,      "Per-bin spectral effect. Scramble shuffles bins, Spectral Delay delays each frequency by a different time, Comb carves moving teeth, Robot flattens phases, Whisper randomises them, Crush quantises levels." },
+        { ids::binMix,     "Depth of the bin effect. 0% is off, 100% is the full effect." },
+        { ids::binChar,    "Scramble: how far bins move. Delay: delay time (up to 1.5 s). Comb: spacing of the teeth. Robot / Whisper: smooths the spectrum. Crush: size of the level steps." },
+        { ids::binMotion,  "Scramble: how often bins are reshuffled. Delay: low bins short, high bins long. Comb: sweep speed. Crush: holds levels across neighbouring bins." },
+        { ids::binFeedback,"Spectral Delay only: how much of each delayed bin is fed back, for long smeared trails." },
+        { ids::spCapture,  "Live source: switch on to record the incoming spectrum into the spectral sampler (up to about 12 seconds), switch off to stop." },
+        { ids::spSource,   "Live records the input with the Capture switch. File analyses the loaded sample (load one on the Cloud page or drop it on the display)." },
+        { ids::spPlay,     "Plays the spectral sample instead of the input. Speed stretches time without changing pitch; Shift, Blur, Freeze, Bin FX and the Resonator still apply." },
+        { ids::spSpeed,    "Playback speed of the spectral sample. 1x is real time, 0 holds one moment, negative plays backwards. Pitch stays the same." },
+        { ids::spStart,    "Start of the spectral sample loop." },
+        { ids::spLength,   "Length of the spectral sample loop, as part of what follows the start." },
+        { ids::spScatter,  "Reads every frequency bin from a random nearby moment, smearing the sample into a shimmering texture." },
+        { ids::spCross,    "Imposes the live input's tone (spectral envelope) on the spectral sample, like a vocoder. Silence in, silence out at 100%." },
+        { ids::fragOn,     "Fragment sequencer: cuts the grain source into slices and plays one slice per step, in time with the host tempo." },
+        { ids::fragSteps,  "Number of steps in the fragment pattern." },
+        { ids::fragDiv,    "Length of each step as a note value." },
+        { ids::fragOrder,  "Order the slices are played in: forward, backward, ping-pong, random, a new shuffle each cycle, or a drunk walk to neighbouring slices." },
+        { ids::fragSlices, "Number of slices the source region is cut into." },
+        { ids::fragRange,  "How much of the source the slices cover, from Position. Live: up to 4 seconds back. Sample: up to the whole file." },
+        { ids::fragPitch,  "Pitch pattern added per step: flat, octaves, fifths, arpeggio up or down, or a fixed random melody." },
+        { ids::fragPitchDepth,"Scales the step pitch pattern. 50% halves every interval." },
+        { ids::fragProb,   "Chance that each step plays. Lower values leave random gaps in the pattern." },
+        { ids::fragGate,   "Part of each step in which grains are spawned. Short gates give choppy, staccato steps." },
+        { ids::fragSwing,  "Delays every second step for a shuffled groove. 100% moves it half a step later." },
     };
     for (const auto& h : table)
         if (id == h.id) return h.text;

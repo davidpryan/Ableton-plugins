@@ -64,6 +64,7 @@ public:
         if (mode == mist::Spectral)
         {
             drawSpectrum (g, area, acc);
+            drawSampler (g, area);
         }
         else
         {
@@ -112,6 +113,41 @@ public:
                 const float sx = area.getX() + W * juce::jlimit (0.0f, 1.0f, eng.getScanPosition());
                 g.setColour (juce::Colours::white.withAlpha (0.85f));
                 g.drawLine (sx, area.getY(), sx, area.getBottom(), 1.5f);
+            }
+
+            // 1.1 fragment sequencer: slice boundaries over the source, the playing slice highlighted
+            if (proc.apvts.getRawParameterValue (ids::fragOn)->load() > 0.5f)
+            {
+                const int slices = juce::jlimit (2, 16, juce::roundToInt (proc.apvts.getRawParameterValue (ids::fragSlices)->load()));
+                const float range = proc.getEffectiveValue (defIndex (ids::fragRange));
+                float x0, span;
+                if (sampleMode) { x0 = eng.getScanPosition(); span = range; }
+                else            { x0 = 1.0f - pos - range; span = range * 1.0f; }
+                const int cur = eng.getFragSlice();
+                for (int i = 0; i < slices; ++i)
+                {
+                    float a = x0 + span * (float) i / (float) slices;
+                    if (sampleMode) a -= std::floor (a);
+                    const float b = a + span / (float) slices;
+                    auto rr = juce::Rectangle<float> (area.getX() + W * a, area.getY(), W * (b - a), H).getIntersection (area);
+                    if (i == cur)
+                    {
+                        g.setColour (col::morph.withAlpha (eng.getFragStepOn() ? 0.30f : 0.12f));
+                        g.fillRect (rr);
+                    }
+                    g.setColour (col::morph.withAlpha (0.45f));
+                    if (rr.getWidth() > 0) g.drawVerticalLine ((int) rr.getX(), area.getY(), area.getBottom());
+                }
+                // step lights along the bottom
+                const int steps = juce::jlimit (2, 16, juce::roundToInt (proc.apvts.getRawParameterValue (ids::fragSteps)->load()));
+                const int step = eng.getFragStep();
+                const float d = juce::jmin (10.0f, W / (float) steps * 0.5f);
+                for (int i = 0; i < steps; ++i)
+                {
+                    const float sx = area.getX() + W * ((float) i + 0.5f) / (float) steps;
+                    g.setColour (i == step ? (eng.getFragStepOn() ? col::morph : col::textDim) : col::panelEdge);
+                    g.fillEllipse (sx - d * 0.35f, area.getBottom() + 6.0f, d * 0.7f, d * 0.7f);
+                }
             }
 
             // grains
@@ -243,6 +279,39 @@ private:
                 g.drawLine (x, area.getY(), x, area.getBottom(), h == 1 ? 1.6f : 1.0f);
             }
         }
+    }
+
+    /** 1.1 spectral sampler strip: fill, loop region and playhead along the top of the display. */
+    void drawSampler (juce::Graphics& g, juce::Rectangle<float> area)
+    {
+        const auto& eng = proc.getEngine();
+        const int state = eng.getSpState();
+        const bool play = proc.apvts.getRawParameterValue (ids::spPlay)->load() > 0.5f;
+        if (state == mist::SpEmpty && ! play) return;
+        auto strip = juce::Rectangle<float> (area.getX() + area.getWidth() * 0.22f, area.getY() - 15.0f, area.getWidth() * 0.40f, 8.0f);
+        g.setColour (col::track);
+        g.fillRoundedRectangle (strip, 3.0f);
+        const float fill = juce::jlimit (0.0f, 1.0f, eng.getSpFill());
+        auto filled = strip.withWidth (strip.getWidth() * fill);
+        g.setColour ((state == mist::SpCapturing ? col::hot : col::ice).withAlpha (0.35f));
+        g.fillRoundedRectangle (filled, 3.0f);
+        const float st = proc.getEffectiveValue (defIndex (ids::spStart)), ln = proc.getEffectiveValue (defIndex (ids::spLength));
+        const float a = st, b = st + ln * (1.0f - st);
+        g.setColour (col::ice.withAlpha (0.8f));
+        g.drawRect (juce::Rectangle<float> (filled.getX() + filled.getWidth() * a, strip.getY(), filled.getWidth() * (b - a), strip.getHeight()), 1.0f);
+        const float ph = eng.getSpPlayhead();
+        if (ph >= 0.0f)
+        {
+            const float x = filled.getX() + filled.getWidth() * ph;
+            g.setColour (juce::Colours::white);
+            g.drawLine (x, strip.getY() - 2.0f, x, strip.getBottom() + 2.0f, 1.5f);
+        }
+        const juce::String label = state == mist::SpCapturing ? "CAPTURING" : state == mist::SpAnalysing ? "ANALYSING FILE"
+                                 : state == mist::SpReady ? juce::String (fill * (float) mist::maxSpFrames * (float) (mist::fftSize / 4) / (float) juce::jmax (1.0, proc.getSampleRate()), 1) + " s SAMPLE"
+                                 : "NO SPECTRAL SAMPLE";
+        g.setColour (col::textDim);
+        g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
+        g.drawText (label, strip.withX (strip.getRight() + 6.0f).withWidth (110.0f).expanded (0, 3).toNearestInt(), juce::Justification::centredLeft);
     }
 
     void timerCallback() override
