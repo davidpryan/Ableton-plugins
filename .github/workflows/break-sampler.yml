@@ -1,0 +1,164 @@
+name: Break Sampler
+
+on:
+  push:
+    paths: ['plugins/break-sampler/**', '.github/workflows/break-sampler.yml']
+  pull_request:
+    paths: ['plugins/break-sampler/**', '.github/workflows/break-sampler.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxinerama-dev libxrandr-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -S plugins/break-sampler -B build-bsm -DCMAKE_BUILD_TYPE=Release -DBSM_BUILD_TESTS=ON
+
+      - name: Build plug-in and engine tests
+        run: cmake --build build-bsm --config Release --target BreakSampler_VST3 bsm_engine_test --parallel
+
+      - name: Engine tests (slicing, patterns, voices, sampler colour)
+        shell: bash
+        run: |
+          T=$(find build-bsm -type f \( -name bsm_engine_test -o -name bsm_engine_test.exe \) | head -n 1)
+          "$T"
+
+      - name: Locate VST3
+        shell: bash
+        run: |
+          P=$(find build-bsm -type d -name "Break Sampler.vst3" | head -n 1)
+          echo "VST3_PATH=$P" >> "$GITHUB_ENV"
+          echo "Found: $P"
+          test -n "$P"
+
+      - name: Download pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+
+      - name: Download pluginval (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip -o pluginval.zip
+          unzip pluginval.zip -d pluginval
+          chmod +x pluginval/pluginval
+
+      - name: pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./pluginval/pluginval.exe --strictness-level 8 --validate-in-process --timeout-ms 300000 "$env:VST3_PATH"
+
+      - name: pluginval (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ./pluginval/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 "$VST3_PATH"
+
+      - name: Build installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: plugins/break-sampler
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DVst3Dir=$env:GITHUB_WORKSPACE\$env:VST3_PATH" installer\BreakSampler.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: BreakSampler-Windows-installer
+          path: plugins/break-sampler/installer/Output/*.exe
+          if-no-files-found: error
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: BreakSampler-${{ runner.os }}-vst3
+          path: ${{ env.VST3_PATH }}
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    env:
+      VST3: "build-mac/BreakSampler_artefacts/Release/VST3/Break Sampler.vst3"
+      AU: "build-mac/BreakSampler_artefacts/Release/AU/Break Sampler.component"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (universal arm64 + x86_64)
+        run: |
+          cmake -S plugins/break-sampler -B build-mac -G Xcode \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DBSM_BUILD_TESTS=ON
+
+      - name: Build VST3, AU and engine tests
+        run: cmake --build build-mac --config Release --target BreakSampler_VST3 BreakSampler_AU bsm_engine_test -- -quiet
+
+      - name: Engine tests
+        run: ./build-mac/Release/bsm_engine_test
+
+      - name: Check universal binaries and ad-hoc sign
+        run: |
+          lipo -info "$VST3/Contents/MacOS/Break Sampler"
+          lipo -info "$AU/Contents/MacOS/Break Sampler"
+          lipo "$VST3/Contents/MacOS/Break Sampler" -verify_arch arm64 x86_64
+          lipo "$AU/Contents/MacOS/Break Sampler" -verify_arch arm64 x86_64
+          codesign --force --deep --sign - "$VST3"
+          codesign --force --deep --sign - "$AU"
+
+      - name: Download pluginval
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip -o pluginval.zip
+          unzip -q pluginval.zip -d pluginval
+
+      - name: pluginval (VST3)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 "$VST3"
+
+      - name: Install AU and run auval
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$AU" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a | grep -i olau || true
+          auval -strict -v aumu Brks Olau
+
+      - name: pluginval (AU)
+        run: ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --timeout-ms 300000 ~/Library/Audio/Plug-Ins/Components/"Break Sampler.component"
+
+      - name: Build macOS installer (.pkg)
+        run: |
+          ROOT=$(mktemp -d)
+          mkdir -p "$ROOT/vst3" "$ROOT/au"
+          cp -R "$VST3" "$ROOT/vst3/"
+          cp -R "$AU" "$ROOT/au/"
+          pkgbuild --root "$ROOT/vst3" --identifier com.olaudio.breaksampler.vst3 --version 1.0.0 \
+            --install-location /Library/Audio/Plug-Ins/VST3 BreakSampler-VST3.pkg
+          pkgbuild --root "$ROOT/au" --identifier com.olaudio.breaksampler.au --version 1.0.0 \
+            --install-location /Library/Audio/Plug-Ins/Components BreakSampler-AU.pkg
+          productbuild --package BreakSampler-VST3.pkg --package BreakSampler-AU.pkg BreakSampler-1.0.0-macOS.pkg
+          mkdir -p mac-out
+          mv BreakSampler-1.0.0-macOS.pkg mac-out/
+          (cd build-mac/BreakSampler_artefacts/Release && zip -qry "$GITHUB_WORKSPACE/mac-out/BreakSampler-macOS-VST3-AU.zip" "VST3/Break Sampler.vst3" "AU/Break Sampler.component")
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@v4
+        with:
+          name: BreakSampler-macOS-universal
+          path: mac-out/*
+          if-no-files-found: error
