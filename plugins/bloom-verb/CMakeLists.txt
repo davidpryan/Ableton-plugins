@@ -14,7 +14,7 @@ else()
 endif()
 
 juce_add_plugin(BloomVerb
-    COMPANY_NAME "BloomAudio"
+    COMPANY_NAME "OlAudio"
     PLUGIN_MANUFACTURER_CODE Blmx
     PLUGIN_CODE Blvb
     FORMATS AU VST3 Standalone

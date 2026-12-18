@@ -36,7 +36,7 @@ else()
 endif()
 
 juce_add_plugin(SubSwell
-    COMPANY_NAME "SubSwell"
+    COMPANY_NAME "OlAudio"
     PRODUCT_NAME "Sub Swell"
     FORMATS AU VST3 Standalone
     IS_SYNTH TRUE

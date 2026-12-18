@@ -32,7 +32,7 @@ else()
 endif()
 
 juce_add_plugin(HatRoller
-    COMPANY_NAME "HatRoller"
+    COMPANY_NAME "OlAudio"
     PRODUCT_NAME "Hat Roller"
     FORMATS AU VST3 Standalone
     IS_SYNTH TRUE

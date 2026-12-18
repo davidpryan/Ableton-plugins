@@ -43,6 +43,12 @@ TARGET="$(grep -oE 'juce_add_plugin\([[:space:]]*[A-Za-z0-9_]+' "$SRC/CMakeLists
 [ -n "$TARGET" ] || { echo "Could not find juce_add_plugin(<Target>) in $SRC/CMakeLists.txt"; exit 1; }
 VERSION="$(grep -oE 'project\([^)]*VERSION[[:space:]]+[0-9.]+' "$SRC/CMakeLists.txt" | head -n1 | grep -oE '[0-9]+(\.[0-9]+)*$' || true)"
 VERSION="${VERSION:-1.0.0}"
+# Live groups plug-ins by maker, so every plug-in must say OlAudio to share one folder.
+COMPANY="$(grep -oE 'COMPANY_NAME[[:space:]]+"[^"]*"' "$SRC/CMakeLists.txt" | head -n1 | sed -E 's/.*"(.*)"/\1/')"
+if [ "$COMPANY" != OlAudio ]; then
+    echo "::error::$PLUGIN: COMPANY_NAME is \"$COMPANY\"; it must be \"OlAudio\" (see docs/macos.md)"
+    exit 1
+fi
 echo "Plug-in: $PLUGIN  target: $TARGET  version: $VERSION"
 
 # ---------------------------------------------------------------- configure + build

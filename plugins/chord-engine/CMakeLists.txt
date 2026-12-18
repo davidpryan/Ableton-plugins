@@ -36,7 +36,7 @@ else()
 endif()
 
 juce_add_plugin(ChordEngine
-    COMPANY_NAME "ChordEngine"
+    COMPANY_NAME "OlAudio"
     PRODUCT_NAME "Chord Engine"
     FORMATS AU VST3 Standalone
     IS_SYNTH TRUE

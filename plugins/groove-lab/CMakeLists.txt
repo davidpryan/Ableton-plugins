@@ -32,7 +32,7 @@ else()
 endif()
 
 juce_add_plugin(GrooveLab
-    COMPANY_NAME "GrooveLab"
+    COMPANY_NAME "OlAudio"
     PRODUCT_NAME "Groove Lab"
     FORMATS AU VST3 Standalone
     IS_SYNTH TRUE
