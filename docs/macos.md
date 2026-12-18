@@ -16,7 +16,9 @@ Every plug-in in `plugins/<name>` gets a Mac build from one shared workflow,
    through as errors (missing `#include`s, `std::` names that MSVC pulls in transitively).
 4. **Keep `juce_add_plugin(<Target>` on one line**, and `project(<Name> VERSION x.y.z)`;
    the build script reads the target name and version from there.
-5. Building the plug-in must be the CMake default (test-only switches default OFF).
+5. **`COMPANY_NAME "OlAudio"`** exactly. Live's Plug-Ins browser groups plug-ins by
+   maker, so any other name puts the plug-in in its own folder. The Mac build fails otherwise.
+6. Building the plug-in must be the CMake default (test-only switches default OFF).
 
 That's all. On your PR, the "macOS" workflow builds only the plug-ins whose folders
 changed, and must pass before merging like the Windows job.

@@ -36,7 +36,7 @@ else()
 endif()
 
 juce_add_plugin(SongCoach
-    COMPANY_NAME "SongCoach"
+    COMPANY_NAME "OlAudio"
     PRODUCT_NAME "Song Coach"
     FORMATS AU VST3 Standalone
     IS_SYNTH TRUE

@@ -37,7 +37,7 @@ else()
 endif()
 
 juce_add_plugin(RiffAndStep
-    COMPANY_NAME "RiffAndStep"
+    COMPANY_NAME "OlAudio"
     PRODUCT_NAME "Riff and Step"
     FORMATS AU VST3 Standalone
     IS_SYNTH TRUE

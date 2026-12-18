@@ -30,7 +30,7 @@ if (NOT GK_TESTS_ONLY)
     endif()
 
     juce_add_plugin(GlassKeys
-        COMPANY_NAME "GlassKeysAudio"
+        COMPANY_NAME "OlAudio"
         PLUGIN_MANUFACTURER_CODE Gkau
         PLUGIN_CODE Gkey
         FORMATS AU VST3 Standalone

@@ -24,7 +24,7 @@ if(RB_BUILD_PLUGIN)
     endif()
 
     juce_add_plugin(RetroBox
-        COMPANY_NAME "Retro Box Audio"
+        COMPANY_NAME "OlAudio"
         PLUGIN_MANUFACTURER_CODE Rbxa
         PLUGIN_CODE RbBx
         FORMATS AU VST3

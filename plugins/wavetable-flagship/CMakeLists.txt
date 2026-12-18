@@ -27,7 +27,7 @@ option(TESSERA_BUILD_TESTS "Build the offline DSP test harness" ON)
 set(TESSERA_FORMATS AU VST3 Standalone)
 
 juce_add_plugin(Tessera
-    COMPANY_NAME "Hearth Audio"
+    COMPANY_NAME "OlAudio"
     COMPANY_WEBSITE "https://github.com/davidpryan/Ableton-plugins"
     BUNDLE_ID com.hearthaudio.tessera
     PLUGIN_MANUFACTURER_CODE Hrth
