@@ -9,9 +9,10 @@
 #   MACOS_CERTIFICATES_P12, MACOS_CERTIFICATES_PASSWORD, APPLE_ID, APPLE_APP_PASSWORD, APPLE_TEAM_ID
 # Without them the bundles are ad-hoc signed and the .pkg is unsigned, with a warning.
 #
-# Ableton presets: the "Ableton-Presets" artifact of the latest successful
-# ableton-presets.yml run on main goes in as an "Ableton presets" choice. If there is none,
-# the installer has no presets (pull requests use a one-preset stand-in to test the step).
+# Ableton presets: the run builds the preset pack itself (ableton-presets.yml via workflow_call),
+# so every plug-in in the installer gets its factory presets as an "Ableton presets" choice.
+# If that fails, it falls back to the latest successful ableton-presets.yml run on main.
+# Pull requests skip it and use a one-preset stand-in to test the packaging.
 #
 # Runs: on a v* tag, on a manual run (all plug-ins or a list), on a push to main that changes
 # this file or scripts/macos/ (all plug-ins), and on pull requests that change those (a few
@@ -83,6 +84,11 @@ jobs:
           echo "plugins=$json" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  presets:
+    needs: plan
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/ableton-presets.yml
+
   build:
     needs: plan
     name: ${{ matrix.plugin }}
@@ -117,7 +123,7 @@ jobs:
           retention-days: 7
 
   bundle:
-    needs: [plan, build]
+    needs: [plan, build, presets]
     # Still build the installer if some plug-ins failed; the summary lists what's missing.
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: macos-15
@@ -145,11 +151,24 @@ jobs:
           fi
           ls components/*/meta.env >/dev/null 2>&1 || { echo "::error::No plug-in built"; exit 1; }
 
+      - name: Download this run's Ableton presets
+        if: needs.presets.result == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: Ableton-Presets
+          path: presets-fresh
+
       - name: Get the Ableton presets
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
         run: |
+          if [ -d presets-fresh ] && find presets-fresh -name '*.adv' | grep -q .; then
+            echo "Ableton presets built in this run"
+            echo "PRESETS_DIR=$PWD/presets-fresh" >> "$GITHUB_ENV"
+            exit 0
+          fi
           id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ableton-presets.yml --branch main --status success \
                  -L 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
           if [ -n "$id" ] && gh run download "$id" -R "$GITHUB_REPOSITORY" -n Ableton-Presets -D presets; then

@@ -52,11 +52,12 @@ plug-in with its VST3 and AU, so people can leave some out. It comes with
 - It also runs on a push to main that changes `scripts/macos/` or the workflow, and on
   pull requests that do (only three plug-ins there, to test the packaging).
 - A plug-in that fails to build is left out with a warning, and the run summary lists it.
-- **Ableton presets:** the latest `Ableton-Presets` artifact from `ableton-presets.yml` on
-  main becomes an "Ableton presets" choice. It installs to
+- **Ableton presets:** the run builds the preset pack itself (it calls `ableton-presets.yml`),
+  so new plug-ins' factory presets are always in it, and it becomes an "Ableton presets" choice.
+  If that fails it uses the latest `Ableton-Presets` artifact from main. It installs to
   `/Library/Application Support/OlAudio/Ableton Presets`, and a postinstall script merges
   it into the logged-in user's `~/Music/Ableton/User Library/Presets` (nothing there is
-  replaced). With no presets run on main, the installer just leaves the choice out.
+  replaced). With no presets at all, the installer just leaves the choice out.
 - New plug-ins are picked up with no changes, as long as they follow the rules above.
 
 Locally: `EXPORT_COMPONENTS=1 scripts/macos/build-plugin.sh <name>` for each plug-in,
