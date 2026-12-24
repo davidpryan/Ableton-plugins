@@ -27,7 +27,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ableton-presets-${{ github.event.pull_request.number || github.ref }}
+  # github.workflow is the caller's name under workflow_call, so the installer's run and a
+  # standalone run on the same branch don't cancel each other.
+  group: ableton-presets-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
