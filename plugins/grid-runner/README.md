@@ -22,7 +22,7 @@ Live Standard can't host third-party MIDI effects, so Grid Runner is an **instru
 - **Run mode:** Host (follows Live's transport), Free run, While held, Latch. *Keys transpose* moves the pattern by the key you play, relative to middle C.
 - Root, scale (used by Random and for shading), transpose, gate length, swing, velocity offset, note mute (the curve keeps running) and MIDI channel.
 - Tools: shift left or right, note and octave up or down, reverse, random notes, alter (swaps notes, keeps the rhythm), random curve, copy, paste, clear, undo and redo.
-- 22 factory presets, plus your own (Documents/GridRunner/Presets).
+- 21 factory presets, plus your own (Documents/GridRunner/Presets).
 
 ## Build
 
