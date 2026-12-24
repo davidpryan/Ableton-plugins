@@ -329,8 +329,10 @@ LowWalkerEditor::LowWalkerEditor (LowWalkerProcessor& p)
         juce::PopupMenu m;
         const int from = proc.currentSlot();
         for (int i = 0; i < lw::kNumSlots; ++i) m.addItem (i + 1, "Pattern " + juce::String (i + 1), i != from);
+        // taken here: MSVC mistakes `this` in a nested lambda's init-capture for the outer closure
+        juce::Component::SafePointer<LowWalkerEditor> safe (this);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (copyBtn),
-                         [safe = juce::Component::SafePointer<LowWalkerEditor> (this), from] (int r) {
+                         [safe, from] (int r) {
                              if (safe != nullptr && r > 0) safe->proc.copyPattern (from, r - 1); });
     };
 
